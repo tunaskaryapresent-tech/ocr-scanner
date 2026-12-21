@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, RefreshCw, X, AlertCircle } from 'lucide-react';
+import { Camera, RefreshCw, X, AlertCircle, Sparkles } from 'lucide-react';
 
 interface CameraModalProps {
   isOpen: boolean;
@@ -86,12 +86,12 @@ export function CameraModal({ isOpen, onClose, onCapture }: CameraModalProps) {
       (blob) => {
         if (!blob) return;
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const file = new File([blob], `kamera-${stamp}.jpg`, { type: 'image/jpeg' });
+        const file = new File([blob], `scan-kamera-${stamp}.jpg`, { type: 'image/jpeg' });
         onCapture(file);
         onClose();
       },
       'image/jpeg',
-      0.92,
+      0.94,
     );
   };
 
@@ -101,7 +101,11 @@ export function CameraModal({ isOpen, onClose, onCapture }: CameraModalProps) {
         <div className="modal-header">
           <div className="modal-title">
             <Camera size={18} />
-            <span>Ambil Foto Dokumen</span>
+            <span>Kamera Dokumen</span>
+            <span className="mini-ai-badge">
+              <Sparkles size={12} />
+              Auto-Crop + Jernih
+            </span>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Tutup kamera">
             <X size={18} />
@@ -123,6 +127,9 @@ export function CameraModal({ isOpen, onClose, onCapture }: CameraModalProps) {
                 <span className="guide-corner bl" />
                 <span className="guide-corner br" />
               </div>
+              <div className="camera-caption">
+                Arahkan seluruh tepi kertas ke dalam bingkai (latar gelap memberi deteksi terbaik)
+              </div>
               {!isReady && <div className="camera-loading">Membuka kamera...</div>}
             </>
           )}
@@ -141,12 +148,12 @@ export function CameraModal({ isOpen, onClose, onCapture }: CameraModalProps) {
 
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary shutter-btn"
             onClick={handleCapture}
             disabled={!isReady || Boolean(error)}
           >
-            <Camera size={16} />
-            <span>Jepret & Gunakan</span>
+            <Camera size={17} />
+            <span>Jepret & Auto-Crop</span>
           </button>
         </div>
       </div>

@@ -7,38 +7,31 @@ import { ResultPanel } from './components/ResultPanel';
 import type {
   OcrLanguage,
   OcrProgress,
-  OcrResult,
+  PdfAnnotation,
   PreprocessOptions,
   ScanHistoryItem,
+  ScannedPage,
 } from './types/ocr';
 import {
   createThumbnailDataUrl,
+  detectDocumentQuad,
   loadImageFromSource,
-  renderPreprocessedCanvas,
-} from './utils/imagePreprocess';
+  renderDocumentCanvas,
+} from './utils/documentScanner';
 import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
 import { createSampleDocumentDataUrl } from './utils/sampleGenerator';
 import { loadHistory, loadTheme, saveHistory, saveTheme } from './utils/storage';
 
-const DEFAULT_OPTIONS: PreprocessOptions = {
-  filter: 'document',
-  contrast: 15,
-  rotation: 0,
-  crop: null,
-};
-
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
-  const [imageElement, setImageElement] = useState<HTMLImageElement | null>(null);
-  const [fileName, setFileName] = useState('');
-  const [fileSize, setFileSize] = useState(0);
-  const [options, setOptions] = useState<PreprocessOptions>(DEFAULT_OPTIONS);
+  const [pages, setPages] = useState<ScannedPage[]>([]);
+  const [activePageId, setActivePageId] = useState<string | null>(null);
   const [language, setLanguage] = useState<OcrLanguage>('ind+eng');
 
   const [isScanning, setIsScanning] = useState(false);
   const [progress, setProgress] = useState<OcrProgress | null>(null);
-  const [text, setText] = useState('');
-  const [resultMeta, setResultMeta] = useState<Omit<OcrResult, 'text'> | null>(null);
+  const [standaloneText, setStandaloneText] = useState('');
+  const [standaloneConfidence, setStandaloneConfidence] = useState<number | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -46,13 +39,15 @@ export default function App() {
   const [history, setHistory] = useState<ScanHistoryItem[]>(() => loadHistory());
   const [toast, setToast] = useState<string | null>(null);
 
-  const objectUrlRef = useRef<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const objectUrlsRef = useRef<Set<string>>(new Set());
+
+  const activePage = pages.find((p) => p.id === activePageId) || pages[0] || null;
 
   const notify = useCallback((message: string) => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
 
   useEffect(() => {
@@ -62,32 +57,82 @@ export default function App() {
 
   useEffect(() => {
     return () => {
-      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       void cancelActiveOcr();
     };
   }, []);
 
-  const loadFromFile = useCallback(
-    async (file: File) => {
+  const buildScannedPage = useCallback(
+    async (src: string, name: string, fileSize: number, isBlobUrl: boolean): Promise<ScannedPage> => {
+      if (isBlobUrl) objectUrlsRef.current.add(src);
+      const img = await loadImageFromSource(src);
+      const detected = detectDocumentQuad(img, 0);
+
+      const options: PreprocessOptions = {
+        filter: 'magic',
+        contrast: 10,
+        sharpness: 40,
+        rotation: 0,
+        quad: detected.quad,
+      };
+
+      const previewCanvas = renderDocumentCanvas(img, options, 480);
+      const thumbnailUrl = createThumbnailDataUrl(previewCanvas, 150);
+
+      return {
+        id: `page-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        fileSize,
+        sourceUrl: src,
+        image: img,
+        options,
+        autoDetected: detected.detected,
+        ocrText: '',
+        confidence: null,
+        durationMs: null,
+        language,
+        annotations: [],
+        thumbnailUrl,
+      };
+    },
+    [language],
+  );
+
+  const handleAddFiles = useCallback(
+    async (incoming: FileList | File[]) => {
       setErrorBanner(null);
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current);
-      }
-      const url = URL.createObjectURL(file);
-      objectUrlRef.current = url;
+      const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
+      if (files.length === 0) return;
 
       try {
-        const img = await loadImageFromSource(url);
-        setImageElement(img);
-        setFileName(file.name || 'gambar-clipboard.png');
-        setFileSize(file.size);
-        setOptions(DEFAULT_OPTIONS);
-        notify('Gambar siap di-scan');
+        const created: ScannedPage[] = [];
+        for (const file of files) {
+          const url = URL.createObjectURL(file);
+          const page = await buildScannedPage(url, file.name || 'dokumen.jpg', file.size, true);
+          created.push(page);
+        }
+        setPages((prev) => [...prev, ...created]);
+        setActivePageId(created[created.length - 1].id);
+
+        const autoCount = created.filter((p) => p.autoDetected).length;
+        if (autoCount > 0) {
+          notify(
+            created.length === 1
+              ? 'Kertas otomatis ter-crop & dijernihkan! Siap unduh JPG/PDF atau OCR.'
+              : `${created.length} halaman ditambahkan (${autoCount} kertas auto-crop).`,
+          );
+        } else {
+          notify(
+            created.length === 1
+              ? 'Dokumen dijernihkan! Anda bisa atur 4 sudut atau langsung ekspor JPG/PDF.'
+              : `${created.length} halaman ditambahkan.`,
+          );
+        }
       } catch (err) {
         setErrorBanner(err instanceof Error ? err.message : 'Gagal memuat gambar.');
       }
     },
-    [notify],
+    [buildScannedPage, notify],
   );
 
   // Global Ctrl+V clipboard image paste support
@@ -104,7 +149,7 @@ export default function App() {
             const pastedFile = new File([blob], `clipboard-${Date.now()}.${ext}`, {
               type: item.type,
             });
-            void loadFromFile(pastedFile);
+            void handleAddFiles([pastedFile]);
             break;
           }
         }
@@ -113,83 +158,118 @@ export default function App() {
 
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [loadFromFile]);
+  }, [handleAddFiles]);
 
   const handleLoadSample = async () => {
     setErrorBanner(null);
     const dataUrl = createSampleDocumentDataUrl();
     if (!dataUrl) return;
     try {
-      const img = await loadImageFromSource(dataUrl);
-      setImageElement(img);
-      setFileName('contoh-nota-kopi.png');
-      setFileSize(0);
-      setOptions({ filter: 'grayscale', contrast: 10, rotation: 0, crop: null });
-      notify('Dokumen contoh dimuat — klik Scan Teks Sekarang');
+      const page = await buildScannedPage(dataUrl, 'contoh-nota-kertas.jpg', 0, false);
+      setPages((prev) => [...prev, page]);
+      setActivePageId(page.id);
+      notify('Kertas miring otomatis di-crop lurus & dijernihkan!');
     } catch {
       setErrorBanner('Gagal membuat dokumen contoh.');
     }
   };
 
-  const handleClearImage = () => {
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
+  const handleDeletePage = (id: string) => {
+    setPages((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target && objectUrlsRef.current.has(target.sourceUrl)) {
+        URL.revokeObjectURL(target.sourceUrl);
+        objectUrlsRef.current.delete(target.sourceUrl);
+      }
+      const next = prev.filter((p) => p.id !== id);
+      if (activePageId === id) {
+        setActivePageId(next[0]?.id ?? null);
+      }
+      return next;
+    });
+  };
+
+  const handleOptionsChange = (nextOptions: PreprocessOptions) => {
+    if (!activePage) return;
+    const thumbCanvas = renderDocumentCanvas(activePage.image, nextOptions, 400);
+    const thumbnailUrl = createThumbnailDataUrl(thumbCanvas, 150);
+    setPages((prev) =>
+      prev.map((p) =>
+        p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
+      ),
+    );
+  };
+
+  const handleAnnotationsChange = (annotations: PdfAnnotation[]) => {
+    if (!activePage) return;
+    setPages((prev) =>
+      prev.map((p) => (p.id === activePage.id ? { ...p, annotations } : p)),
+    );
+  };
+
+  const handleChangeText = (value: string) => {
+    if (activePage) {
+      setPages((prev) =>
+        prev.map((p) => (p.id === activePage.id ? { ...p, ocrText: value } : p)),
+      );
+    } else {
+      setStandaloneText(value);
     }
-    setImageElement(null);
-    setFileName('');
-    setFileSize(0);
-    setOptions(DEFAULT_OPTIONS);
-    setErrorBanner(null);
   };
 
   const handleStartScan = async () => {
-    if (!imageElement || isScanning) return;
+    if (!activePage || isScanning) return;
 
+    const targetId = activePage.id;
     setErrorBanner(null);
     setIsScanning(true);
-    setProgress({ status: 'Menyiapkan gambar...', progress: 2 });
+    setProgress({ status: 'Menyiapkan dokumen jernih...', progress: 3 });
 
     try {
-      const processedCanvas = renderPreprocessedCanvas(imageElement, options, 2200);
+      const processedCanvas = renderDocumentCanvas(activePage.image, activePage.options, 2100);
       const result = await runOcrOnCanvas(processedCanvas, language, (p) => setProgress(p));
 
-      setText(result.text);
-      setResultMeta({
-        confidence: result.confidence,
-        durationMs: result.durationMs,
-        language: result.language,
-        words: result.words,
-        chars: result.chars,
-      });
+      setPages((prev) =>
+        prev.map((p) =>
+          p.id === targetId
+            ? {
+                ...p,
+                ocrText: result.text,
+                confidence: result.confidence,
+                durationMs: result.durationMs,
+                language: result.language,
+              }
+            : p,
+        ),
+      );
 
       if (result.text.trim()) {
         const entry: ScanHistoryItem = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           timestamp: Date.now(),
-          fileName: fileName || 'dokumen',
+          fileName: activePage.name || 'dokumen',
           language: result.language,
           text: result.text,
           confidence: result.confidence,
-          thumbnail: createThumbnailDataUrl(processedCanvas),
+          thumbnail: createThumbnailDataUrl(processedCanvas, 120),
         };
         setHistory((prev) => {
           const next = [entry, ...prev].slice(0, 20);
           saveHistory(next);
           return next;
         });
-        notify(`Selesai! ${result.words} kata diekstrak (${result.confidence}%)`);
+        notify(`OCR selesai! ${result.words} kata diekstrak (${result.confidence}%)`);
       } else {
-        notify('Tidak ada teks terdeteksi. Coba ganti filter atau atur kontras.');
+        notify('Tidak ada teks terdeteksi. Coba filter Hitam Putih atau atur kontras.');
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        notify('Proses scan dibatalkan');
+        notify('Proses OCR dibatalkan');
       } else {
         setErrorBanner(
           err instanceof Error
             ? `Gagal membaca teks: ${err.message}`
-            : 'Terjadi kesalahan saat memproses OCR. Pastikan koneksi internet tersedia saat pertama kali mengunduh model bahasa.',
+            : 'Gagal memproses OCR. Pastikan internet aktif saat pertama kali mengunduh data bahasa.',
         );
       }
     } finally {
@@ -205,14 +285,12 @@ export default function App() {
   };
 
   const handleSelectHistory = (item: ScanHistoryItem) => {
-    setText(item.text);
-    setResultMeta({
-      confidence: item.confidence,
-      durationMs: 0,
-      language: item.language,
-      words: item.text.trim() ? item.text.trim().split(/\s+/).length : 0,
-      chars: item.text.length,
-    });
+    if (activePage) {
+      handleChangeText(item.text);
+    } else {
+      setStandaloneText(item.text);
+      setStandaloneConfidence(item.confidence);
+    }
     notify(`Memuat riwayat "${item.fileName}"`);
   };
 
@@ -230,8 +308,14 @@ export default function App() {
     notify('Semua riwayat dihapus');
   };
 
+  const currentText = activePage ? activePage.ocrText : standaloneText;
+  const currentConfidence = activePage ? activePage.confidence : standaloneConfidence;
+  const currentDuration = activePage ? activePage.durationMs : null;
+
   return (
     <div className="app-shell">
+      <div className="ambient-glow" aria-hidden="true" />
+
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
@@ -239,15 +323,15 @@ export default function App() {
               <ScanLine size={20} />
             </div>
             <div>
-              <h1 className="brand-name">ScanRingan OCR</h1>
-              <span className="brand-tag">Scanner Gambar ke Teks • Cepat & Privat</span>
+              <h1 className="brand-name">ScanRingan Studio</h1>
+              <span className="brand-tag">Auto-Crop Kertas • Jernih • PDF & JPG Editable</span>
             </div>
           </div>
 
           <div className="topbar-actions">
-            <span className="privacy-pill" title="Semua gambar diproses langsung di browser Anda">
+            <span className="privacy-pill" title="100% proses lokal di browser tanpa server">
               <Shield size={13} />
-              <span>100% di Browser</span>
+              <span>100% Privat</span>
             </span>
 
             <button
@@ -286,36 +370,38 @@ export default function App() {
 
         <div className="workspace-grid">
           <ImageWorkspace
-            imageElement={imageElement}
-            fileName={fileName}
-            fileSize={fileSize}
-            options={options}
+            pages={pages}
+            activePage={activePage}
             language={language}
             isScanning={isScanning}
             progress={progress}
-            onOptionsChange={setOptions}
+            onSelectPage={setActivePageId}
+            onDeletePage={handleDeletePage}
+            onOptionsChange={handleOptionsChange}
+            onAnnotationsChange={handleAnnotationsChange}
             onLanguageChange={setLanguage}
-            onFileSelect={(file) => void loadFromFile(file)}
+            onAddFiles={(files) => void handleAddFiles(files)}
             onOpenCamera={() => setIsCameraOpen(true)}
             onLoadSample={() => void handleLoadSample()}
-            onClearImage={handleClearImage}
             onStartScan={() => void handleStartScan()}
             onCancelScan={() => void handleCancelScan()}
           />
 
           <ResultPanel
-            text={text}
-            resultMeta={resultMeta}
+            pages={pages}
+            activePage={activePage}
+            text={currentText}
+            confidence={currentConfidence}
+            durationMs={currentDuration}
             isScanning={isScanning}
-            onChangeText={setText}
+            onChangeText={handleChangeText}
             onCleanText={() => {
-              const cleaned = cleanOcrText(text);
-              setText(cleaned);
+              handleChangeText(cleanOcrText(currentText));
               notify('Spasi dan baris teks dirapikan');
             }}
             onClearText={() => {
-              setText('');
-              setResultMeta(null);
+              handleChangeText('');
+              setStandaloneConfidence(null);
             }}
             onNotify={notify}
           />
@@ -324,15 +410,15 @@ export default function App() {
 
       <footer className="app-footer">
         <p>
-          Ditenagai <strong>Tesseract.js (WebAssembly)</strong> • Tanpa upload ke server • Siap
-          deploy statis di <strong>Vercel</strong>
+          <strong>ScanRingan Studio</strong> • Auto-Crop Perspektif + Penjernih Kertas + OCR + PDF
+          Editable • 100% di Browser
         </p>
       </footer>
 
       <CameraModal
         isOpen={isCameraOpen}
         onClose={() => setIsCameraOpen(false)}
-        onCapture={(file) => void loadFromFile(file)}
+        onCapture={(file) => void handleAddFiles([file])}
       />
 
       <HistoryDrawer

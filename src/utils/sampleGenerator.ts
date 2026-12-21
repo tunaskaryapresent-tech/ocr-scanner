@@ -1,83 +1,114 @@
 /**
- * Generates a realistic Indonesian receipt/note image in-memory via Canvas
- * so users can test OCR immediately with zero external image downloads.
+ * Generates a realistic photographed paper document sitting slightly tilted on a dark desk
+ * with soft uneven lighting shadow so users can immediately see Auto-Crop + Perspective Flatten + Magic Clear in action.
  */
 export function createSampleDocumentDataUrl(): string {
   const canvas = document.createElement('canvas');
-  canvas.width = 920;
-  canvas.height = 680;
+  canvas.width = 1100;
+  canvas.height = 860;
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
 
-  // Paper background
-  ctx.fillStyle = '#faf8f3';
+  // Dark walnut desk surface
+  const deskGrad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+  deskGrad.addColorStop(0, '#2a221d');
+  deskGrad.addColorStop(0.5, '#3b2e26');
+  deskGrad.addColorStop(1, '#1e1814');
+  ctx.fillStyle = deskGrad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Subtle paper border
-  ctx.strokeStyle = '#d6d3cd';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+  // Draw slightly tilted paper sheet in the center
+  ctx.save();
+  ctx.translate(550, 430);
+  ctx.rotate(-0.045);
 
-  // Header
-  ctx.fillStyle = '#111827';
-  ctx.font = '700 34px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('NOTA PEMBAYARAN - KOPI NUSANTARA', 64, 96);
+  const pw = 800;
+  const ph = 640;
+  const px = -pw / 2;
+  const py = -ph / 2;
 
-  ctx.fillStyle = '#374151';
-  ctx.font = '400 22px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('Jl. Sudirman No. 48, Jakarta Pusat | Telp: (021) 555-0192', 64, 134);
+  // Drop shadow beneath paper
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetX = 10;
+  ctx.shadowOffsetY = 16;
 
-  // Divider
-  ctx.strokeStyle = '#9ca3af';
+  // Paper with warm uneven camera lighting gradient
+  const paperGrad = ctx.createLinearGradient(px, py, px + pw, py + ph);
+  paperGrad.addColorStop(0, '#f7f4ec');
+  paperGrad.addColorStop(0.65, '#ece6d9');
+  paperGrad.addColorStop(1, '#d3cbbd');
+  ctx.fillStyle = paperGrad;
+  ctx.fillRect(px, py, pw, ph);
+
+  ctx.shadowColor = 'transparent';
+
+  // Header accent bar
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 30px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('NOTA PEMBAYARAN - KOPI NUSANTARA', px + 48, py + 76);
+
+  ctx.fillStyle = '#334155';
+  ctx.font = '400 19px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('Jl. Sudirman No. 48, Jakarta Pusat | Telp: (021) 555-0192', px + 48, py + 110);
+
+  ctx.strokeStyle = '#64748b';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(64, 160);
-  ctx.lineTo(856, 160);
+  ctx.moveTo(px + 48, py + 134);
+  ctx.lineTo(px + pw - 48, py + 134);
   ctx.stroke();
 
-  // Metadata
   ctx.fillStyle = '#111827';
-  ctx.font = '600 23px "Consolas", "Courier New", monospace';
-  ctx.fillText('No. Transaksi : INV-2026-0841', 64, 206);
-  ctx.fillText('Tanggal       : 21 Desember 2026, 15:30 WIB', 64, 242);
-  ctx.fillText('Kasir         : Rina Kartika', 64, 278);
+  ctx.font = '600 20px "Consolas", "Courier New", monospace';
+  ctx.fillText('No. Transaksi : INV-2026-0841', px + 48, py + 178);
+  ctx.fillText('Tanggal       : 21 Desember 2026, 15:30 WIB', px + 48, py + 212);
+  ctx.fillText('Kasir         : Rina Kartika', px + 48, py + 246);
 
-  // Divider
   ctx.beginPath();
-  ctx.moveTo(64, 304);
-  ctx.lineTo(856, 304);
+  ctx.moveTo(px + 48, py + 272);
+  ctx.lineTo(px + pw - 48, py + 272);
   ctx.stroke();
 
-  // Line items
-  ctx.font = '500 24px "Consolas", "Courier New", monospace';
+  ctx.font = '500 21px "Consolas", "Courier New", monospace';
   const rows = [
     ['1. Es Kopi Susu Gula Aren (2x)', 'Rp 48.000'],
     ['2. Croissant Mentega Hangat (1x)', 'Rp 26.000'],
     ['3. Teh Tarik Dingin (1x)', 'Rp 22.000'],
   ];
 
-  let y = 354;
+  let y = py + 320;
   for (const [item, price] of rows) {
-    ctx.fillText(item, 64, y);
-    ctx.fillText(price, 690, y);
-    y += 46;
+    ctx.fillText(item, px + 48, y);
+    ctx.fillText(price, px + pw - 195, y);
+    y += 44;
   }
 
-  // Divider
   ctx.beginPath();
-  ctx.moveTo(64, 496);
-  ctx.lineTo(856, 496);
+  ctx.moveTo(px + 48, py + 458);
+  ctx.lineTo(px + pw - 48, py + 458);
   ctx.stroke();
 
-  // Total
-  ctx.font = '700 28px "Consolas", "Courier New", monospace';
-  ctx.fillText('TOTAL BAYAR', 64, 546);
-  ctx.fillText('Rp 96.000', 670, 546);
+  ctx.font = '700 25px "Consolas", "Courier New", monospace';
+  ctx.fillText('TOTAL BAYAR', px + 48, py + 506);
+  ctx.fillText('Rp 96.000', px + pw - 210, py + 506);
 
-  // Footer
-  ctx.fillStyle = '#4b5563';
-  ctx.font = '400 21px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('Terima kasih atas kunjungan Anda. Simpan struk ini sebagai bukti pembayaran.', 64, 612);
+  // Subtle colored "LUNAS" stamp to showcase color preservation in Magic Clear
+  ctx.save();
+  ctx.translate(px + pw - 140, py + 565);
+  ctx.rotate(-0.14);
+  ctx.strokeStyle = '#059669';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(-65, -24, 130, 44);
+  ctx.fillStyle = '#059669';
+  ctx.font = '700 22px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('LUNAS', -36, 6);
+  ctx.restore();
 
-  return canvas.toDataURL('image/png');
+  ctx.fillStyle = '#334155';
+  ctx.font = '400 18px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('Terima kasih atas kunjungan Anda. Simpan struk ini sebagai bukti.', px + 48, py + 585);
+
+  ctx.restore();
+  return canvas.toDataURL('image/jpeg', 0.92);
 }

@@ -1,27 +1,26 @@
-# ScanRingan OCR
+# ScanRingan Studio
 
-Aplikasi **scanner OCR (Optical Character Recognition)** ringan berbasis browser. Semua proses pembacaan teks berjalan **100% lokal di perangkat pengguna** menggunakan **Tesseract.js (WebAssembly)** — tanpa backend, tanpa API key, gratis di-deploy ke **Vercel**, dan siap dikelola via **GitHub**.
+Aplikasi **scanner dokumen & OCR** modern dan ringan berbasis browser. Semua pemrosesan berjalan **100% lokal di perangkat pengguna** — foto kertas otomatis di-crop lurus, dijernihkan bebas bayangan, dapat diedit secara visual, dan diekspor menjadi **JPG jernih** maupun **PDF yang bisa diedit**.
 
 ## Fitur Utama
 
-- **3 Cara Input Cepat**:
-  - Drag & drop / pilih gambar (`JPG`, `PNG`, `WebP`, `BMP`)
-  - **Kamera langsung** (mendukung kamera belakang HP + bingkai pemandu dokumen)
-  - **Paste dari Clipboard (`Ctrl + V`)** langsung untuk screenshot
-  - Tombol **Coba Contoh** untuk tes OCR instan tanpa menyiapkan gambar
-- **Pre-processing Gambar Ringan (Canvas 2D)**:
-  - Filter **Dokumen B&W** (Otsu auto-thresholding untuk struk & kertas cetak)
-  - Filter **Abu-abu**, **Asli**, dan **Invert** (teks terang di latar gelap)
-  - Pengaturan **Kontras**, **Rotasi 90°**, dan **Crop Area** interaktif
-- **Multi-Bahasa OCR**:
+- **Auto-Crop Kertas & Perspektif Lurus (Pure Canvas CV)**:
+  - Mendeteksi 4 sudut tepi kertas secara otomatis saat memotret atau mengunggah foto dokumen
+  - Transformasi perspektif 4 titik (*homography warp*) untuk meluruskan dokumen miring
+  - Editor 4 sudut interaktif (*drag handle* ramah sentuh & mouse) untuk penyesuaian halus
+- **Penjernihan Dokumen Otomatis (Magic Clear)**:
+  - Menghapus bayangan pencahayaan tidak merata agar latar kertas putih bersih sambil mempertahankan tinta & stempel warna
+  - Filter **Jernih Otomatis**, **Hitam Putih**, **Warna Cerah**, **Asli**, dan **Invert**, plus kontrol **Kontras** & **Ketajaman**
+- **Editor Visual & Ekspor JPG + PDF Editable**:
+  - **Unduh JPG Jernih** resolusi tinggi (per halaman)
+  - **Editor PDF Visual langsung di atas dokumen**: tambah teks baru, **Whiteout** (tutup teks lama), **Stabilo**, dan **Tanda Tangan (TTD)**
+  - **Unduh PDF Scan Multi-Halaman**: elemen editan tersimpan sebagai objek PDF asli + opsi lapisan teks OCR (*searchable PDF*)
+  - **Unduh PDF Teks Murni (Editable Penuh)**: dokumen A4/Letter berisi teks vektor asli hasil OCR yang langsung bisa diedit ulang di Microsoft Word, Google Docs, atau PDF Editor
+- **OCR Multi-Bahasa (`tesseract.js`)**:
   - Indonesia + Inggris (`ind+eng`), Indonesia (`ind`), Inggris (`eng`), Jepang (`jpn`), dan Arab (`ara`)
-  - Lazy-load engine OCR sehingga halaman terbuka super cepat
-- **Pengelolaan Hasil**:
-  - Edit langsung, **Rapikan Teks** otomatis, **Salin 1 klik**, dan unduh `.TXT` / `.MD` / `.JSON`
-  - **Riwayat Scan Lokal** (tersimpan di `localStorage`, dilengkapi pencarian)
-  - Mode **Terang & Gelap** responsif untuk desktop dan mobile
+  - Lazy-load untuk `tesseract.js` dan `pdf-lib` agar loading awal tetap sangat ringan
 
-## Menjalankan Secara Lokal
+## Menjalankan Lokal
 
 ```bash
 npm install
@@ -32,37 +31,4 @@ Build produksi:
 
 ```bash
 npm run build
-npm run preview
 ```
-
-## Push ke GitHub
-
-```bash
-git init
-git add .
-git commit -m "feat: initial ScanRingan OCR scanner app"
-git branch -M main
-git remote add origin https://github.com/<username>/<nama-repo>.git
-git push -u origin main
-```
-
-Repositori sudah menyertakan workflow GitHub Actions (`.github/workflows/ci.yml`) yang otomatis menjalankan typecheck & build pada setiap push/PR ke `main`.
-
-## Deploy ke Vercel
-
-### Cara 1 — Import dari GitHub (Paling Mudah)
-1. Push proyek ini ke repositori GitHub Anda.
-2. Buka [vercel.com/new](https://vercel.com/new) dan pilih repositori tersebut.
-3. Vercel otomatis mendeteksi konfigurasi **Vite** (`vercel.json` sudah tersedia).
-4. Klik **Deploy**.
-
-### Cara 2 — Lewat Vercel CLI
-```bash
-npx vercel
-```
-Untuk deploy langsung ke production:
-```bash
-npx vercel --prod
-```
-
-> **Catatan Kamera:** Akses kamera di browser memerlukan konteks aman (`https://` atau `localhost`). Setelah di-deploy ke Vercel, HTTPS otomatis aktif sehingga fitur kamera langsung bekerja di HP maupun laptop.
