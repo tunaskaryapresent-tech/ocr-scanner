@@ -4,6 +4,9 @@ node_modules/
 # Build output
 dist/
 dist-ssr/
+android/
+public/ocr-data/
+*.apk
 
 # Local environment & Vercel
 .env

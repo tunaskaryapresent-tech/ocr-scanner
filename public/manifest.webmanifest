@@ -1,0 +1,18 @@
+{
+  "name": "KlikDo — Scan. Save. Organize.",
+  "short_name": "KlikDo",
+  "description": "Aplikasi scanner dokumen & OCR ringan berbasis browser & offline. Auto-crop kertas & KTP, putih bersih, ekspor PDF, JPG, Word & Excel.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f8fd",
+  "theme_color": "#1967ff",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,10 +1,14 @@
 import {
   CheckCircle2,
   ChevronRight,
+  CreditCard,
   Crown,
+  FilePlus2,
   FileSpreadsheet,
   Layers,
+  Minimize2,
   Moon,
+  Shield,
   Sparkles,
   Sun,
   Trash2,
@@ -15,19 +19,21 @@ import {
   type FilterMode,
   type OcrLanguage,
 } from '../types/ocr';
+import type { SmartPdfToolType } from './SmartPdfToolsModal';
 
 interface ToolsViewProps {
   onOpenPdfConverter: () => void;
+  onOpenSmartTool: (tool: SmartPdfToolType) => void;
   onOpenBatchCamera: () => void;
   onLoadSample: () => void;
 }
 
 /**
- * Tab 3 — Styled after KlikDo's vibrant blue-violet "KlikDo Pro" showcase screen,
- * wired to 100% real working features (PDF->Word/Excel, Multi-Page Scan, Demo).
+ * Tab 3 — KlikDo Pintar: full offline-capable PDF toolkit + PDF->Word/Excel converter.
  */
 export function ToolsView({
   onOpenPdfConverter,
+  onOpenSmartTool,
   onOpenBatchCamera,
   onLoadSample,
 }: ToolsViewProps) {
@@ -35,23 +41,19 @@ export function ToolsView({
     <div className="kd-pro-view">
       <div className="kd-pro-hero">
         <div className="kd-pro-crown">
-          <Crown size={34} />
+          <Crown size={30} />
         </div>
         <h2>KlikDo Pintar</h2>
-        <p>Semua fitur profesional gratis langsung di browser, tanpa watermark & 100% privat!</p>
+        <p>Alat PDF & OCR lengkap — gratis, ringan, tanpa watermark & bisa offline!</p>
 
         <ul className="kd-pro-perks">
           <li>
-            <CheckCircle2 size={18} />
-            <span>Auto-Crop otomatis kertas, e-KTP & kartu ID</span>
+            <CheckCircle2 size={17} />
+            <span>OCR Tata Letak: jaga Kop Surat, garis & tabel ke Word/PDF</span>
           </li>
           <li>
-            <CheckCircle2 size={18} />
-            <span>Filter Putih Bersih, Tanpa Filter & Edit PDF / TTD</span>
-          </li>
-          <li>
-            <CheckCircle2 size={18} />
-            <span>Ekspor PDF, JPG, Word (.docx) & Excel (.xlsx)</span>
+            <CheckCircle2 size={17} />
+            <span>Gabung PDF, Kompres ukuran, Watermark & KTP 2 Sisi A4</span>
           </li>
         </ul>
 
@@ -63,15 +65,65 @@ export function ToolsView({
 
         <div className="kd-pro-sub-btns">
           <button type="button" className="kd-pro-glass-btn" onClick={onOpenBatchCamera}>
-            <Layers size={16} />
-            <span>Foto Banyak Halaman</span>
+            <Layers size={15} />
+            <span>Banyak Halaman</span>
           </button>
           <button type="button" className="kd-pro-glass-btn" onClick={onLoadSample}>
-            <Sparkles size={16} />
-            <span>Coba Demo Scan</span>
+            <Sparkles size={15} />
+            <span>Demo Surat</span>
           </button>
         </div>
       </div>
+
+      <section className="kd-smart-grid" aria-label="Alat PDF Pintar">
+        <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('merge')}>
+          <span className="kd-f-icon icon-blue">
+            <FilePlus2 size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Gabung PDF</strong>
+            <span>Satukan banyak PDF</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className="kd-feature-card"
+          onClick={() => onOpenSmartTool('compress')}
+        >
+          <span className="kd-f-icon icon-red">
+            <Minimize2 size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Kompres PDF</strong>
+            <span>Perkecil ukuran</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('ktp')}>
+          <span className="kd-f-icon icon-mint">
+            <CreditCard size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>KTP 2 Sisi A4</strong>
+            <span>Depan & belakang</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className="kd-feature-card"
+          onClick={() => onOpenSmartTool('watermark')}
+        >
+          <span className="kd-f-icon icon-purple">
+            <Shield size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Watermark PDF</strong>
+            <span>Pelindung dokumen</span>
+          </div>
+        </button>
+      </section>
     </div>
   );
 }

@@ -10,6 +10,10 @@ import {
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
 import {
+  exportStructuredLayoutToPdf,
+  exportStructuredLayoutToWord,
+} from '../utils/layoutReconstructor';
+import {
   exportPlainTextToExcelXlsx,
   exportPlainTextToWordDocx,
 } from '../utils/officeConverter';
@@ -80,21 +84,26 @@ export function ShareSheet({
   };
 
   const handleExportPdfEditable = async () => {
-    if (!combinedText.trim()) {
+    if (!combinedText.trim() && !activePage?.structuredDoc) {
       onClose();
       onOpenOcr();
-      onNotify('Ekstrak teks OCR terlebih dahulu untuk membuat PDF Teks Editable');
+      onNotify('Ekstrak teks OCR dulu agar Kop Surat, Garis & Tabel ikut terbawa ke PDF Rapi');
       return;
     }
     setBusy('pdf-text');
     try {
-      await exportPureEditableTextPdf(combinedText, {
-        fileName: `${safeTitle}-editable`,
-        title: safeTitle,
-        fontSize: 11,
-        pageSize: pageSize === 'letter' ? 'letter' : 'a4',
-      });
-      onNotify('PDF Teks Editable berhasil diunduh (bisa diedit di Word/Docs)');
+      if (activePage?.structuredDoc && activePage.structuredDoc.blocks.length > 0 && pages.length === 1) {
+        await exportStructuredLayoutToPdf(activePage.structuredDoc, `${safeTitle}-rapi`);
+        onNotify('PDF Rapi (Kop Surat & Garis) berhasil diunduh');
+      } else {
+        await exportPureEditableTextPdf(combinedText, {
+          fileName: `${safeTitle}-editable`,
+          title: safeTitle,
+          fontSize: 11,
+          pageSize: pageSize === 'letter' ? 'letter' : 'a4',
+        });
+        onNotify('PDF Teks Editable berhasil diunduh');
+      }
       onClose();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal membuat PDF teks.');
@@ -134,8 +143,12 @@ export function ShareSheet({
     setBusy(kind);
     try {
       if (kind === 'word') {
-        await exportPlainTextToWordDocx(combinedText, safeTitle);
-        onNotify(`Berhasil simpan ${safeTitle}.docx`);
+        if (activePage?.structuredDoc && activePage.structuredDoc.blocks.length > 0 && pages.length === 1) {
+          await exportStructuredLayoutToWord(activePage.structuredDoc, safeTitle);
+        } else {
+          await exportPlainTextToWordDocx(combinedText, safeTitle);
+        }
+        onNotify(`Berhasil simpan ${safeTitle}.docx (tata letak rapi)`);
       } else {
         await exportPlainTextToExcelXlsx(combinedText, safeTitle);
         onNotify(`Berhasil simpan ${safeTitle}.xlsx`);

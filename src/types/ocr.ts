@@ -38,6 +38,28 @@ export interface PdfAnnotation {
   points?: Point2D[];
 }
 
+export type LayoutAlign = 'left' | 'center' | 'right';
+
+export type StructuredBlock =
+  | {
+      kind: 'kop';
+      lines: { text: string; bold: boolean; sizePt: number }[];
+      ruleStyle: 'double' | 'single';
+      logoPng?: Uint8Array;
+      logoSide?: 'left' | 'right';
+    }
+  | { kind: 'rule'; style: 'single' | 'double' }
+  | { kind: 'heading'; text: string; align: LayoutAlign; sizePt: number; underline?: boolean }
+  | { kind: 'paragraph'; text: string; align: LayoutAlign; bold?: boolean }
+  | { kind: 'table'; rows: string[][]; borderless: boolean; colAligns?: LayoutAlign[] };
+
+export interface StructuredOcrDocument {
+  blocks: StructuredBlock[];
+  hasKopSurat: boolean;
+  ruleCount: number;
+  tableCount: number;
+}
+
 export interface ScannedPage {
   id: string;
   name: string;
@@ -47,6 +69,7 @@ export interface ScannedPage {
   options: PreprocessOptions;
   autoDetected: boolean;
   ocrText: string;
+  structuredDoc?: StructuredOcrDocument | null;
   confidence: number | null;
   durationMs: number | null;
   language: OcrLanguage;
@@ -61,6 +84,7 @@ export interface OcrProgress {
 
 export interface OcrResult {
   text: string;
+  structured: StructuredOcrDocument;
   confidence: number;
   durationMs: number;
   language: OcrLanguage;

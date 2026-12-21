@@ -2545,3 +2545,204 @@ textarea {
     bottom: 1.75rem;
   }
 }
+
+/* === SMART PDF TOOLS & LAYOUT OCR BADGE === */
+.kd-smart-grid {
+  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.kd-layout-detected-pill {
+  padding: 0.48rem 0.78rem;
+  border-radius: 11px;
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+  font-size: 0.77rem;
+  font-weight: 700;
+}
+
+.kd-tool-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.kd-tool-drop {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface-subtle);
+  padding: 1.55rem 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  text-align: center;
+  cursor: pointer;
+  color: var(--kd-blue);
+}
+
+.kd-tool-drop strong {
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.kd-tool-drop span {
+  color: var(--text-muted);
+  font-size: 0.77rem;
+}
+
+.kd-merge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.kd-merge-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.52rem 0.65rem;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.kd-merge-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--kd-blue);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.kd-merge-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kd-merge-info strong {
+  font-size: 0.82rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-merge-info span {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+}
+
+.kd-level-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.kd-level-card {
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  border-radius: 13px;
+  padding: 0.65rem 0.45rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  cursor: pointer;
+}
+
+.kd-level-card.active {
+  border-color: var(--kd-blue);
+  background: var(--kd-blue-soft);
+}
+
+.kd-level-card strong {
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.kd-level-card span {
+  font-size: 0.69rem;
+  color: var(--text-muted);
+}
+
+.kd-compress-result {
+  padding: 0.6rem 0.8rem;
+  border-radius: 11px;
+  background: rgba(16, 185, 129, 0.13);
+  color: #059669;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.kd-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.kd-preset-chip {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  padding: 0.32rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kd-preset-chip:hover {
+  border-color: var(--kd-blue);
+  color: var(--kd-blue);
+}
+
+.kd-ktp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.kd-ktp-slot {
+  border: 1.5px dashed var(--border-strong);
+  background: var(--surface-subtle);
+  border-radius: 15px;
+  padding: 1.15rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  color: var(--kd-blue);
+}
+
+.kd-ktp-slot.filled {
+  border-style: solid;
+  border-color: var(--kd-blue);
+  background: var(--kd-blue-soft);
+}
+
+.kd-ktp-slot strong {
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+.kd-ktp-slot span {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

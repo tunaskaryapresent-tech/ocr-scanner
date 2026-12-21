@@ -1,5 +1,6 @@
 import type { PdfAnnotation, ScannedPage } from '../types/ocr';
 import { renderDocumentCanvas } from './documentScanner';
+import { saveDownloadedBlob } from './fileDownload';
 
 export type PdfPageSize = 'a4' | 'letter' | 'fit';
 
@@ -63,12 +64,7 @@ function canvasToJpegBytes(canvas: HTMLCanvasElement, quality: number): Promise<
 }
 
 function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  saveDownloadedBlob(blob, filename);
 }
 
 /**

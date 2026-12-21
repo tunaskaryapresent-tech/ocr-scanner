@@ -1,4 +1,5 @@
 import type { OcrLanguage, OcrProgress } from '../types/ocr';
+import { saveDownloadedBlob } from './fileDownload';
 import { runOcrOnCanvas } from './ocrEngine';
 
 export interface ExtractedParagraph {
@@ -22,12 +23,7 @@ interface PositionedToken {
 }
 
 function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  saveDownloadedBlob(blob, filename);
 }
 
 /**
@@ -423,10 +419,12 @@ export async function exportToExcelXlsx(
       mergedRows.push(...p.rows);
     });
     const sheet = buildSheet(mergedRows, 'Data');
-    await writeXlsxFile([sheet]).toFile(`${safeName}.xlsx`);
+    const blob = await writeXlsxFile([sheet]).toBlob();
+    saveDownloadedBlob(blob, `${safeName}.xlsx`);
   } else {
     const sheets = pages.map((p) => buildSheet(p.rows, `Halaman ${p.pageNumber}`));
-    await writeXlsxFile(sheets).toFile(`${safeName}.xlsx`);
+    const blob = await writeXlsxFile(sheets).toBlob();
+    saveDownloadedBlob(blob, `${safeName}.xlsx`);
   }
 }
 

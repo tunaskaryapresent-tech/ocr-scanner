@@ -1,0 +1,182 @@
+name: Build KlikDo Offline APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Bundle offline OCR engine and Indonesian+English traineddata into APK
+        run: |
+          mkdir -p public/ocr-data
+          cp node_modules/tesseract.js/dist/worker.min.js public/ocr-data/worker.min.js
+          cp node_modules/tesseract.js-core/tesseract-core-simd.wasm.js public/ocr-data/tesseract-core-simd.wasm.js || true
+          cp node_modules/tesseract.js-core/tesseract-core-simd.wasm public/ocr-data/tesseract-core-simd.wasm || true
+          cp node_modules/tesseract.js-core/tesseract-core.wasm.js public/ocr-data/tesseract-core.wasm.js || true
+          cp node_modules/tesseract.js-core/tesseract-core.wasm public/ocr-data/tesseract-core.wasm || true
+          curl -fSL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/ind.traineddata | gzip -9 > public/ocr-data/ind.traineddata.gz
+          curl -fSL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata | gzip -9 > public/ocr-data/eng.traineddata.gz
+          ls -lh public/ocr-data/
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Initialize Capacitor Android project
+        run: |
+          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure Android Camera permissions and native Downloads bridge
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          node -e '
+            const fs = require("fs");
+            const p = process.argv[1];
+            let xml = fs.readFileSync(p, "utf8");
+            if (!xml.includes("android.permission.CAMERA")) {
+              xml = xml.replace(
+                "<application",
+                "    <uses-permission android:name=\"android.permission.CAMERA\" />\n    <uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />\n\n    <application"
+              );
+            }
+            fs.writeFileSync(p, xml);
+          ' "$MANIFEST"
+
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          cat > "$MAIN_ACT" << 'EOF'
+          package com.klikdo.scanner;
+
+          import android.Manifest;
+          import android.content.ContentValues;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.PermissionRequest;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebView;
+          import android.widget.Toast;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+
+          public class MainActivity extends BridgeActivity {
+              private static final int CAMERA_REQ_CODE = 1001;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                          != PackageManager.PERMISSION_GRANTED) {
+                      ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, CAMERA_REQ_CODE);
+                  }
+
+                  WebView webView = getBridge().getWebView();
+                  webView.addJavascriptInterface(new KlikDoFileBridge(), "KlikDoAndroid");
+                  webView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          runOnUiThread(() -> request.grant(request.getResources()));
+                      }
+                  });
+              }
+
+              class KlikDoFileBridge {
+                  @JavascriptInterface
+                  public void saveBase64File(String base64, String fileName, String mimeType) {
+                      try {
+                          byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                              ContentValues values = new ContentValues();
+                              values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                              values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+                              values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/KlikDo");
+                              Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                              if (uri != null) {
+                                  try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                                      if (out != null) out.write(data);
+                                  }
+                              }
+                          } else {
+                              File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "KlikDo");
+                              if (!dir.exists()) dir.mkdirs();
+                              File file = new File(dir, fileName);
+                              try (FileOutputStream fos = new FileOutputStream(file)) {
+                                  fos.write(data);
+                              }
+                          }
+                          runOnUiThread(() -> Toast.makeText(
+                                  MainActivity.this,
+                                  "Tersimpan di Downloads/KlikDo/" + fileName,
+                                  Toast.LENGTH_LONG
+                          ).show());
+                      } catch (Exception e) {
+                          runOnUiThread(() -> Toast.makeText(
+                                  MainActivity.this,
+                                  "Gagal menyimpan file: " + e.getMessage(),
+                                  Toast.LENGTH_LONG
+                          ).show());
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Build KlikDo Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../KlikDo-Offline.apk
+          ls -lh ../KlikDo-Offline.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KlikDo-Offline-APK
+          path: KlikDo-Offline.apk
+
+      - name: Publish APK to GitHub Release (latest-apk)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: KlikDo Android APK (Offline)
+          body: |
+            **KlikDo Android APK** (Ringan & 100% Bisa Offline termasuk OCR Indonesia + Inggris).
+            - Unduh `KlikDo-Offline.apk` di bawah lalu install di HP Android Anda.
+            - Semua hasil PDF, JPG, Word (`.docx`), dan Excel (`.xlsx`) tersimpan otomatis ke folder **Downloads/KlikDo/**.
+          files: KlikDo-Offline.apk
+          make_latest: true

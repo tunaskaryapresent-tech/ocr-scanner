@@ -15,6 +15,7 @@ import { HomeView } from './components/HomeView';
 import { OcrSheet } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
 import { ShareSheet } from './components/ShareSheet';
+import { SmartPdfToolsModal, type SmartPdfToolType } from './components/SmartPdfToolsModal';
 import { SettingsView, ToolsView } from './components/ToolsAndSettings';
 import {
   FULL_QUAD,
@@ -60,6 +61,7 @@ export default function App() {
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [cameraBatchMode, setCameraBatchMode] = useState(false);
   const [isPdfConverterOpen, setIsPdfConverterOpen] = useState(false);
+  const [activeSmartTool, setActiveSmartTool] = useState<SmartPdfToolType | null>(null);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
 
@@ -344,6 +346,7 @@ export default function App() {
             ? {
                 ...p,
                 ocrText: result.text,
+                structuredDoc: result.structured,
                 confidence: result.confidence,
                 durationMs: result.durationMs,
                 language: result.language,
@@ -551,6 +554,7 @@ export default function App() {
             {activeTab === 'tools' && (
               <ToolsView
                 onOpenPdfConverter={() => setIsPdfConverterOpen(true)}
+                onOpenSmartTool={(t) => setActiveSmartTool(t)}
                 onOpenBatchCamera={() => openCamera(true)}
                 onLoadSample={() => void handleLoadSample()}
               />
@@ -627,10 +631,17 @@ export default function App() {
         onNotify={notify}
       />
 
+      <SmartPdfToolsModal
+        tool={activeSmartTool}
+        onClose={() => setActiveSmartTool(null)}
+        onNotify={notify}
+      />
+
       <OcrSheet
         isOpen={isOcrOpen}
         docTitle={ocrTitle}
         text={ocrText}
+        structuredDoc={screen === 'studio' ? activePage?.structuredDoc : null}
         confidence={ocrConfidence}
         language={language}
         isScanning={isScanning}

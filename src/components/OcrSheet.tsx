@@ -10,7 +10,16 @@ import {
   FileText,
   FileSpreadsheet,
 } from 'lucide-react';
-import { LANGUAGE_OPTIONS, type OcrLanguage, type OcrProgress } from '../types/ocr';
+import {
+  LANGUAGE_OPTIONS,
+  type OcrLanguage,
+  type OcrProgress,
+  type StructuredOcrDocument,
+} from '../types/ocr';
+import {
+  exportStructuredLayoutToPdf,
+  exportStructuredLayoutToWord,
+} from '../utils/layoutReconstructor';
 import { countWords } from '../utils/ocrEngine';
 import {
   exportPlainTextToExcelXlsx,
@@ -22,6 +31,7 @@ interface OcrSheetProps {
   isOpen: boolean;
   docTitle: string;
   text: string;
+  structuredDoc?: StructuredOcrDocument | null;
   confidence: number | null;
   language: OcrLanguage;
   isScanning: boolean;
@@ -40,6 +50,7 @@ export function OcrSheet({
   isOpen,
   docTitle,
   text,
+  structuredDoc,
   confidence,
   language,
   isScanning,
@@ -73,29 +84,41 @@ export function OcrSheet({
   };
 
   const handleExportTextPdf = async () => {
-    if (!text.trim()) return;
+    if (!text.trim() && !structuredDoc) return;
     setSavingFormat('pdf');
     try {
-      await exportPureEditableTextPdf(text, {
-        fileName: `${docTitle.trim() || 'ocr-teks'}-editable`,
-        title: docTitle.trim() || 'Dokumen OCR',
-        fontSize: 11,
-        pageSize: 'a4',
-      });
-      onNotify('PDF Teks Editable berhasil diunduh');
+      const name = `${docTitle.trim() || 'KlikDo'}-rapi`;
+      if (structuredDoc && structuredDoc.blocks.length > 0) {
+        await exportStructuredLayoutToPdf(structuredDoc, name);
+        onNotify('PDF Rapi (Kop Surat, Garis & Tata Letak) berhasil diunduh');
+      } else {
+        await exportPureEditableTextPdf(text, {
+          fileName: name,
+          title: docTitle.trim() || 'Dokumen OCR',
+          fontSize: 11,
+          pageSize: 'a4',
+        });
+        onNotify('PDF Teks Editable berhasil diunduh');
+      }
     } catch {
-      onNotify('Gagal membuat PDF teks.');
+      onNotify('Gagal membuat PDF.');
     } finally {
       setSavingFormat(null);
     }
   };
 
   const handleExportWord = async () => {
-    if (!text.trim()) return;
+    if (!text.trim() && !structuredDoc) return;
     setSavingFormat('word');
     try {
-      await exportPlainTextToWordDocx(text, docTitle.trim() || 'ocr-dokumen');
-      onNotify('File Word (.docx) berhasil diunduh');
+      const name = docTitle.trim() || 'KlikDo-Dokumen';
+      if (structuredDoc && structuredDoc.blocks.length > 0) {
+        await exportStructuredLayoutToWord(structuredDoc, name);
+        onNotify('Word (.docx) dengan Kop Surat, Garis & Tabel berhasil diunduh');
+      } else {
+        await exportPlainTextToWordDocx(text, name);
+        onNotify('File Word (.docx) berhasil diunduh');
+      }
     } catch {
       onNotify('Gagal membuat file Word.');
     } finally {
@@ -177,6 +200,16 @@ export function OcrSheet({
             <div className="cs-progress-track">
               <div className="cs-progress-fill" style={{ width: `${progress.progress}%` }} />
             </div>
+          </div>
+        )}
+
+        {structuredDoc && structuredDoc.blocks.length > 0 && !isScanning && (
+          <div className="kd-layout-detected-pill">
+            Tata letak terdeteksi:
+            {structuredDoc.hasKopSurat ? ' Kop Surat •' : ''}
+            {structuredDoc.ruleCount > 0 ? ` ${structuredDoc.ruleCount} Garis •` : ''}
+            {structuredDoc.tableCount > 0 ? ` ${structuredDoc.tableCount} Tabel •` : ''}
+            {' '}siap ekspor Word & PDF Rapi!
           </div>
         )}
 
