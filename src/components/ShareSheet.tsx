@@ -4,9 +4,15 @@ import {
   FileCheck2,
   FilePenLine,
   FileImage,
+  FileText,
+  FileSpreadsheet,
   Download,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
+import {
+  exportPlainTextToExcelXlsx,
+  exportPlainTextToWordDocx,
+} from '../utils/officeConverter';
 import {
   exportHybridEditablePdf,
   exportPageAsJpg,
@@ -118,6 +124,30 @@ export function ShareSheet({
     }
   };
 
+  const handleExportOffice = async (kind: 'word' | 'excel') => {
+    if (!combinedText.trim()) {
+      onClose();
+      onOpenOcr();
+      onNotify(`Ekstrak teks OCR dulu untuk ekspor ke ${kind === 'word' ? 'Word' : 'Excel'}`);
+      return;
+    }
+    setBusy(kind);
+    try {
+      if (kind === 'word') {
+        await exportPlainTextToWordDocx(combinedText, safeTitle);
+        onNotify(`Berhasil simpan ${safeTitle}.docx`);
+      } else {
+        await exportPlainTextToExcelXlsx(combinedText, safeTitle);
+        onNotify(`Berhasil simpan ${safeTitle}.xlsx`);
+      }
+      onClose();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal mengekspor dokumen.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <div className="cs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Simpan Dokumen">
       <div className="cs-sheet">
@@ -220,6 +250,27 @@ export function ShareSheet({
             </span>
             <Download size={18} className="cs-export-dl" />
           </button>
+
+          <div className="cs-office-mini-row">
+            <button
+              type="button"
+              className="cs-btn cs-btn-word"
+              disabled={busy !== null}
+              onClick={() => void handleExportOffice('word')}
+            >
+              <FileText size={15} />
+              <span>{busy === 'word' ? 'Menyimpan...' : 'Word (.docx)'}</span>
+            </button>
+            <button
+              type="button"
+              className="cs-btn cs-btn-excel"
+              disabled={busy !== null}
+              onClick={() => void handleExportOffice('excel')}
+            >
+              <FileSpreadsheet size={15} />
+              <span>{busy === 'excel' ? 'Menyimpan...' : 'Excel (.xlsx)'}</span>
+            </button>
+          </div>
         </div>
 
         <label className="cs-check-opt">

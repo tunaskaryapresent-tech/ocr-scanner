@@ -1803,3 +1803,392 @@ textarea {
     font-size: 0.72rem;
   }
 }
+
+/* === Batch Camera Mode & Tray === */
+.cs-shutter-flash {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+  animation: csFlash 0.14s ease-out;
+}
+
+@keyframes csFlash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.cs-cam-mode-bar {
+  background: #141b25;
+  padding: 0.45rem 1rem 0.25rem;
+  display: flex;
+  justify-content: center;
+  gap: 0.45rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cs-cam-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  border: none;
+  background: rgba(255, 255, 255, 0.07);
+  color: #94a3b8;
+  padding: 0.34rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.cs-cam-mode-pill.active {
+  background: rgba(25, 181, 150, 0.24);
+  color: #34e0be;
+}
+
+.cs-cam-mode-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cs-batch-stack-btn {
+  position: relative;
+  width: 50px;
+  height: 58px;
+  padding: 0;
+  border-radius: 9px;
+  border: 2px solid #19b596;
+  overflow: visible;
+  background: #0f141c;
+  cursor: pointer;
+}
+
+.cs-batch-stack-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 7px;
+  display: block;
+}
+
+.cs-batch-badge {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #19b596;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  border: 2px solid #141b25;
+}
+
+.cs-batch-done-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  border: none;
+  background: #19b596;
+  color: #ffffff;
+  padding: 0.58rem 0.95rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(25, 181, 150, 0.4);
+}
+
+.cs-batch-done-btn:hover {
+  background: #12947a;
+}
+
+.cs-batch-tray {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 20, 28, 0.94);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 0.65rem 0.9rem 0.85rem;
+  z-index: 5;
+}
+
+.cs-batch-tray-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-bottom: 0.45rem;
+}
+
+.cs-batch-tray-list {
+  display: flex;
+  gap: 0.55rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+}
+
+.cs-batch-card {
+  position: relative;
+  width: 62px;
+  height: 78px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+
+.cs-batch-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cs-batch-num {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  background: rgba(15, 20, 28, 0.82);
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 0 5px;
+  border-radius: 4px;
+}
+
+.cs-batch-del {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(229, 62, 62, 0.9);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* Filmstrip Reorder Wrapper */
+.cs-filmstrip-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  max-width: 780px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 0.65rem;
+}
+
+/* === PDF to Word / Excel Converter & Office Buttons === */
+.cs-office-mini-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+}
+
+.cs-btn-word {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.cs-btn-word:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.cs-btn-excel {
+  background: #15803d;
+  color: #ffffff;
+}
+
+.cs-btn-excel:hover:not(:disabled) {
+  background: #166534;
+}
+
+.badge-word {
+  background: rgba(37, 99, 235, 0.14);
+  color: #2563eb;
+}
+
+.badge-excel {
+  background: rgba(21, 128, 61, 0.14);
+  color: #15803d;
+}
+
+:root[data-theme='dark'] .badge-word {
+  color: #60a5fa;
+}
+
+:root[data-theme='dark'] .badge-excel {
+  color: #4ade80;
+}
+
+.cs-converter-sheet {
+  max-width: 680px;
+}
+
+.cs-pdf-drop {
+  flex: 1;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface-subtle);
+  padding: 1.8rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.65rem;
+}
+
+.cs-pdf-drop-icons {
+  display: flex;
+  gap: 0.65rem;
+}
+
+.cs-pdf-drop h4 {
+  margin: 0.15rem 0 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+
+.cs-pdf-drop p {
+  margin: 0;
+  max-width: 380px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.cs-pdf-lang-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.cs-file-pill-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 11px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.cs-file-pill-info {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  font-size: 0.82rem;
+}
+
+.cs-file-pill-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-file-pill-info span {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.cs-teal-icon {
+  color: var(--cs-teal);
+  flex-shrink: 0;
+}
+
+.cs-conv-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+  background: var(--surface-subtle);
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+}
+
+.cs-conv-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0.46rem 0.6rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cs-conv-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.cs-excel-preview-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.cs-excel-table-scroll {
+  flex: 1;
+  min-height: 170px;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--surface-subtle);
+}
+
+.cs-excel-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.cs-excel-table td {
+  border: 1px solid var(--border);
+  padding: 0.42rem 0.6rem;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-excel-table tr:first-child td {
+  background: var(--cs-teal-soft);
+  font-weight: 700;
+}
+
+.cs-conv-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+

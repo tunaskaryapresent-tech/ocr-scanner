@@ -7,10 +7,15 @@ import {
   Check,
   Wand2,
   FilePenLine,
-  Download,
+  FileText,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { LANGUAGE_OPTIONS, type OcrLanguage, type OcrProgress } from '../types/ocr';
 import { countWords } from '../utils/ocrEngine';
+import {
+  exportPlainTextToExcelXlsx,
+  exportPlainTextToWordDocx,
+} from '../utils/officeConverter';
 import { exportPureEditableTextPdf } from '../utils/pdfBuilder';
 
 interface OcrSheetProps {
@@ -49,7 +54,7 @@ export function OcrSheet({
   onNotify,
 }: OcrSheetProps) {
   const [copied, setCopied] = useState(false);
-  const [savingPdf, setSavingPdf] = useState(false);
+  const [savingFormat, setSavingFormat] = useState<'pdf' | 'word' | 'excel' | null>(null);
 
   if (!isOpen) return null;
 
@@ -67,21 +72,9 @@ export function OcrSheet({
     }
   };
 
-  const handleDownloadTxt = () => {
-    if (!text.trim()) return;
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${docTitle.trim() || 'ocr-teks'}.txt`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    onNotify('File .TXT diunduh');
-  };
-
   const handleExportTextPdf = async () => {
     if (!text.trim()) return;
-    setSavingPdf(true);
+    setSavingFormat('pdf');
     try {
       await exportPureEditableTextPdf(text, {
         fileName: `${docTitle.trim() || 'ocr-teks'}-editable`,
@@ -93,7 +86,33 @@ export function OcrSheet({
     } catch {
       onNotify('Gagal membuat PDF teks.');
     } finally {
-      setSavingPdf(false);
+      setSavingFormat(null);
+    }
+  };
+
+  const handleExportWord = async () => {
+    if (!text.trim()) return;
+    setSavingFormat('word');
+    try {
+      await exportPlainTextToWordDocx(text, docTitle.trim() || 'ocr-dokumen');
+      onNotify('File Word (.docx) berhasil diunduh');
+    } catch {
+      onNotify('Gagal membuat file Word.');
+    } finally {
+      setSavingFormat(null);
+    }
+  };
+
+  const handleExportExcel = async () => {
+    if (!text.trim()) return;
+    setSavingFormat('excel');
+    try {
+      await exportPlainTextToExcelXlsx(text, docTitle.trim() || 'ocr-tabel');
+      onNotify('File Excel (.xlsx) berhasil diunduh');
+    } catch {
+      onNotify('Gagal membuat file Excel.');
+    } finally {
+      setSavingFormat(null);
     }
   };
 
@@ -186,12 +205,21 @@ export function OcrSheet({
             </button>
             <button
               type="button"
-              className="cs-btn cs-btn-ghost cs-btn-sm"
-              onClick={handleDownloadTxt}
-              disabled={!text.trim()}
+              className="cs-btn cs-btn-secondary cs-btn-sm"
+              onClick={() => void handleExportWord()}
+              disabled={!text.trim() || savingFormat !== null}
             >
-              <Download size={14} />
-              <span>.TXT</span>
+              <FileText size={14} />
+              <span>{savingFormat === 'word' ? '...' : 'Word'}</span>
+            </button>
+            <button
+              type="button"
+              className="cs-btn cs-btn-secondary cs-btn-sm"
+              onClick={() => void handleExportExcel()}
+              disabled={!text.trim() || savingFormat !== null}
+            >
+              <FileSpreadsheet size={14} />
+              <span>{savingFormat === 'excel' ? '...' : 'Excel'}</span>
             </button>
           </div>
 
@@ -200,10 +228,10 @@ export function OcrSheet({
               type="button"
               className="cs-btn cs-btn-secondary cs-btn-sm"
               onClick={() => void handleExportTextPdf()}
-              disabled={!text.trim() || savingPdf}
+              disabled={!text.trim() || savingFormat !== null}
             >
               <FilePenLine size={14} />
-              <span>{savingPdf ? 'Menyimpan...' : 'PDF Editable'}</span>
+              <span>{savingFormat === 'pdf' ? '...' : 'PDF'}</span>
             </button>
             <button
               type="button"

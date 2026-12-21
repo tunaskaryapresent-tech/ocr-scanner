@@ -2,9 +2,12 @@ import { useRef, useState } from 'react';
 import {
   ArrowLeft,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   Crop,
   FilePenLine,
   ImagePlus,
+  Layers,
   Plus,
   ScanText,
   Share2,
@@ -26,11 +29,12 @@ interface DocumentStudioProps {
   onBackHome: () => void;
   onDocTitleChange: (title: string) => void;
   onSelectPage: (id: string) => void;
+  onMovePage: (id: string, dir: -1 | 1) => void;
   onDeletePage: (id: string) => void;
   onFilterChange: (filter: FilterMode) => void;
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
   onOpenCrop: () => void;
-  onOpenCamera: () => void;
+  onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
   onOpenOcr: () => void;
   onOpenShare: () => void;
@@ -44,6 +48,7 @@ export function DocumentStudio({
   onBackHome,
   onDocTitleChange,
   onSelectPage,
+  onMovePage,
   onDeletePage,
   onFilterChange,
   onAnnotationsChange,
@@ -120,36 +125,60 @@ export function DocumentStudio({
         />
       </div>
 
-      {/* Multi-Page Filmstrip (appears cleanly when > 1 page) */}
+      {/* Multi-Page Filmstrip with Quick Reorder */}
       {pages.length > 1 && (
-        <div className="cs-filmstrip" aria-label="Halaman dokumen">
-          {pages.map((p, idx) => (
-            <div
-              key={p.id}
-              className={`cs-film-item ${p.id === activePage.id ? 'active' : ''}`}
-            >
-              <button
-                type="button"
-                className="cs-film-btn"
-                onClick={() => onSelectPage(p.id)}
+        <div className="cs-filmstrip-wrap">
+          <button
+            type="button"
+            className="cs-icon-btn cs-icon-sm"
+            onClick={() => onMovePage(activePage.id, -1)}
+            disabled={activeIdx === 0}
+            title="Geser halaman ke kiri"
+            aria-label="Geser halaman ke kiri"
+          >
+            <ChevronLeft size={16} />
+          </button>
+
+          <div className="cs-filmstrip" aria-label="Halaman dokumen">
+            {pages.map((p, idx) => (
+              <div
+                key={p.id}
+                className={`cs-film-item ${p.id === activePage.id ? 'active' : ''}`}
               >
-                {p.thumbnailUrl ? (
-                  <img src={p.thumbnailUrl} alt={`Halaman ${idx + 1}`} />
-                ) : (
-                  <span>{idx + 1}</span>
-                )}
-                <span className="cs-film-num">{idx + 1}</span>
-              </button>
-              <button
-                type="button"
-                className="cs-film-del"
-                onClick={() => onDeletePage(p.id)}
-                aria-label={`Hapus halaman ${idx + 1}`}
-              >
-                ×
-              </button>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  className="cs-film-btn"
+                  onClick={() => onSelectPage(p.id)}
+                >
+                  {p.thumbnailUrl ? (
+                    <img src={p.thumbnailUrl} alt={`Halaman ${idx + 1}`} />
+                  ) : (
+                    <span>{idx + 1}</span>
+                  )}
+                  <span className="cs-film-num">{idx + 1}</span>
+                </button>
+                <button
+                  type="button"
+                  className="cs-film-del"
+                  onClick={() => onDeletePage(p.id)}
+                  aria-label={`Hapus halaman ${idx + 1}`}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="cs-icon-btn cs-icon-sm"
+            onClick={() => onMovePage(activePage.id, 1)}
+            disabled={activeIdx === pages.length - 1}
+            title="Geser halaman ke kanan"
+            aria-label="Geser halaman ke kanan"
+          >
+            <ChevronRight size={16} />
+          </button>
         </div>
       )}
 
@@ -182,11 +211,22 @@ export function DocumentStudio({
             className="cs-popover-btn"
             onClick={() => {
               setShowAddMenu(false);
-              onOpenCamera();
+              onOpenCamera(true);
+            }}
+          >
+            <Layers size={16} />
+            <span>Foto Banyak Halaman</span>
+          </button>
+          <button
+            type="button"
+            className="cs-popover-btn"
+            onClick={() => {
+              setShowAddMenu(false);
+              onOpenCamera(false);
             }}
           >
             <Camera size={16} />
-            <span>Foto Halaman Baru</span>
+            <span>Foto 1 Halaman</span>
           </button>
           <button
             type="button"

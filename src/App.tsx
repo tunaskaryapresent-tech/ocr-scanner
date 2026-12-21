@@ -5,6 +5,7 @@ import { CropScreen } from './components/CropScreen';
 import { DocumentStudio } from './components/DocumentStudio';
 import { HomeView } from './components/HomeView';
 import { OcrSheet } from './components/OcrSheet';
+import { PdfConverterSheet } from './components/PdfConverterSheet';
 import { ShareSheet } from './components/ShareSheet';
 import {
   FULL_QUAD,
@@ -44,6 +45,8 @@ export default function App() {
   const [language, setLanguage] = useState<OcrLanguage>('ind+eng');
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [cameraBatchMode, setCameraBatchMode] = useState(false);
+  const [isPdfConverterOpen, setIsPdfConverterOpen] = useState(false);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
 
@@ -66,7 +69,7 @@ export default function App() {
   const notify = useCallback((message: string) => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
 
   useEffect(() => {
@@ -79,6 +82,11 @@ export default function App() {
       objectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       void cancelActiveOcr();
     };
+  }, []);
+
+  const openCamera = useCallback((batch: boolean) => {
+    setCameraBatchMode(batch);
+    setIsCameraOpen(true);
   }, []);
 
   const buildPage = useCallback(
@@ -120,7 +128,7 @@ export default function App() {
   const handleAddFiles = useCallback(
     async (
       incoming: FileList | File[],
-      opts?: { openCropFirst?: boolean; openOcrAfter?: boolean },
+      opts?: { openCropFirst?: boolean },
     ) => {
       setErrorBanner(null);
       const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
@@ -135,20 +143,19 @@ export default function App() {
 
         const wasEmpty = pages.length === 0;
         setPages((prev) => [...prev, ...created]);
-        const latest = created[created.length - 1];
-        setActivePageId(latest.id);
+        const target = created.length > 1 ? created[0] : created[created.length - 1];
+        setActivePageId(target.id);
         if (wasEmpty) setDocTitle(makeDefaultTitle());
 
-        // Just like CamScanner: single photo from camera/file goes straight to Crop screen (or Studio if batch)
         if (opts?.openCropFirst && created.length === 1) {
           setScreen('crop');
         } else {
           setScreen('studio');
         }
 
-        if (opts?.openOcrAfter) {
-          setIsOcrOpen(true);
-        } else if (latest.autoDetected) {
+        if (created.length > 1) {
+          notify(`${created.length} halaman selesai di-auto-crop & dijernihkan! Siap simpan PDF.`);
+        } else if (target.autoDetected) {
           notify('Tepi kertas terdeteksi otomatis');
         }
       } catch (err) {
@@ -228,6 +235,17 @@ export default function App() {
     setPages((prev) =>
       prev.map((p) => (p.id === activePage.id ? { ...p, annotations } : p)),
     );
+  };
+
+  const handleMovePage = (id: string, dir: -1 | 1) => {
+    setPages((prev) => {
+      const idx = prev.findIndex((p) => p.id === id);
+      const targetIdx = idx + dir;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const next = [...prev];
+      [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+      return next;
+    });
   };
 
   const handleDeletePage = (id: string) => {
@@ -384,7 +402,7 @@ export default function App() {
                 </div>
                 <div>
                   <h1 className="cs-brand-name">CamScan Lite</h1>
-                  <span className="cs-brand-sub">Scanner Kertas • OCR • PDF</span>
+                  <span className="cs-brand-sub">Scanner Kertas • OCR • PDF / Word / Excel</span>
                 </div>
               </div>
 
@@ -415,13 +433,11 @@ export default function App() {
               docTitle={docTitle}
               pages={pages}
               history={history}
-              onOpenCamera={() => setIsCameraOpen(true)}
-              onAddFiles={(files, openOcr) =>
-                void handleAddFiles(files, {
-                  openCropFirst: !openOcr && files.length === 1,
-                  openOcrAfter: openOcr,
-                })
+              onOpenCamera={openCamera}
+              onAddFiles={(files) =>
+                void handleAddFiles(files, { openCropFirst: files.length === 1 })
               }
+              onOpenPdfConverter={() => setIsPdfConverterOpen(true)}
               onLoadSample={() => void handleLoadSample()}
               onResumeDocument={() => setScreen('studio')}
               onClearDocument={handleClearDocument}
@@ -452,11 +468,12 @@ export default function App() {
           onBackHome={() => setScreen('home')}
           onDocTitleChange={setDocTitle}
           onSelectPage={setActivePageId}
+          onMovePage={handleMovePage}
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
           onAnnotationsChange={handleAnnotationsChange}
           onOpenCrop={() => setScreen('crop')}
-          onOpenCamera={() => setIsCameraOpen(true)}
+          onOpenCamera={openCamera}
           onAddFiles={(files) =>
             void handleAddFiles(files, { openCropFirst: files.length === 1 })
           }
@@ -467,9 +484,19 @@ export default function App() {
 
       <CameraModal
         isOpen={isCameraOpen}
+        initialBatchMode={cameraBatchMode}
         onClose={() => setIsCameraOpen(false)}
-        onCapture={(file) => void handleAddFiles([file], { openCropFirst: true })}
+        onCaptureBatch={(files, isBatch) =>
+          void handleAddFiles(files, { openCropFirst: !isBatch && files.length === 1 })
+        }
         onPickGallery={() => galleryInputRef.current?.click()}
+      />
+
+      <PdfConverterSheet
+        isOpen={isPdfConverterOpen}
+        defaultLanguage={language}
+        onClose={() => setIsPdfConverterOpen(false)}
+        onNotify={notify}
       />
 
       <OcrSheet

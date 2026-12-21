@@ -3,7 +3,8 @@ import type { DragEvent } from 'react';
 import {
   Camera,
   ImagePlus,
-  ScanText,
+  Layers,
+  FileSpreadsheet,
   Sparkles,
   Search,
   FileText,
@@ -17,8 +18,9 @@ interface HomeViewProps {
   docTitle: string;
   pages: ScannedPage[];
   history: ScanHistoryItem[];
-  onOpenCamera: () => void;
-  onAddFiles: (files: FileList | File[], openOcrAfter?: boolean) => void;
+  onOpenCamera: (batchMode: boolean) => void;
+  onAddFiles: (files: FileList | File[]) => void;
+  onOpenPdfConverter: () => void;
   onLoadSample: () => void;
   onResumeDocument: () => void;
   onClearDocument: () => void;
@@ -32,6 +34,7 @@ export function HomeView({
   history,
   onOpenCamera,
   onAddFiles,
+  onOpenPdfConverter,
   onLoadSample,
   onResumeDocument,
   onClearDocument,
@@ -39,7 +42,6 @@ export function HomeView({
   onDeleteHistory,
 }: HomeViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const ocrInputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [isDragging, setIsDragging] = useState(false);
 
@@ -59,7 +61,7 @@ export function HomeView({
       f.type.startsWith('image/'),
     );
     if (files.length > 0) {
-      onAddFiles(files, false);
+      onAddFiles(files);
     }
   };
 
@@ -80,17 +82,7 @@ export function HomeView({
         multiple
         className="sr-only"
         onChange={(e) => {
-          if (e.target.files?.length) onAddFiles(e.target.files, false);
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={ocrInputRef}
-        type="file"
-        accept="image/*"
-        className="sr-only"
-        onChange={(e) => {
-          if (e.target.files?.length) onAddFiles(e.target.files, true);
+          if (e.target.files?.length) onAddFiles(e.target.files);
           e.target.value = '';
         }}
       />
@@ -108,11 +100,18 @@ export function HomeView({
 
       {/* 4 Core CamScanner Quick Shortcuts */}
       <section className="cs-shortcuts" aria-label="Fitur utama">
-        <button type="button" className="cs-shortcut-item" onClick={onOpenCamera}>
+        <button type="button" className="cs-shortcut-item" onClick={() => onOpenCamera(false)}>
           <span className="cs-shortcut-icon tone-teal">
             <Camera size={22} />
           </span>
           <span className="cs-shortcut-label">Smart Scan</span>
+        </button>
+
+        <button type="button" className="cs-shortcut-item" onClick={() => onOpenCamera(true)}>
+          <span className="cs-shortcut-icon tone-amber">
+            <Layers size={22} />
+          </span>
+          <span className="cs-shortcut-label">Banyak Hal</span>
         </button>
 
         <button
@@ -126,22 +125,11 @@ export function HomeView({
           <span className="cs-shortcut-label">Import Foto</span>
         </button>
 
-        <button
-          type="button"
-          className="cs-shortcut-item"
-          onClick={() => ocrInputRef.current?.click()}
-        >
+        <button type="button" className="cs-shortcut-item" onClick={onOpenPdfConverter}>
           <span className="cs-shortcut-icon tone-violet">
-            <ScanText size={22} />
+            <FileSpreadsheet size={22} />
           </span>
-          <span className="cs-shortcut-label">Foto ke Teks</span>
-        </button>
-
-        <button type="button" className="cs-shortcut-item" onClick={onLoadSample}>
-          <span className="cs-shortcut-icon tone-amber">
-            <Sparkles size={22} />
-          </span>
-          <span className="cs-shortcut-label">Coba Demo</span>
+          <span className="cs-shortcut-label">PDF → Word/XLS</span>
         </button>
       </section>
 
@@ -155,7 +143,13 @@ export function HomeView({
             </button>
           </div>
 
-          <div className="cs-doc-card cs-doc-active" onClick={onResumeDocument} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onResumeDocument()}>
+          <div
+            className="cs-doc-card cs-doc-active"
+            onClick={onResumeDocument}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => e.key === 'Enter' && onResumeDocument()}
+          >
             <div className="cs-doc-thumb">
               {pages[0].thumbnailUrl ? (
                 <img src={pages[0].thumbnailUrl} alt={docTitle} />
@@ -168,7 +162,7 @@ export function HomeView({
             <div className="cs-doc-info">
               <strong className="cs-doc-title">{docTitle}</strong>
               <span className="cs-doc-meta">
-                Siap diedit, OCR, atau simpan ke PDF & JPG
+                Siap diedit, OCR, atau simpan ke PDF, Word, Excel & JPG
               </span>
               <div className="cs-doc-tags">
                 <span className="cs-mini-tag">Magic Color</span>
@@ -198,14 +192,18 @@ export function HomeView({
             <h3>{history.length === 0 ? 'Belum ada dokumen' : 'Tidak ditemukan'}</h3>
             <p>
               {history.length === 0
-                ? 'Ketuk tombol kamera di bawah untuk memindai kertas (auto-crop + jernih), atau seret gambar / tekan Ctrl+V.'
+                ? 'Ketuk tombol kamera di bawah untuk scan 1 atau banyak halaman sekaligus, konversi PDF ke Word/Excel, atau tekan Ctrl+V.'
                 : 'Coba kata kunci pencarian lain.'}
             </p>
             {history.length === 0 && (
               <div className="cs-empty-actions">
-                <button type="button" className="cs-btn cs-btn-primary" onClick={onOpenCamera}>
-                  <Camera size={16} />
-                  <span>Mulai Scan</span>
+                <button
+                  type="button"
+                  className="cs-btn cs-btn-primary"
+                  onClick={() => onOpenCamera(true)}
+                >
+                  <Layers size={16} />
+                  <span>Foto Banyak Halaman</span>
                 </button>
                 <button type="button" className="cs-btn cs-btn-ghost" onClick={onLoadSample}>
                   <Sparkles size={15} />
@@ -271,7 +269,7 @@ export function HomeView({
       <button
         type="button"
         className="cs-fab"
-        onClick={onOpenCamera}
+        onClick={() => onOpenCamera(false)}
         aria-label="Buka Kamera Scanner"
         title="Scan Dokumen dengan Kamera"
       >

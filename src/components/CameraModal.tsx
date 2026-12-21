@@ -1,19 +1,58 @@
 import { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X, AlertCircle, ImagePlus, Sparkles } from 'lucide-react';
+import {
+  RefreshCw,
+  X,
+  AlertCircle,
+  ImagePlus,
+  Sparkles,
+  Check,
+  Layers,
+  Trash2,
+} from 'lucide-react';
+
+interface CapturedShot {
+  id: string;
+  file: File;
+  thumbUrl: string;
+}
 
 interface CameraModalProps {
   isOpen: boolean;
+  initialBatchMode?: boolean;
   onClose: () => void;
-  onCapture: (file: File) => void;
+  onCaptureBatch: (files: File[], isBatch: boolean) => void;
   onPickGallery: () => void;
 }
 
-export function CameraModal({ isOpen, onClose, onCapture, onPickGallery }: CameraModalProps) {
+export function CameraModal({
+  isOpen,
+  initialBatchMode = false,
+  onClose,
+  onCaptureBatch,
+  onPickGallery,
+}: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [batchMode, setBatchMode] = useState(initialBatchMode);
+  const [shots, setShots] = useState<CapturedShot[]>([]);
+  const [showQueue, setShowQueue] = useState(false);
+  const [flashActive, setFlashActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setBatchMode(initialBatchMode);
+      setShowQueue(false);
+    } else {
+      // Clean up preview blob URLs when closed
+      setShots((prev) => {
+        prev.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
+        return [];
+      });
+    }
+  }, [isOpen, initialBatchMode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -83,18 +122,58 @@ export function CameraModal({ isOpen, onClose, onCapture, onPickGallery }: Camer
     if (!ctx) return;
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    // Tactile shutter flash feedback
+    setFlashActive(true);
+    window.setTimeout(() => setFlashActive(false), 140);
+
     canvas.toBlob(
       (blob) => {
         if (!blob) return;
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const file = new File([blob], `CamScan-${stamp}.jpg`, { type: 'image/jpeg' });
-        onCapture(file);
-        onClose();
+        const idx = shots.length + 1;
+        const file = new File([blob], `CamScan-Hal-${idx}-${stamp}.jpg`, { type: 'image/jpeg' });
+
+        if (!batchMode) {
+          onCaptureBatch([file], false);
+          onClose();
+        } else {
+          const thumbUrl = URL.createObjectURL(blob);
+          setShots((prev) => [
+            ...prev,
+            {
+              id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              file,
+              thumbUrl,
+            },
+          ]);
+        }
       },
       'image/jpeg',
-      0.94,
+      0.93,
     );
   };
+
+  const handleRemoveShot = (id: string) => {
+    setShots((prev) => {
+      const target = prev.find((s) => s.id === id);
+      if (target) URL.revokeObjectURL(target.thumbUrl);
+      const next = prev.filter((s) => s.id !== id);
+      if (next.length === 0) setShowQueue(false);
+      return next;
+    });
+  };
+
+  const handleFinishBatch = () => {
+    if (shots.length === 0) return;
+    const files = shots.map((s) => s.file);
+    shots.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
+    setShots([]);
+    onCaptureBatch(files, true);
+    onClose();
+  };
+
+  const latestShot = shots[shots.length - 1] || null;
 
   return (
     <div className="cs-camera-fullscreen" role="dialog" aria-modal="true" aria-label="Kamera Dokumen">
@@ -106,7 +185,7 @@ export function CameraModal({ isOpen, onClose, onCapture, onPickGallery }: Camer
 
         <span className="cs-auto-chip">
           <Sparkles size={12} />
-          <span>Auto-Crop Kertas</span>
+          <span>{batchMode ? `Banyak Halaman (${shots.length})` : 'Auto-Crop Kertas'}</span>
         </span>
 
         <button
@@ -146,26 +225,104 @@ export function CameraModal({ isOpen, onClose, onCapture, onPickGallery }: Camer
               <span className="cs-corner bl" />
               <span className="cs-corner br" />
             </div>
+
+            {flashActive && <div className="cs-shutter-flash" aria-hidden="true" />}
+
             <div className="cs-camera-hint">
-              Letakkan kertas di dalam bingkai — otomatis di-crop & dijernihkan
+              {batchMode
+                ? shots.length === 0
+                  ? 'Mode Banyak Halaman — jepret semua halaman dulu, lalu ketuk Selesai'
+                  : `${shots.length} halaman tersimpan — lanjut jepret atau ketuk Selesai`
+                : 'Letakkan kertas di dalam bingkai — otomatis di-crop & dijernihkan'}
             </div>
+
             {!isReady && <div className="cs-camera-loading">Membuka kamera...</div>}
+
+            {/* Batch Queue Preview Strip (tap thumbnail stack to inspect/delete shots before finishing) */}
+            {showQueue && shots.length > 0 && (
+              <div className="cs-batch-tray">
+                <div className="cs-batch-tray-head">
+                  <span>Halaman Terfoto ({shots.length})</span>
+                  <button
+                    type="button"
+                    className="cs-dark-btn"
+                    onClick={() => setShowQueue(false)}
+                  >
+                    Tutup
+                  </button>
+                </div>
+                <div className="cs-batch-tray-list">
+                  {shots.map((shot, idx) => (
+                    <div key={shot.id} className="cs-batch-card">
+                      <img src={shot.thumbUrl} alt={`Halaman ${idx + 1}`} />
+                      <span className="cs-batch-num">{idx + 1}</span>
+                      <button
+                        type="button"
+                        className="cs-batch-del"
+                        onClick={() => handleRemoveShot(shot.id)}
+                        aria-label={`Hapus halaman ${idx + 1}`}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
 
-      <div className="cs-camera-dock">
+      {/* CamScanner Single vs Batch Mode Switcher */}
+      <div className="cs-cam-mode-bar" role="tablist" aria-label="Mode jepret kamera">
         <button
           type="button"
-          className="cs-dock-action"
+          role="tab"
+          aria-selected={!batchMode}
+          className={`cs-cam-mode-pill ${!batchMode ? 'active' : ''}`}
           onClick={() => {
-            onClose();
-            onPickGallery();
+            if (shots.length === 0) setBatchMode(false);
           }}
+          disabled={shots.length > 0}
         >
-          <ImagePlus size={20} />
-          <span>Galeri</span>
+          <span>Tunggal</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={batchMode}
+          className={`cs-cam-mode-pill ${batchMode ? 'active' : ''}`}
+          onClick={() => setBatchMode(true)}
+        >
+          <Layers size={13} />
+          <span>Banyak Halaman</span>
+        </button>
+      </div>
+
+      <div className="cs-camera-dock">
+        {batchMode && latestShot ? (
+          <button
+            type="button"
+            className="cs-batch-stack-btn"
+            onClick={() => setShowQueue((v) => !v)}
+            title="Lihat halaman yang sudah difoto"
+          >
+            <img src={latestShot.thumbUrl} alt="Foto terakhir" />
+            <span className="cs-batch-badge">{shots.length}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="cs-dock-action"
+            onClick={() => {
+              onClose();
+              onPickGallery();
+            }}
+          >
+            <ImagePlus size={20} />
+            <span>Galeri</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -177,15 +334,22 @@ export function CameraModal({ isOpen, onClose, onCapture, onPickGallery }: Camer
           <span className="cs-shutter-core" />
         </button>
 
-        <button
-          type="button"
-          className="cs-dock-action"
-          onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
-          disabled={Boolean(error)}
-        >
-          <RefreshCw size={20} />
-          <span>Putar</span>
-        </button>
+        {batchMode && shots.length > 0 ? (
+          <button type="button" className="cs-batch-done-btn" onClick={handleFinishBatch}>
+            <Check size={18} />
+            <span>Selesai ({shots.length})</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="cs-dock-action"
+            onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
+            disabled={Boolean(error)}
+          >
+            <RefreshCw size={20} />
+            <span>Putar</span>
+          </button>
+        )}
       </div>
     </div>
   );
