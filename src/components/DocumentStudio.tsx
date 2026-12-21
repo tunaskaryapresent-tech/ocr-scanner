@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -91,11 +91,22 @@ export function DocumentStudio({
       ),
   );
 
-  const filterThumbs = useMemo(
-    () => generateFilterPreviews(activePage.image, activePage.options),
+  const [filterThumbs, setFilterThumbs] = useState<Partial<Record<FilterMode, string>>>({});
+
+  // Generate miniature filter thumbnails asynchronously AFTER canvas paints so opening Studio never lags
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const thumbs = generateFilterPreviews(activePage.image, activePage.options);
+      if (!cancelled) setFilterThumbs(thumbs);
+    }, 24);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activePage.id, activePage.options.quad, activePage.options.rotation],
-  );
+  }, [activePage.id, activePage.options.quad, activePage.options.rotation]);
 
   const adjustZoom = (delta: number) => {
     setZoom((z) => Math.max(0.75, Math.min(1.5, Math.round((z + delta) * 100) / 100)));
@@ -167,10 +178,20 @@ export function DocumentStudio({
               type="button"
               className="kd-mini-pill"
               onClick={() => onOpenCamera(true)}
-              title="Tambah halaman lagi"
+              title="Tambah halaman dari kamera"
             >
               <Plus size={13} />
               <span>+ Hal</span>
+            </button>
+
+            <button
+              type="button"
+              className="kd-mini-pill"
+              onClick={() => addFileRef.current?.click()}
+              title="Impor foto tambahan dari galeri"
+            >
+              <ImagePlus size={13} />
+              <span>Galeri</span>
             </button>
 
             <div className="kd-zoom-pill">

@@ -67,9 +67,9 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
 
   const [targetPdf, setTargetPdf] = useState<File | null>(null);
   const [targetPages, setTargetPages] = useState<number | null>(null);
+  const [outputName, setOutputName] = useState('');
 
   const [splitRange, setSplitRange] = useState('1');
-  const [splitName, setSplitName] = useState('');
 
   const [rotateDeg, setRotateDeg] = useState<0 | 90 | 180 | 270>(90);
   const [removeExpr, setRemoveExpr] = useState('');
@@ -93,6 +93,13 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setTargetPdf(null);
+    setTargetPages(null);
+    setOutputName('');
+    setSplitRange('1');
+    setRemoveExpr('');
+    setPdfPassword('');
+    setPdfPasswordConfirm('');
     setError(null);
     setCompressStats(null);
     setProgress(0);
@@ -139,7 +146,18 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     setTargetPdf(f);
     setCompressStats(null);
     setError(null);
-    setSplitName(`${f.name.replace(/\.pdf$/i, '')}_pilihan`);
+    const stem = f.name.replace(/\.pdf$/i, '');
+    const suffixMap: Record<SmartPdfToolType, string> = {
+      merge: '_gabungan',
+      img2pdf: '_foto',
+      split: '_pilihan',
+      compress: '_kompres',
+      organize: '_atur',
+      watermark: '_watermark',
+      protect: '_terkunci',
+      pdf2jpg: '',
+    };
+    setOutputName(`${stem}${tool ? suffixMap[tool] : ''}`);
     try {
       const count = await getPdfPageCount(f);
       setTargetPages(count);
@@ -209,7 +227,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     setBusy(true);
     setError(null);
     try {
-      const res = await splitPdfPages(targetPdf, splitRange, splitName);
+      const res = await splitPdfPages(targetPdf, splitRange, outputName);
       onNotify(
         `${res.pageCount} halaman berhasil dipisah (${formatBytes(res.byteLength)})`,
         'Pisah PDF Selesai',
@@ -224,13 +242,17 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
 
   const handleRunOrganize = async () => {
     if (!targetPdf) return;
+    if (rotateDeg === 0 && !removeExpr.trim()) {
+      setError('Pilih sudut putar halaman atau masukkan nomor halaman yang ingin dihapus.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const res = await organizePdfPages(targetPdf, {
         rotateDeg,
         removeExpr,
-        outputName: `${targetPdf.name.replace(/\.pdf$/i, '')}_atur`,
+        outputName: outputName.trim() || `${targetPdf.name.replace(/\.pdf$/i, '')}_atur`,
       });
       onNotify(
         `PDF berhasil diatur (${res.pageCount} halaman tersimpan)`,
@@ -251,7 +273,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     setCompressStats(null);
     setProgress(5);
     try {
-      const res = await compressPdfFile(targetPdf, compressLevel, setProgress);
+      const res = await compressPdfFile(targetPdf, compressLevel, setProgress, outputName);
       setCompressStats({ before: res.originalBytes, after: res.compressedBytes });
       const savedPct = Math.max(
         0,
@@ -281,7 +303,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     setBusy(true);
     setError(null);
     try {
-      const size = await protectPdfWithPassword(targetPdf, pdfPassword);
+      const size = await protectPdfWithPassword(targetPdf, pdfPassword, outputName);
       setPdfPassword('');
       setPdfPasswordConfirm('');
       onNotify(`PDF terkunci password tersimpan (${formatBytes(size)})`, 'PDF Terkunci Password');
@@ -299,7 +321,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     setError(null);
     setProgress(5);
     try {
-      const count = await convertPdfToJpgImages(targetPdf, setProgress);
+      const count = await convertPdfToJpgImages(targetPdf, setProgress, outputName);
       onNotify(`${count} gambar JPG jernih berhasil disimpan`, 'PDF ke JPG Selesai');
       onClose();
     } catch (err) {
@@ -339,6 +361,10 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
 
   const handleRunWatermark = async () => {
     if (!targetPdf) return;
+    if (!watermarkText.trim()) {
+      setError('Masukkan teks watermark terlebih dahulu.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -346,6 +372,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
         opacity: watermarkOpacity,
         color: watermarkColor,
         position: watermarkPosition,
+        outputName,
       });
       onNotify('PDF dengan watermark berhasil disimpan', 'Watermark PDF Selesai');
       onClose();
@@ -355,6 +382,19 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
       setBusy(false);
     }
   };
+
+  const renderOutputNameInput = (ext = '.pdf') =>
+    targetPdf ? (
+      <label className="cs-field">
+        <span>Nama Dokumen Hasil ({ext})</span>
+        <input
+          type="text"
+          value={outputName}
+          onChange={(e) => setOutputName(e.target.value)}
+          placeholder="Nama file sebelum disimpan"
+        />
+      </label>
+    ) : null;
 
   const renderSinglePdfPicker = (IconComp: typeof Minimize2, label: string, sub: string) => (
     <>
@@ -524,6 +564,8 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               'Enkripsi RC4-128 standar — aman dibuka di HP & laptop',
             )}
 
+            {renderOutputNameInput('.pdf')}
+
             <label className="cs-field">
               <span>Kata Sandi PDF</span>
               <div className="kd-pwd-input-wrap">
@@ -576,6 +618,8 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               'Pilih File PDF untuk Dipisah',
               'Ambil halaman tertentu menjadi file PDF terpisah',
             )}
+
+            {renderOutputNameInput('.pdf')}
 
             <label className="cs-field">
               <span>Halaman yang Diambil {targetPages ? `(Total ${targetPages} hal)` : ''}</span>
@@ -633,6 +677,8 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               'Pilih File PDF untuk Dikompres',
               'Kompresi cepat atau target ukuran khusus portal CPNS/kerja',
             )}
+
+            {renderOutputNameInput('.pdf')}
 
             <div className="kd-level-grid">
               {(
@@ -698,6 +744,8 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               'Pilih File PDF → JPG',
               'Setiap halaman PDF diubah jadi gambar JPG HD',
             )}
+
+            {renderOutputNameInput('.jpg')}
 
             {busy && (
               <div className="cs-progress">
@@ -876,6 +924,8 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               'Putar halaman miring atau hapus halaman yang tidak perlu',
             )}
 
+            {renderOutputNameInput('.pdf')}
+
             <div className="kd-level-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
               {(
                 [
@@ -926,6 +976,8 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               'Pilih File PDF',
               'Pasang teks pelindung di setiap halaman dokumen',
             )}
+
+            {renderOutputNameInput('.pdf')}
 
             <label className="cs-field">
               <span>Teks Watermark</span>

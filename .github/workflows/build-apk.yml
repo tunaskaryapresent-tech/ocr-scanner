@@ -1,4 +1,4 @@
-name: Build KlikDo Offline APK
+name: Build KlikDo Android APK
 
 on:
   push:
@@ -30,18 +30,6 @@ jobs:
       - name: Install web dependencies
         run: npm ci
 
-      - name: Bundle offline OCR engine and Indonesian+English traineddata into APK
-        run: |
-          mkdir -p public/ocr-data
-          cp node_modules/tesseract.js/dist/worker.min.js public/ocr-data/worker.min.js
-          cp node_modules/tesseract.js-core/tesseract-core-simd.wasm.js public/ocr-data/tesseract-core-simd.wasm.js || true
-          cp node_modules/tesseract.js-core/tesseract-core-simd.wasm public/ocr-data/tesseract-core-simd.wasm || true
-          cp node_modules/tesseract.js-core/tesseract-core.wasm.js public/ocr-data/tesseract-core.wasm.js || true
-          cp node_modules/tesseract.js-core/tesseract-core.wasm public/ocr-data/tesseract-core.wasm || true
-          curl -fSL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/ind.traineddata | gzip -9 > public/ocr-data/ind.traineddata.gz
-          curl -fSL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata | gzip -9 > public/ocr-data/eng.traineddata.gz
-          ls -lh public/ocr-data/
-
       - name: Build production web bundle
         run: npm run build
 
@@ -52,7 +40,7 @@ jobs:
           npx capacitor-assets generate --android --iconBackgroundColor '#1967FF' --iconBackgroundColorDark '#0E44D9' --splashBackgroundColor '#F8FAFF' --splashBackgroundColorDark '#0B1120'
           npx cap sync android
 
-      - name: Configure Android Camera, ML Kit Offline OCR, Notifications & Downloads bridge
+      - name: Configure Android Camera, ML Kit OCR, Notifications & Downloads bridge
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           node -e '
@@ -101,8 +89,6 @@ jobs:
           import android.provider.MediaStore;
           import android.util.Base64;
           import android.webkit.JavascriptInterface;
-          import android.webkit.PermissionRequest;
-          import android.webkit.WebChromeClient;
           import android.webkit.WebView;
           import android.widget.Toast;
           import androidx.core.app.ActivityCompat;
@@ -158,14 +144,10 @@ jobs:
                       if (nm != null) nm.createNotificationChannel(ch);
                   }
 
+                  // Preserve Capacitor's native BridgeWebChromeClient so BOTH Camera (getUserMedia)
+                  // and Gallery / File Picker (<input type="file">) work seamlessly on Android!
                   WebView webView = getBridge().getWebView();
                   webView.addJavascriptInterface(new KlikDoFileBridge(), "KlikDoAndroid");
-                  webView.setWebChromeClient(new WebChromeClient() {
-                      @Override
-                      public void onPermissionRequest(final PermissionRequest request) {
-                          runOnUiThread(() -> request.grant(request.getResources()));
-                      }
-                  });
               }
 
               @Override
@@ -291,23 +273,23 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../KlikDo-Offline.apk
-          ls -lh ../KlikDo-Offline.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../KlikDo.apk
+          ls -lh ../KlikDo.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KlikDo-Offline-APK
-          path: KlikDo-Offline.apk
+          name: KlikDo-APK
+          path: KlikDo.apk
 
       - name: Publish APK to GitHub Release (latest-apk)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: KlikDo Android APK (Offline)
+          name: KlikDo Android APK
           body: |
-            **KlikDo Android APK** (Ringan & 100% Bisa Offline termasuk OCR Indonesia + Inggris).
-            - Unduh `KlikDo-Offline.apk` di bawah lalu install di HP Android Anda.
+            **KlikDo Android APK** (Ringan, Cepat, Auto-Crop Dokumen & Google ML Kit OCR).
+            - Unduh `KlikDo.apk` di bawah lalu install di HP Android Anda.
             - Semua hasil PDF, JPG, Word (`.docx`), dan Excel (`.xlsx`) tersimpan otomatis ke folder **Downloads/KlikDo/**.
-          files: KlikDo-Offline.apk
+          files: KlikDo.apk
           make_latest: true

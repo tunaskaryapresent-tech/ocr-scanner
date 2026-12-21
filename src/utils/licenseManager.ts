@@ -543,7 +543,7 @@ export async function signLicenseKeyWithMaster(
     '',
     '*Cara Aktivasi:*',
     '1. Buka aplikasi *KlikDo*',
-    '2. Ketuk ikon *Mahkota / Pro* → tab *Aktivasi Kode*',
+    '2. Ketuk tombol *Pro* → tab *Aktivasi Kode*',
     '3. Tempel kode di atas lalu tekan *Aktifkan KlikDo Pro*',
   ].join('\n');
 

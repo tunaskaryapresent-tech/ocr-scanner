@@ -23,6 +23,7 @@ interface HomeViewProps {
   usage: MonthlyUsage;
   onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
+  onOpenOcrFromHome: (files?: FileList | File[]) => void;
   onOpenPdfConverter: () => void;
   onOpenFilesTab: () => void;
   onOpenUpgradeModal: () => void;
@@ -38,6 +39,7 @@ export function HomeView({
   usage,
   onOpenCamera,
   onAddFiles,
+  onOpenOcrFromHome,
   onOpenPdfConverter,
   onOpenFilesTab,
   onOpenUpgradeModal,
@@ -88,7 +90,7 @@ export function HomeView({
         accept="image/*"
         className="sr-only"
         onChange={(e) => {
-          if (e.target.files?.length) onAddFiles(e.target.files);
+          if (e.target.files?.length) onOpenOcrFromHome(e.target.files);
           e.target.value = '';
         }}
       />
@@ -204,7 +206,7 @@ export function HomeView({
           type="button"
           className="kd-feature-card"
           onClick={() => {
-            if (pages.length > 0) onResumeDocument();
+            if (pages.length > 0) onOpenOcrFromHome();
             else ocrFileRef.current?.click();
           }}
         >

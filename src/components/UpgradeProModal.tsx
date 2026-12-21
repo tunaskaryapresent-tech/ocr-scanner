@@ -9,9 +9,9 @@ import {
   KeyRound,
   Landmark,
   MessageCircle,
+  ScanText,
   ShieldCheck,
   Sparkles,
-  WifiOff,
   Wrench,
   X,
   Zap,
@@ -189,7 +189,7 @@ export function UpgradeProModal({
                   </strong>
                   <span>
                     {license.plan === 'lifetime'
-                      ? 'Semua fitur PDF, OCR Rapi & Mode Offline aktif permanen.'
+                      ? 'Semua 9 alat PDF, Word/Excel & OCR Tata Letak Rapi aktif permanen.'
                       : license.plan === 'trial' && license.expiresAt
                         ? `Sisa waktu: ${formatTrialRemaining(license.expiresAt)}. Upgrade kapan saja agar tidak terputus.`
                         : `Berlaku sampai ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}.`}
@@ -213,7 +213,7 @@ export function UpgradeProModal({
                 </span>
                 <span className="kd-trial-copy">
                   <strong>Coba Pro Gratis {TRIAL_DURATION_DAYS} Hari</strong>
-                  <small>Buka semua alat PDF, Word/Excel & Offline tanpa bayar</small>
+                  <small>Buka semua 9 alat PDF, Word/Excel & OCR Rapi tanpa bayar</small>
                 </span>
                 <ChevronRight size={18} />
               </button>
@@ -265,8 +265,8 @@ export function UpgradeProModal({
                 <span>Semua Alat PDF</span>
               </div>
               <div className="kd-pro-benefit-chip">
-                <WifiOff size={15} />
-                <span>100% Mode Offline</span>
+                <ScanText size={15} />
+                <span>OCR Tata Letak Rapi</span>
               </div>
             </div>
 
@@ -345,7 +345,7 @@ export function UpgradeProModal({
             </div>
 
             <label className="cs-field">
-              <span>Kode Aktivasi Pro (Bisa Offline)</span>
+              <span>Kode Aktivasi KlikDo Pro</span>
               <textarea
                 className="kd-key-textarea"
                 rows={4}

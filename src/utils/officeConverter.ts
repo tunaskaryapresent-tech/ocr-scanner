@@ -321,7 +321,7 @@ export async function exportToWordDocx(
   });
 
   const doc = new Document({
-    creator: 'CamScan Lite',
+    creator: 'KlikDo',
     title: fileName,
     sections: [{ children }],
   });

@@ -1,7 +1,7 @@
 {
   "name": "KlikDo — Scan. Save. Organize.",
   "short_name": "KlikDo",
-  "description": "Aplikasi scanner dokumen & OCR ringan berbasis browser & offline. Auto-crop rapi, filter AI Bersih, edit PDF, ekspor PDF, JPG, Word & Excel.",
+  "description": "Aplikasi scanner dokumen & OCR ringan. Auto-crop rapi, filter AI Bersih, edit PDF, ekspor PDF, JPG, Word & Excel.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait-primary",

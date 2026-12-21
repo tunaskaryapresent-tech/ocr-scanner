@@ -4,12 +4,9 @@ import {
   Camera,
   Folder,
   Home,
-  KeyRound,
-  RefreshCw,
   Settings,
   ShieldCheck,
   Sparkles,
-  WifiOff,
   Zap,
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
@@ -112,11 +109,7 @@ export default function App() {
   const [deviceInfo] = useState<DeviceInfo>(() => detectDeviceInfo());
   const [notifEnabled, setNotifEnabled] = useState<boolean>(() => isNotificationsEnabled());
   const [license, setLicense] = useState<LicenseStatus>(FREE_LICENSE_STATUS);
-  const [licenseLoaded, setLicenseLoaded] = useState(false);
   const [usage, setUsage] = useState<MonthlyUsage>(() => getMonthlyUsage());
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true,
-  );
   const [upgradeModal, setUpgradeModal] = useState<{
     isOpen: boolean;
     tab: 'plans' | 'activate';
@@ -158,7 +151,6 @@ export default function App() {
     void loadVerifiedLicense().then((verified) => {
       if (active) {
         setLicense(verified);
-        setLicenseLoaded(true);
       }
     });
     return () => {
@@ -167,8 +159,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPromptEvent(
@@ -178,12 +168,8 @@ export default function App() {
         },
       );
     };
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
     };
   }, []);
@@ -341,8 +327,8 @@ export default function App() {
         quad: detected.quad,
       };
 
-      const previewCanvas = renderDocumentCanvas(img, options, 460);
-      const thumbnailUrl = createThumbnailDataUrl(previewCanvas, 150);
+      const previewCanvas = renderDocumentCanvas(img, options, 260);
+      const thumbnailUrl = createThumbnailDataUrl(previewCanvas, 130);
 
       return {
         id: `page-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -364,7 +350,7 @@ export default function App() {
   );
 
   const handleAddFiles = useCallback(
-    async (incoming: FileList | File[], _captureMode?: CameraCaptureMode) => {
+    async (incoming: FileList | File[], _captureMode?: CameraCaptureMode, openOcrAfter = false) => {
       setErrorBanner(null);
       const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
       if (files.length === 0) return;
@@ -386,6 +372,9 @@ export default function App() {
           setDocTitle(makeDefaultTitle('KlikDo'));
         }
         setScreen('studio');
+        if (openOcrAfter) {
+          setIsOcrOpen(true);
+        }
 
         const autoCount = created.filter((p) => p.autoDetected).length;
         if (created.length > 1) {
@@ -426,8 +415,8 @@ export default function App() {
   const handleFilterChange = (filter: FilterMode) => {
     if (!activePage) return;
     const nextOptions: PreprocessOptions = { ...activePage.options, filter };
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 460);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 150);
+    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
+    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
     setPages((prev) =>
       prev.map((p) =>
         p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
@@ -444,8 +433,8 @@ export default function App() {
       rotation: nextRot,
       quad: detected.quad,
     };
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 460);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 150);
+    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
+    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
     setPages((prev) =>
       prev.map((p) =>
         p.id === activePage.id
@@ -458,8 +447,8 @@ export default function App() {
   const handleApplyCropQuad = (nextQuad: DocumentQuad) => {
     if (!activePage) return;
     const nextOptions: PreprocessOptions = { ...activePage.options, quad: nextQuad };
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 460);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 150);
+    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
+    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
     setPages((prev) =>
       prev.map((p) =>
         p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
@@ -788,7 +777,7 @@ export default function App() {
                 </strong>
                 <span>
                   {license.plan === 'lifetime'
-                    ? 'Selamanya • Offline OK'
+                    ? 'Selamanya • Tanpa batas'
                     : license.isPro
                       ? 'Aktif • Tanpa batas'
                       : `Gratis ${usage.count}/${usage.limit} dok • Coba 3 hari`}
@@ -818,6 +807,14 @@ export default function App() {
                 usage={usage}
                 onOpenCamera={openCamera}
                 onAddFiles={(files) => void handleAddFiles(files)}
+                onOpenOcrFromHome={(files) => {
+                  if (files && files.length > 0) {
+                    void handleAddFiles(files, undefined, true);
+                  } else {
+                    setScreen('studio');
+                    setIsOcrOpen(true);
+                  }
+                }}
                 onOpenPdfConverter={handleOpenPdfConverter}
                 onOpenFilesTab={() => setActiveTab('files')}
                 onOpenUpgradeModal={() => openUpgradeModal('plans')}
@@ -861,10 +858,10 @@ export default function App() {
                 usage={usage}
                 deviceId={deviceId}
                 deviceInfo={deviceInfo}
-                isOnline={isOnline}
                 notifEnabled={notifEnabled}
                 canInstallPwa={Boolean(installPromptEvent)}
                 onInstallPwa={() => void handleInstallPwa()}
+                onStartFreeTrial={handleStartFreeTrial}
                 onOpenLegalDoc={setLegalDoc}
                 onToggleNotifications={() => void handleToggleNotifications()}
                 onTestNotification={handleTestNotification}
@@ -878,6 +875,7 @@ export default function App() {
                 onDefaultFilterChange={setDefaultFilter}
                 onDefaultLanguageChange={setLanguage}
                 onClearHistory={handleClearHistory}
+                onNotify={notify}
               />
             )}
           </main>
@@ -987,49 +985,6 @@ export default function App() {
         onRequirePro={(reason) => openUpgradeModal('plans', reason)}
         onNotify={notify}
       />
-
-      {/* Pro-Only Offline Mode Gate */}
-      {!isOnline && licenseLoaded && !license.isPro && (
-        <div className="kd-offline-gate" role="alertdialog" aria-modal="true">
-          <div className="kd-offline-card">
-            <div className="kd-offline-icon">
-              <WifiOff size={32} />
-            </div>
-            <h2>Mode Offline Khusus KlikDo Pro</h2>
-            <p>
-              Saat ini perangkat sedang tidak terhubung ke internet. Hubungkan ke internet untuk
-              memakai versi Gratis (20 dokumen/bln), atau aktifkan <strong>KlikDo Pro</strong>{' '}
-              (mulai Rp 5.000/bln) untuk scan, edit PDF & OCR <strong>100% offline</strong>.
-            </p>
-            <div className="kd-offline-device">
-              ID Perangkat: <strong>{deviceId}</strong>
-            </div>
-            <div className="kd-offline-actions">
-              <button
-                type="button"
-                className="kd-save-primary-btn"
-                onClick={() => openUpgradeModal('activate', 'Masukkan kode lisensi KlikDo Pro untuk langsung membuka mode offline.')}
-              >
-                <KeyRound size={17} />
-                <span>Masukkan Kode Lisensi Pro</span>
-              </button>
-              <button
-                type="button"
-                className="cs-btn cs-btn-secondary"
-                style={{ width: '100%', height: 44 }}
-                onClick={() => {
-                  const nowOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-                  setIsOnline(nowOnline);
-                  if (!nowOnline) notify('Masih belum ada koneksi internet');
-                }}
-              >
-                <RefreshCw size={15} />
-                <span>Cek Koneksi Lagi</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <UpgradeProModal
         isOpen={upgradeModal.isOpen}

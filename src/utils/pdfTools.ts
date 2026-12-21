@@ -178,6 +178,7 @@ export async function compressPdfFile(
   file: File,
   level: CompressPreset,
   onProgress: (pct: number) => void,
+  outputName?: string,
 ): Promise<{ originalBytes: number; compressedBytes: number; pageCount: number }> {
   const [{ PDFDocument }, pdfjsLib, workerMod] = await Promise.all([
     import('pdf-lib'),
@@ -259,7 +260,8 @@ export async function compressPdfFile(
   }
 
   onProgress(98);
-  const safeName = file.name.replace(/\.pdf$/i, '') + '_kompres.pdf';
+  const customBase = (outputName || '').trim().replace(/\.pdf$/i, '');
+  const safeName = `${customBase || `${file.name.replace(/\.pdf$/i, '')}_kompres`}.pdf`;
   triggerDownload(new Blob([outBytes.buffer as ArrayBuffer], { type: 'application/pdf' }), safeName);
   onProgress(100);
 
@@ -269,10 +271,15 @@ export async function compressPdfFile(
 /**
  * Encrypts a PDF file with a standard RC4-128 user password.
  */
-export async function protectPdfWithPassword(file: File, password: string): Promise<number> {
+export async function protectPdfWithPassword(
+  file: File,
+  password: string,
+  outputName?: string,
+): Promise<number> {
   const buf = new Uint8Array(await file.arrayBuffer());
   const encrypted = await encryptPdfBytes(buf, password);
-  const safeName = file.name.replace(/\.pdf$/i, '') + '_terkunci.pdf';
+  const customBase = (outputName || '').trim().replace(/\.pdf$/i, '');
+  const safeName = `${customBase || `${file.name.replace(/\.pdf$/i, '')}_terkunci`}.pdf`;
   triggerDownload(
     new Blob([encrypted.buffer as ArrayBuffer], { type: 'application/pdf' }),
     safeName,
@@ -286,6 +293,7 @@ export async function protectPdfWithPassword(file: File, password: string): Prom
 export async function convertPdfToJpgImages(
   file: File,
   onProgress: (pct: number) => void,
+  outputName?: string,
 ): Promise<number> {
   const [pdfjsLib, workerMod] = await Promise.all([
     import('pdfjs-dist'),
@@ -296,7 +304,7 @@ export async function convertPdfToJpgImages(
   const buf = await file.arrayBuffer();
   const srcPdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
   const total = srcPdf.numPages;
-  const baseName = file.name.replace(/\.pdf$/i, '');
+  const baseName = (outputName || '').trim().replace(/\.(pdf|jpg|jpeg)$/i, '') || file.name.replace(/\.pdf$/i, '');
 
   for (let i = 1; i <= total; i++) {
     onProgress(Math.round(((i - 1) / total) * 95) + 3);
@@ -431,7 +439,7 @@ export type WatermarkPosition = 'diagonal' | 'center' | 'footer';
 export async function addWatermarkToPdf(
   file: File,
   watermarkText: string,
-  options: { opacity?: number; color?: WatermarkColor; position?: WatermarkPosition } = {},
+  options: { opacity?: number; color?: WatermarkColor; position?: WatermarkPosition; outputName?: string } = {},
 ): Promise<void> {
   const { PDFDocument, StandardFonts, degrees, rgb } = await import('pdf-lib');
   const buf = await file.arrayBuffer();
@@ -491,6 +499,7 @@ export async function addWatermarkToPdf(
   }
 
   const outBytes = await pdfDoc.save({ useObjectStreams: true });
-  const safeName = file.name.replace(/\.pdf$/i, '') + '_watermark.pdf';
+  const customBase = (options.outputName || '').trim().replace(/\.pdf$/i, '');
+  const safeName = `${customBase || `${file.name.replace(/\.pdf$/i, '')}_watermark`}.pdf`;
   triggerDownload(new Blob([outBytes.buffer as ArrayBuffer], { type: 'application/pdf' }), safeName);
 }

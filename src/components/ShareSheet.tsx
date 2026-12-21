@@ -311,28 +311,64 @@ export function ShareSheet({
           </div>
         )}
 
-        <div className="cs-sheet-form">
-          <label className="cs-field">
-            <span>Nama File</span>
+        <div className="kd-name-card">
+          <div className="kd-name-card-head">
+            <label htmlFor="kd-save-doc-name">Nama Dokumen Sebelum Simpan</label>
+            <span className="kd-name-preview-badge">{safeTitle}.pdf</span>
+          </div>
+
+          <div className="kd-name-input-wrap">
             <input
+              id="kd-save-doc-name"
               type="text"
               value={docTitle}
               onChange={(e) => onDocTitleChange(e.target.value)}
-              placeholder="CamScan Dokumen"
+              placeholder="Contoh: Surat_Lamaran_2026"
             />
-          </label>
-
-          <div className="cs-size-pills" role="group" aria-label="Ukuran halaman PDF">
-            {(['a4', 'f4', 'letter', 'fit'] as PdfPageSize[]).map((sz) => (
+            {docTitle && (
               <button
-                key={sz}
                 type="button"
-                className={`cs-size-pill ${pageSize === sz ? 'active' : ''}`}
-                onClick={() => setPageSize(sz)}
+                className="kd-name-clear-btn"
+                onClick={() => onDocTitleChange('')}
+                aria-label="Hapus nama"
+                title="Kosongkan nama"
               >
-                {sz === 'a4' ? 'A4' : sz === 'f4' ? 'F4' : sz === 'letter' ? 'Letter' : 'Fit'}
+                <X size={14} />
               </button>
-            ))}
+            )}
+          </div>
+
+          <div className="kd-preset-row">
+            {(['Surat', 'Nota', 'Berkas', 'Tugas'] as const).map((prefix) => {
+              const now = new Date();
+              const dateTag = `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
+              return (
+                <button
+                  key={prefix}
+                  type="button"
+                  className="kd-preset-chip"
+                  onClick={() => onDocTitleChange(`${prefix}_${dateTag}`)}
+                >
+                  {prefix}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="kd-size-row">
+            <span className="kd-size-lbl">Ukuran Kertas</span>
+            <div className="cs-size-pills" role="group" aria-label="Ukuran halaman PDF">
+              {(['a4', 'f4', 'letter', 'fit'] as PdfPageSize[]).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  className={`cs-size-pill ${pageSize === sz ? 'active' : ''}`}
+                  onClick={() => setPageSize(sz)}
+                >
+                  {sz === 'a4' ? 'A4' : sz === 'f4' ? 'F4' : sz === 'letter' ? 'Letter' : 'Fit'}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 

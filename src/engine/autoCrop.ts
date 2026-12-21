@@ -38,9 +38,8 @@ export function detectDocumentCornersFromRgba(
     return { quad: FULL_QUAD, detected: false, confidence: 0, method: 'none' };
   }
 
-  // Compute Canny edges (standard + sensitive for white-on-white documents)
+  // Compute standard Canny edges first
   const cannyStd = detectCannyEdges(rgba, w, h, 'standard');
-  const cannySens = detectCannyEdges(rgba, w, h, 'sensitive');
 
   const candidates: { res: ScoredCornerCandidate; method: 'canny' | 'color' | 'adaptive' }[] = [];
 
@@ -58,34 +57,55 @@ export function detectDocumentCornersFromRgba(
     candidates.push({ res: colorCand, method: 'color' });
   }
 
-  // Hypothesis 2A & 2B: Canny Hysteresis Edge Closure + Flood-Fill (excels on white-on-white & busy paper)
-  for (const cRes of [cannyStd, cannySens]) {
-    const edgeInterior = buildInteriorMaskFromEdges(cRes.edges, w, h);
-    const edgeRegions = extractCandidateRegions(edgeInterior, w, h);
-    const edgeCand = findBestDocumentCorners(
-      edgeRegions,
-      cannyStd.gradientMag,
-      cannyStd.maxGrad,
-      w,
-      h,
-    );
-    if (edgeCand) {
-      candidates.push({ res: edgeCand, method: 'canny' });
-    }
-  }
-
-  // Hypothesis 3: Integral-Image Adaptive Luminance (excels under severe shadows/lighting gradients)
-  const adaptiveMask = buildAdaptivePaperMask(rgba, w, h);
-  const adaptiveRegions = extractCandidateRegions(adaptiveMask, w, h);
-  const adaptiveCand = findBestDocumentCorners(
-    adaptiveRegions,
+  // Hypothesis 2A: Standard Canny Hysteresis Edge Closure + Flood-Fill
+  const stdInterior = buildInteriorMaskFromEdges(cannyStd.edges, w, h);
+  const stdRegions = extractCandidateRegions(stdInterior, w, h);
+  const stdCand = findBestDocumentCorners(
+    stdRegions,
     cannyStd.gradientMag,
     cannyStd.maxGrad,
     w,
     h,
   );
-  if (adaptiveCand) {
-    candidates.push({ res: adaptiveCand, method: 'adaptive' });
+  if (stdCand) {
+    candidates.push({ res: stdCand, method: 'canny' });
+  }
+
+  // Fast-path early exit when Hypothesis 1 or 2A already found a high-confidence rectangle
+  const bestFastConfidence = candidates.reduce((best, c) => {
+    const conf = Math.min(1, Math.max(0.1, c.res.rectangularity * 0.55 + c.res.edgeSupport * 0.45));
+    return Math.max(best, conf);
+  }, 0);
+
+  if (bestFastConfidence < 0.78) {
+    // Hypothesis 2B: Sensitive Canny for low-contrast white-on-white documents
+    const cannySens = detectCannyEdges(rgba, w, h, 'sensitive');
+    const sensInterior = buildInteriorMaskFromEdges(cannySens.edges, w, h);
+    const sensRegions = extractCandidateRegions(sensInterior, w, h);
+    const sensCand = findBestDocumentCorners(
+      sensRegions,
+      cannyStd.gradientMag,
+      cannyStd.maxGrad,
+      w,
+      h,
+    );
+    if (sensCand) {
+      candidates.push({ res: sensCand, method: 'canny' });
+    }
+
+    // Hypothesis 3: Integral-Image Adaptive Luminance (excels under severe shadows/lighting gradients)
+    const adaptiveMask = buildAdaptivePaperMask(rgba, w, h);
+    const adaptiveRegions = extractCandidateRegions(adaptiveMask, w, h);
+    const adaptiveCand = findBestDocumentCorners(
+      adaptiveRegions,
+      cannyStd.gradientMag,
+      cannyStd.maxGrad,
+      w,
+      h,
+    );
+    if (adaptiveCand) {
+      candidates.push({ res: adaptiveCand, method: 'adaptive' });
+    }
   }
 
   if (candidates.length === 0) {
@@ -111,13 +131,13 @@ export function detectDocumentCornersFromRgba(
 }
 
 /**
- * Detects document corners on an HTMLImageElement at high working resolution (420px).
+ * Detects document corners on an HTMLImageElement at balanced fast working resolution (320px).
  */
 export function detectDocumentCorners(
   img: HTMLImageElement,
   rotation: 0 | 90 | 180 | 270 = 0,
 ): AutoDetectResult {
-  const workCanvas = renderRotatedCanvas(img, rotation, 420);
+  const workCanvas = renderRotatedCanvas(img, rotation, 320);
   const w = workCanvas.width;
   const h = workCanvas.height;
   const ctx = workCanvas.getContext('2d', { willReadFrequently: true });

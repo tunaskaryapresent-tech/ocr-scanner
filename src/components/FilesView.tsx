@@ -45,13 +45,15 @@ export function FilesView({
     if (!matchesQuery) return false;
     if (filter === 'image') return /\.(jpg|jpeg|png|webp)$/i.test(item.fileName);
     if (filter === 'pdf') return /\.pdf$/i.test(item.fileName) || !/\.(jpg|jpeg|png|webp)$/i.test(item.fileName);
+    if (filter === 'ocr') return item.text.trim().length > 0;
     return true;
   });
 
+  const activeHasOcr = pages.some((p) => p.ocrText.trim().length > 0);
   const showActiveDoc =
     pages.length > 0 &&
     (!q || docTitle.toLowerCase().includes(q)) &&
-    (filter === 'all' || filter === 'pdf' || filter === 'image');
+    (filter === 'all' || filter === 'pdf' || (filter === 'ocr' && activeHasOcr));
 
   return (
     <div className="kd-files-view">
@@ -178,7 +180,7 @@ export function FilesView({
           <div className="kd-empty-files">
             <FolderOpen size={34} />
             <h3>Belum ada dokumen tersimpan</h3>
-            <p>Ketuk tombol + biru di pojok kanan bawah untuk mulai memindai kertas atau e-KTP.</p>
+            <p>Ketuk tombol + biru di pojok kanan bawah untuk mulai memindai dokumen Anda.</p>
           </div>
         )}
       </div>

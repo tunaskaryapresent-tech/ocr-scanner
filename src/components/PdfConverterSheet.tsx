@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   X,
   Upload,
@@ -33,6 +33,7 @@ export function PdfConverterSheet({
 }: PdfConverterSheetProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [outputName, setOutputName] = useState('');
   const [language, setLanguage] = useState<OcrLanguage>(defaultLanguage);
   const [pages, setPages] = useState<ExtractedPdfPage[]>([]);
   const [previewTab, setPreviewTab] = useState<'word' | 'excel'>('word');
@@ -42,10 +43,18 @@ export function PdfConverterSheet({
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<'word' | 'excel' | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      setLanguage(defaultLanguage);
+      setError(null);
+    }
+  }, [isOpen, defaultLanguage]);
+
   if (!isOpen) return null;
 
   const processFile = async (file: File, lang: OcrLanguage) => {
     setPdfFile(file);
+    setOutputName(file.name.replace(/\.pdf$/i, ''));
     setError(null);
     setPages([]);
     setIsProcessing(true);
@@ -72,7 +81,9 @@ export function PdfConverterSheet({
     }
   };
 
-  const baseName = (pdfFile?.name || 'hasil-konversi').replace(/\.pdf$/i, '');
+  const baseName =
+    outputName.trim().replace(/\.(docx|xlsx|pdf)$/i, '') ||
+    (pdfFile?.name || 'hasil-konversi').replace(/\.pdf$/i, '');
 
   const combinedWordText = pages
     .map((p) => p.paragraphs.map((para) => para.text).join('\n'))
@@ -164,7 +175,7 @@ export function PdfConverterSheet({
         />
 
         {error && (
-          <div className="cs-error-banner" role="alert">
+          <div className="kd-error-banner" role="alert">
             <AlertTriangle size={15} />
             <span>{error}</span>
           </div>
@@ -299,6 +310,16 @@ export function PdfConverterSheet({
                     )}
                   </div>
                 )}
+
+                <label className="cs-field">
+                  <span>Nama Dokumen Hasil</span>
+                  <input
+                    type="text"
+                    value={outputName}
+                    onChange={(e) => setOutputName(e.target.value)}
+                    placeholder="hasil-konversi"
+                  />
+                </label>
 
                 <div className="cs-conv-actions">
                   <button

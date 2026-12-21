@@ -55,6 +55,18 @@ export function detectDocumentQuadFromVideo(
 }
 
 /**
+ * Perspective-warps & rotates a document without applying any filter (used for cached interactive previews).
+ */
+export function renderWarpedDocumentCanvas(
+  img: HTMLImageElement,
+  options: Pick<PreprocessOptions, 'rotation' | 'quad'>,
+  maxDimension = 1080,
+): HTMLCanvasElement {
+  const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
+  return canvas;
+}
+
+/**
  * Full Document Scanner Pipeline (High-Res Perspective Auto-Crop + 6 Modular Scanner Filters).
  */
 export function renderDocumentCanvas(
@@ -89,8 +101,8 @@ export function generateFilterPreviews(
   const modes: FilterMode[] = ['ai_clean', 'magic', 'color', 'grayscale', 'bw', 'none'];
   const result = {} as Record<FilterMode, string>;
 
-  // Warp perspective ONCE at 180px and clone for each filter (6x faster on mobile Android!)
-  const { canvas: baseWarped } = autoCropDocumentCanvas(img, options.rotation, options.quad, 200);
+  // Warp perspective ONCE at 140px and clone for each filter (ultra-fast on mobile Android!)
+  const { canvas: baseWarped } = autoCropDocumentCanvas(img, options.rotation, options.quad, 140);
 
   for (const mode of modes) {
     try {

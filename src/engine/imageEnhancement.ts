@@ -173,7 +173,7 @@ export function applyClaheLuminance(
 }
 
 /**
- * Fast 3x3 Edge-Preserving Bilateral Filter:
+ * Fast Zero-Allocation Edge-Preserving Bilateral Filter (4-neighbor cross kernel):
  * Smooths flat paper grain/JPEG noise while keeping text strokes, thin lines, and signatures razor-sharp!
  */
 export function applyFastBilateralDenoise(
@@ -182,23 +182,27 @@ export function applyFastBilateralDenoise(
   h: number,
   sigmaRange = 24,
 ): void {
+  // Skip denoising on tiny thumbnails to keep UI instant
+  if (w < 220 && h < 220) return;
+
   const src = new Uint8ClampedArray(data);
   const inv2SigmaSq = 1 / (2 * sigmaRange * sigmaRange);
-  // Precompute range weight LUT for 0..255 absolute difference
   const rangeLut = new Float32Array(256);
   for (let d = 0; d < 256; d++) {
     rangeLut[d] = Math.exp(-(d * d) * inv2SigmaSq);
   }
 
+  const rowStride = w * 4;
+
   for (let y = 1; y < h - 1; y++) {
-    const row = y * w;
+    const row = y * rowStride;
     for (let x = 1; x < w - 1; x++) {
-      const idx = (row + x) * 4;
+      const idx = row + x * 4;
       const cr = src[idx];
       const cg = src[idx + 1];
       const cb = src[idx + 2];
       // Skip already spotless white background pixels for speed
-      if (cr > 250 && cg > 250 && cb > 250) continue;
+      if (cr > 248 && cg > 248 && cb > 248) continue;
       const cLum = (cr * 77 + cg * 150 + cb * 29) >> 8;
 
       let sumR = cr * 2.0;
@@ -206,27 +210,53 @@ export function applyFastBilateralDenoise(
       let sumB = cb * 2.0;
       let wSum = 2.0;
 
-      // 4-connected + diagonal 3x3 neighbors with spatial weight (1.0 cardinal, 0.5 diagonal)
-      const offsets = [
-        -w * 4 - 4, -w * 4, -w * 4 + 4,
-        -4,                  4,
-         w * 4 - 4,  w * 4,  w * 4 + 4,
-      ];
-      const spatialW = [0.5, 1.0, 0.5, 1.0, 1.0, 0.5, 1.0, 0.5];
+      // Top neighbor
+      const i0 = idx - rowStride;
+      const r0 = src[i0];
+      const g0 = src[i0 + 1];
+      const b0 = src[i0 + 2];
+      const d0 = ((r0 * 77 + g0 * 150 + b0 * 29) >> 8) - cLum;
+      const w0 = rangeLut[d0 < 0 ? -d0 : d0];
+      sumR += r0 * w0;
+      sumG += g0 * w0;
+      sumB += b0 * w0;
+      wSum += w0;
 
-      for (let k = 0; k < 8; k++) {
-        const ni = idx + offsets[k];
-        const nr = src[ni];
-        const ng = src[ni + 1];
-        const nb = src[ni + 2];
-        const nLum = (nr * 77 + ng * 150 + nb * 29) >> 8;
-        const diff = Math.abs(nLum - cLum);
-        const weight = spatialW[k] * rangeLut[diff];
-        sumR += nr * weight;
-        sumG += ng * weight;
-        sumB += nb * weight;
-        wSum += weight;
-      }
+      // Bottom neighbor
+      const i1 = idx + rowStride;
+      const r1 = src[i1];
+      const g1 = src[i1 + 1];
+      const b1 = src[i1 + 2];
+      const d1 = ((r1 * 77 + g1 * 150 + b1 * 29) >> 8) - cLum;
+      const w1 = rangeLut[d1 < 0 ? -d1 : d1];
+      sumR += r1 * w1;
+      sumG += g1 * w1;
+      sumB += b1 * w1;
+      wSum += w1;
+
+      // Left neighbor
+      const i2 = idx - 4;
+      const r2 = src[i2];
+      const g2 = src[i2 + 1];
+      const b2 = src[i2 + 2];
+      const d2 = ((r2 * 77 + g2 * 150 + b2 * 29) >> 8) - cLum;
+      const w2 = rangeLut[d2 < 0 ? -d2 : d2];
+      sumR += r2 * w2;
+      sumG += g2 * w2;
+      sumB += b2 * w2;
+      wSum += w2;
+
+      // Right neighbor
+      const i3 = idx + 4;
+      const r3 = src[i3];
+      const g3 = src[i3 + 1];
+      const b3 = src[i3 + 2];
+      const d3 = ((r3 * 77 + g3 * 150 + b3 * 29) >> 8) - cLum;
+      const w3 = rangeLut[d3 < 0 ? -d3 : d3];
+      sumR += r3 * w3;
+      sumG += g3 * w3;
+      sumB += b3 * w3;
+      wSum += w3;
 
       const invW = 1 / wSum;
       data[idx] = clampByte(sumR * invW);

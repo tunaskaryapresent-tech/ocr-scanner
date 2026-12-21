@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import {
   Bell,
   BellOff,
   BookOpen,
+  Check,
   ChevronRight,
   Clock,
+  Copy,
   Download,
   FileCheck,
   FileImage,
@@ -25,8 +28,6 @@ import {
   Sparkles,
   Sun,
   Trash2,
-  Wifi,
-  WifiOff,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -92,7 +93,7 @@ export function ToolsView({
             </h2>
             <p>
               {license.plan === 'lifetime'
-                ? 'Aktif Selamanya • Semua fitur & Offline terbuka'
+                ? 'Aktif Selamanya • Semua 9 alat PDF & OCR Rapi terbuka'
                 : license.plan === 'trial' && license.expiresAt
                   ? `Sisa waktu: ${formatTrialRemaining(license.expiresAt)}`
                   : isPro
@@ -107,10 +108,10 @@ export function ToolsView({
             <InfinityIcon size={13} /> Tanpa Batas
           </span>
           <span>
-            <Wrench size={13} /> 6 Alat PDF
+            <Wrench size={13} /> 9 Alat PDF
           </span>
           <span>
-            <WifiOff size={13} /> Mode Offline
+            <ShieldCheck size={13} /> Tanpa Watermark
           </span>
         </div>
 
@@ -305,10 +306,10 @@ interface SettingsViewProps {
   usage: MonthlyUsage;
   deviceId: string;
   deviceInfo: DeviceInfo;
-  isOnline: boolean;
   notifEnabled: boolean;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
+  onStartFreeTrial: () => void;
   onOpenLegalDoc: (kind: LegalDocKind) => void;
   onToggleNotifications: () => void;
   onTestNotification: () => void;
@@ -318,6 +319,7 @@ interface SettingsViewProps {
   onDefaultFilterChange: (f: FilterMode) => void;
   onDefaultLanguageChange: (l: OcrLanguage) => void;
   onClearHistory: () => void;
+  onNotify: (msg: string) => void;
 }
 
 export function SettingsView({
@@ -329,10 +331,10 @@ export function SettingsView({
   usage,
   deviceId,
   deviceInfo,
-  isOnline,
   notifEnabled,
   canInstallPwa,
   onInstallPwa,
+  onStartFreeTrial,
   onOpenLegalDoc,
   onToggleNotifications,
   onTestNotification,
@@ -342,8 +344,36 @@ export function SettingsView({
   onDefaultFilterChange,
   onDefaultLanguageChange,
   onClearHistory,
+  onNotify,
 }: SettingsViewProps) {
+  const [copiedId, setCopiedId] = useState(false);
   const supportUrl = buildWhatsAppSupportUrl(deviceId);
+  const isPro = license.isPro;
+  const isTrial = license.plan === 'trial';
+  const canStartTrial = !isPro && !license.trialUsed;
+
+  const quotaPct = Math.min(100, Math.round((usage.count / Math.max(1, usage.limit)) * 100));
+  const trialPct =
+    isTrial && license.expiresAt
+      ? Math.max(
+          4,
+          Math.min(
+            100,
+            Math.round(((license.expiresAt - Date.now()) / (TRIAL_DURATION_DAYS * 86400000)) * 100),
+          ),
+        )
+      : 100;
+
+  const handleCopyDeviceId = async () => {
+    try {
+      await navigator.clipboard.writeText(deviceId);
+      setCopiedId(true);
+      onNotify('ID Perangkat disalin');
+      window.setTimeout(() => setCopiedId(false), 1800);
+    } catch {
+      onNotify(`ID Perangkat: ${deviceId}`);
+    }
+  };
 
   return (
     <div className="kd-settings-view">
@@ -351,96 +381,143 @@ export function SettingsView({
         <h2>Pengaturan</h2>
       </div>
 
-      {/* Account & Detected Device Card */}
-      <div className={`kd-license-card ${license.isPro ? 'is-pro' : ''}`}>
-        <div className="kd-license-top">
-          <div className="kd-license-title">
-            <span className="kd-pro-icon-badge">
-              {license.isPro ? <ShieldCheck size={18} /> : <Sparkles size={18} />}
-            </span>
-            <div>
+      {/* Completely Redesigned Modern Account & Plan Membership Card */}
+      <section className={`kd-account-card ${isPro ? 'is-pro' : 'is-free'}`}>
+        <div className="kd-account-head">
+          <div className="kd-account-emblem" aria-hidden="true">
+            {isTrial ? (
+              <Clock size={24} strokeWidth={2.2} />
+            ) : isPro ? (
+              <ShieldCheck size={24} strokeWidth={2.2} />
+            ) : (
+              <Sparkles size={24} strokeWidth={2.2} />
+            )}
+          </div>
+
+          <div className="kd-account-identity">
+            <div className="kd-account-badge-row">
+              <span className="kd-account-plan-pill">
+                {license.plan === 'lifetime'
+                  ? 'PRO SELAMANYA'
+                  : isTrial
+                    ? 'TRIAL PRO 3 HARI'
+                    : isPro
+                      ? 'PRO BULANAN'
+                      : 'PAKET GRATIS'}
+              </span>
+            </div>
+            <h3>
+              {license.plan === 'lifetime'
+                ? 'KlikDo Pro Selamanya'
+                : isTrial
+                  ? 'Masa Uji Coba Pro Aktif'
+                  : isPro
+                    ? 'KlikDo Pro Aktif'
+                    : 'KlikDo Gratis'}
+            </h3>
+            <p>
+              {license.plan === 'lifetime'
+                ? 'Semua fitur HD, 9 Alat PDF & OCR Rapi aktif permanen'
+                : isTrial && license.expiresAt
+                  ? `Sisa waktu: ${formatTrialRemaining(license.expiresAt)}`
+                  : isPro
+                    ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
+                    : `${usage.remaining > 0 ? `Sisa ${usage.remaining}` : 'Kuota habis'} dari ${usage.limit} dokumen HD bulan ini`}
+            </p>
+          </div>
+        </div>
+
+        {/* Visual Quota or Trial Progress Meter */}
+        {(!isPro || isTrial) && (
+          <div className="kd-account-meter">
+            <div className="kd-account-meter-meta">
+              <span>{isTrial ? 'Sisa Masa Trial' : 'Pemakaian Bulan Ini'}</span>
               <strong>
-                {license.plan === 'lifetime'
-                  ? 'KlikDo Pro Selamanya'
-                  : license.plan === 'trial'
-                    ? 'Trial KlikDo Pro (3 Hari)'
-                    : license.isPro
-                      ? 'KlikDo Pro Bulanan'
-                      : 'KlikDo Gratis'}
+                {isTrial && license.expiresAt
+                  ? formatTrialRemaining(license.expiresAt)
+                  : `${usage.count} / ${usage.limit} dok`}
               </strong>
-              <span>
-                {license.plan === 'lifetime'
-                  ? 'Semua fitur & Mode Offline aktif permanen'
-                  : license.plan === 'trial' && license.expiresAt
-                    ? `Sisa uji coba: ${formatTrialRemaining(license.expiresAt)}`
-                    : license.isPro
-                      ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
-                      : `Kuota bulan ini: ${usage.count} / ${usage.limit} dok`}
-              </span>
+            </div>
+            <div className="kd-account-meter-track">
+              <div
+                className={`kd-account-meter-fill ${!isPro && usage.isExceeded ? 'danger' : ''}`}
+                style={{ width: `${isTrial ? trialPct : quotaPct}%` }}
+              />
             </div>
           </div>
+        )}
 
-          <span className={`kd-net-badge ${isOnline ? 'online' : 'offline'}`}>
-            {isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}
-            <span>{isOnline ? 'Online' : 'Offline'}</span>
-          </span>
-        </div>
-
-        <div className="kd-device-detect-box">
-          <div className="kd-device-detect-head">
-            <Smartphone size={15} />
-            <strong>Perangkat Terdeteksi</strong>
+        {/* Clean 2-Column Device Panel with 1-Click Copy */}
+        <div className="kd-account-device-strip">
+          <div className="kd-account-device-cell">
+            <small>
+              <Smartphone size={11} /> Perangkat
+            </small>
+            <strong title={deviceInfo.modelHint}>{deviceInfo.modelHint}</strong>
+            <span>
+              {deviceInfo.runtime} • {deviceInfo.browser}
+            </span>
           </div>
-          <div className="kd-device-detect-grid">
-            <div>
-              <small>Perangkat</small>
-              <span>{deviceInfo.modelHint}</span>
+
+          <div className="kd-account-device-divider" aria-hidden="true" />
+
+          <div className="kd-account-device-cell">
+            <small>ID Perangkat</small>
+            <div className="kd-account-id-row">
+              <strong>{deviceId}</strong>
+              <button
+                type="button"
+                className="kd-account-copy-btn"
+                onClick={() => void handleCopyDeviceId()}
+                aria-label="Salin ID Perangkat"
+                title="Salin ID Perangkat"
+              >
+                {copiedId ? <Check size={13} /> : <Copy size={13} />}
+              </button>
             </div>
-            <div>
-              <small>Mode</small>
-              <span>
-                {deviceInfo.runtime} ({deviceInfo.browser})
-              </span>
-            </div>
-            <div>
-              <small>ID Perangkat</small>
-              <span>{deviceId}</span>
-            </div>
-            <div>
-              <small>Mode Offline</small>
-              <span>{license.isPro ? 'Aktif (Pro)' : 'Khusus Pro'}</span>
-            </div>
+            <span>Untuk aktivasi lisensi Pro</span>
           </div>
         </div>
 
-        <div className="kd-license-actions">
+        {/* 1-Tap 3-Day Free Trial CTA for eligible free users */}
+        {canStartTrial && (
           <button
             type="button"
-            className="kd-btn kd-btn-primary cs-btn-sm"
+            className="kd-account-trial-cta"
+            onClick={onStartFreeTrial}
+          >
+            <Clock size={16} />
+            <span>Coba Pro Gratis {TRIAL_DURATION_DAYS} Hari</span>
+            <ChevronRight size={16} />
+          </button>
+        )}
+
+        {/* Clean Balanced Action Buttons */}
+        <div className="kd-account-actions">
+          <button
+            type="button"
+            className="kd-account-btn primary"
             onClick={() => onOpenUpgradeModal('plans')}
           >
-            <Zap size={14} />
-            <span>{license.isPro ? 'Detail Paket' : 'Upgrade Pro'}</span>
+            <Zap size={15} />
+            <span>{isTrial ? 'Upgrade Permanen' : isPro ? 'Detail Paket' : 'Upgrade Pro'}</span>
           </button>
           <button
             type="button"
-            className="cs-btn cs-btn-secondary cs-btn-sm"
+            className="kd-account-btn secondary"
             onClick={() => onOpenUpgradeModal('activate')}
           >
-            <KeyRound size={14} />
-            <span>{license.isPro ? 'Ganti Kode' : 'Aktivasi Kode'}</span>
+            <KeyRound size={15} />
+            <span>{isPro && !isTrial ? 'Ganti Kode' : 'Aktivasi Kode'}</span>
           </button>
-          {license.isPro && license.plan !== 'trial' && (
-            <button
-              type="button"
-              className="cs-btn cs-btn-ghost cs-btn-sm"
-              onClick={onClearLicense}
-            >
-              Nonaktifkan
-            </button>
-          )}
         </div>
-      </div>
+
+        {isPro && !isTrial && (
+          <button type="button" className="kd-account-deactivate" onClick={onClearLicense}>
+            Nonaktifkan lisensi di perangkat ini
+          </button>
+        )}
+      </section>
 
       {/* App Preferences */}
       <div className="kd-settings-card">
@@ -552,8 +629,8 @@ export function SettingsView({
 
           <div className="kd-setting-row">
             <div>
-              <strong>Aplikasi Android (APK Offline)</strong>
-              <span>Unduh KlikDo-Offline.apk resmi untuk Android</span>
+              <strong>Aplikasi Android (KlikDo APK)</strong>
+              <span>Unduh KlikDo.apk resmi & ringan untuk HP Android</span>
             </div>
             <a
               href={PAYMENT_CONFIG.apkReleaseUrl}

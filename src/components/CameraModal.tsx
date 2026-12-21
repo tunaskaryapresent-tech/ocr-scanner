@@ -22,7 +22,7 @@ interface CameraModalProps {
   initialBatchMode?: boolean;
   onClose: () => void;
   onCaptureBatch: (files: File[], mode: CameraCaptureMode) => void;
-  onPickGallery: () => void;
+  onPickGallery?: () => void;
 }
 
 export function CameraModal({
@@ -30,10 +30,10 @@ export function CameraModal({
   initialBatchMode = false,
   onClose,
   onCaptureBatch,
-  onPickGallery,
 }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [captureMode, setCaptureMode] = useState<CameraCaptureMode>(
@@ -168,6 +168,24 @@ export function CameraModal({
     });
   };
 
+  const handlePickGalleryFiles = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const picked = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+    if (picked.length === 0) return;
+
+    if (isBatch) {
+      const added: CapturedShot[] = picked.map((file, idx) => ({
+        id: `gal-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        file,
+        thumbUrl: URL.createObjectURL(file),
+      }));
+      setShots((prev) => [...prev, ...added]);
+    } else {
+      onCaptureBatch(picked, picked.length > 1 ? 'batch' : 'document');
+      onClose();
+    }
+  };
+
   const handleFinishBatch = () => {
     if (shots.length === 0) return;
     const files = shots.map((s) => s.file);
@@ -181,6 +199,17 @@ export function CameraModal({
 
   return (
     <div className="kd-camera-screen" role="dialog" aria-modal="true" aria-label="Kamera KlikDo">
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="sr-only"
+        onChange={(e) => {
+          handlePickGalleryFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
       {/* Clean Top Bar without distracting live auto-crop overlays */}
       <div className="kd-cam-top">
         <button type="button" className="kd-cam-circle-btn" onClick={onClose} aria-label="Tutup">
@@ -212,10 +241,7 @@ export function CameraModal({
             <button
               type="button"
               className="kd-btn kd-btn-primary"
-              onClick={() => {
-                onClose();
-                onPickGallery();
-              }}
+              onClick={() => galleryInputRef.current?.click()}
             >
               <ImageIcon size={16} />
               <span>Pilih dari Galeri</span>
@@ -272,29 +298,30 @@ export function CameraModal({
       {/* Bottom Camera Deck */}
       <div className="kd-cam-deck">
         <div className="kd-cam-shutter-row">
-          {isBatch && latestShot ? (
-            <button
-              type="button"
-              className="kd-batch-stack-btn"
-              onClick={() => setShowQueue((v) => !v)}
-              title="Lihat daftar halaman"
-            >
-              <img src={latestShot.thumbUrl} alt="Foto terakhir" />
-              <span className="kd-batch-badge">{shots.length}</span>
-            </button>
-          ) : (
+          <div className="kd-cam-left-tools">
             <button
               type="button"
               className="kd-cam-gallery-btn"
-              onClick={() => {
-                onClose();
-                onPickGallery();
-              }}
-              aria-label="Pilih dari galeri"
+              onClick={() => galleryInputRef.current?.click()}
+              aria-label="Impor dari galeri"
+              title="Impor foto dari galeri"
             >
-              <ImageIcon size={21} />
+              <ImageIcon size={20} />
+              <span className="kd-cam-gallery-lbl">Galeri</span>
             </button>
-          )}
+
+            {isBatch && latestShot && (
+              <button
+                type="button"
+                className="kd-batch-stack-btn"
+                onClick={() => setShowQueue((v) => !v)}
+                title="Lihat daftar halaman"
+              >
+                <img src={latestShot.thumbUrl} alt="Foto terakhir" />
+                <span className="kd-batch-badge">{shots.length}</span>
+              </button>
+            )}
+          </div>
 
           <button
             type="button"
@@ -306,14 +333,16 @@ export function CameraModal({
             <span className="kd-shutter-inner" />
           </button>
 
-          {isBatch && shots.length > 0 ? (
-            <button type="button" className="kd-batch-done-btn" onClick={handleFinishBatch}>
-              <Check size={16} />
-              <span>Selesai ({shots.length})</span>
-            </button>
-          ) : (
-            <span className="kd-auto-pill">Auto Rapi</span>
-          )}
+          <div className="kd-cam-right-tools">
+            {isBatch && shots.length > 0 ? (
+              <button type="button" className="kd-batch-done-btn" onClick={handleFinishBatch}>
+                <Check size={16} />
+                <span>Selesai ({shots.length})</span>
+              </button>
+            ) : (
+              <span className="kd-auto-pill">Auto Rapi</span>
+            )}
+          </div>
         </div>
 
         {/* Simplified 2-Mode Switcher: Satu Halaman | Banyak Halaman */}

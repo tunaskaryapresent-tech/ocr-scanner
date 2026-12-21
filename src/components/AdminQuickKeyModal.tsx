@@ -140,9 +140,9 @@ export function AdminQuickKeyModal({
 
         <div className="kd-pro-modal-top">
           <div className="kd-pro-modal-title">
-            <span className="kd-pro-crown-mini">
+            <div className="kd-pro-icon-badge">
               {masterKey ? <ShieldCheck size={20} /> : <Lock size={20} />}
-            </span>
+            </div>
             <div>
               <h3>Admin 1-Klik KlikDo Pro</h3>
               <p>

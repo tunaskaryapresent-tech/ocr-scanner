@@ -12,7 +12,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { PdfAnnotation, Point2D, ScannedPage } from '../types/ocr';
-import { renderDocumentCanvas } from '../utils/documentScanner';
+import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
+import { renderWarpedDocumentCanvas } from '../utils/documentScanner';
 import { drawAnnotationsOnCanvas } from '../utils/pdfBuilder';
 
 export type EditorTool = 'select' | 'text' | 'whiteout' | 'redact' | 'highlight' | 'draw';
@@ -73,6 +74,7 @@ export function PdfAnnotationCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const warpedCacheRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [inkColor, setInkColor] = useState('#0f172a');
@@ -90,17 +92,46 @@ export function PdfAnnotationCanvas({
   const [dragStart, setDragStart] = useState<Point2D | null>(null);
   const [movingOffset, setMovingOffset] = useState<{ dx: number; dy: number } | null>(null);
 
-  // Re-render flattened + enhanced base scan only when image, preprocess options, or compare toggle change
+  // Re-render flattened + enhanced base scan with cached perspective warp so filter switching is near-instant!
   useEffect(() => {
     try {
-      const renderOpts = showOriginal
-        ? { ...page.options, filter: 'none' as const, contrast: 0, sharpness: 0, quad: null }
-        : page.options;
-      baseCanvasRef.current = renderDocumentCanvas(page.image, renderOpts, 1500);
+      const quadForWarp = showOriginal ? null : page.options.quad;
+      const quadKey = quadForWarp
+        ? quadForWarp.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join('|')
+        : 'full';
+      const warpKey = `${page.id}:${page.options.rotation}:${quadKey}:${showOriginal ? 'raw' : 'crop'}`;
+
+      let warpedBase: HTMLCanvasElement;
+      if (warpedCacheRef.current?.key === warpKey) {
+        warpedBase = warpedCacheRef.current.canvas;
+      } else {
+        warpedBase = renderWarpedDocumentCanvas(
+          page.image,
+          { rotation: page.options.rotation, quad: quadForWarp },
+          1080,
+        );
+        warpedCacheRef.current = { key: warpKey, canvas: warpedBase };
+      }
+
+      if (showOriginal || page.options.filter === 'none') {
+        baseCanvasRef.current = warpedBase;
+      } else {
+        const filtered = document.createElement('canvas');
+        filtered.width = warpedBase.width;
+        filtered.height = warpedBase.height;
+        const fCtx = filtered.getContext('2d', { willReadFrequently: true });
+        if (fCtx) {
+          fCtx.drawImage(warpedBase, 0, 0);
+          applyScannerFilterToCanvas(filtered, page.options.filter);
+          baseCanvasRef.current = filtered;
+        } else {
+          baseCanvasRef.current = warpedBase;
+        }
+      }
     } catch {
       baseCanvasRef.current = null;
     }
-  }, [page.image, page.options, showOriginal]);
+  }, [page.id, page.image, page.options.rotation, page.options.quad, page.options.filter, showOriginal]);
 
   // Composite base scan + annotations + active draft onto visible canvas
   useEffect(() => {
