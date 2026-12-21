@@ -1,0 +1,327 @@
+export type ProPlanType = 'monthly' | 'lifetime';
+
+export interface LicensePayload {
+  /** 'm' = monthly/timed, 'l' = lifetime */
+  p: 'm' | 'l';
+  /** Expiry epoch ms, or null for lifetime */
+  e: number | null;
+  /** Bound Device ID (e.g. 'KD-7X92AB') or '*' for any device */
+  d?: string;
+  /** Issued timestamp ms */
+  i?: number;
+}
+
+export interface LicenseStatus {
+  isPro: boolean;
+  plan: 'free' | ProPlanType;
+  expiresAt: number | null;
+  boundDeviceId: string | null;
+  rawKey: string | null;
+  error?: string;
+}
+
+export interface MonthlyUsage {
+  month: string;
+  count: number;
+  limit: number;
+  remaining: number;
+  isExceeded: boolean;
+}
+
+export const FREE_MONTHLY_LIMIT = 20;
+
+export const PAYMENT_CONFIG = {
+  bankName: 'SeaBank',
+  accountNumber: '901587284265',
+  whatsappDisplay: '0857-9826-1576',
+  whatsappRaw: '085798261576',
+  whatsappIntl: '6285798261576',
+  monthlyPrice: 5000,
+  monthlyDays: 30,
+  lifetimePrice: 100000,
+} as const;
+
+/**
+ * ECDSA P-256 PUBLIC KEY ONLY (safe to publish in client bundle).
+ * Only the owner's private local admin-keygen.html holds the matching private key.
+ */
+export const LICENSE_PUBLIC_JWK: JsonWebKey = {
+  kty: 'EC',
+  crv: 'P-256',
+  x: 'zqPcrNfA1SlhCCfSivfDfN1NTeNvdLSifgCrO5BvJ5A',
+  y: 'TjKnm1c7aRMIluoHarFIpXpbChF2ZHUxHidwnXNyI6w',
+};
+
+const STORAGE_DEVICE_ID = 'klikdo_device_id_v1';
+const STORAGE_LICENSE_KEY = 'klikdo_license_key_v1';
+const STORAGE_USAGE_KEY = 'klikdo_monthly_usage_v1';
+
+const DEVICE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function currentMonthKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function getOrCreateDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(STORAGE_DEVICE_ID);
+    if (existing && /^KD-[A-Z0-9]{6}$/.test(existing)) {
+      return existing;
+    }
+  } catch {
+    // ignore storage read error
+  }
+
+  let code = '';
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 6; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  for (let i = 0; i < 6; i++) {
+    code += DEVICE_ALPHABET[bytes[i] % DEVICE_ALPHABET.length];
+  }
+  const id = `KD-${code}`;
+
+  try {
+    localStorage.setItem(STORAGE_DEVICE_ID, id);
+  } catch {
+    // ignore storage write error
+  }
+  return id;
+}
+
+export function getMonthlyUsage(): MonthlyUsage {
+  const month = currentMonthKey();
+  let count = 0;
+  try {
+    const raw = localStorage.getItem(STORAGE_USAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { month?: string; count?: number };
+      if (parsed.month === month && typeof parsed.count === 'number' && parsed.count >= 0) {
+        count = Math.floor(parsed.count);
+      }
+    }
+  } catch {
+    count = 0;
+  }
+
+  const remaining = Math.max(0, FREE_MONTHLY_LIMIT - count);
+  return {
+    month,
+    count,
+    limit: FREE_MONTHLY_LIMIT,
+    remaining,
+    isExceeded: count >= FREE_MONTHLY_LIMIT,
+  };
+}
+
+export function incrementMonthlyUsage(): MonthlyUsage {
+  const current = getMonthlyUsage();
+  const nextCount = current.count + 1;
+  try {
+    localStorage.setItem(
+      STORAGE_USAGE_KEY,
+      JSON.stringify({ month: current.month, count: nextCount }),
+    );
+  } catch {
+    // ignore storage write error
+  }
+  return {
+    month: current.month,
+    count: nextCount,
+    limit: FREE_MONTHLY_LIMIT,
+    remaining: Math.max(0, FREE_MONTHLY_LIMIT - nextCount),
+    isExceeded: nextCount >= FREE_MONTHLY_LIMIT,
+  };
+}
+
+function base64UrlToUint8Array(b64url: string): Uint8Array {
+  const padded = b64url.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64url.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+let cachedPubKeyPromise: Promise<CryptoKey> | null = null;
+
+function getPublicCryptoKey(): Promise<CryptoKey> {
+  if (!cachedPubKeyPromise) {
+    cachedPubKeyPromise = crypto.subtle.importKey(
+      'jwk',
+      LICENSE_PUBLIC_JWK,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+  }
+  return cachedPubKeyPromise;
+}
+
+export const FREE_LICENSE_STATUS: LicenseStatus = {
+  isPro: false,
+  plan: 'free',
+  expiresAt: null,
+  boundDeviceId: null,
+  rawKey: null,
+};
+
+/**
+ * Cryptographically verifies a KlikDo Pro license key completely offline using ECDSA P-256.
+ * Format: KD1.<base64url(payloadJson)>.<base64url(64-byte IEEE P1363 signature)>
+ */
+export async function verifyLicenseKey(
+  rawInput: string,
+  currentDeviceId = getOrCreateDeviceId(),
+): Promise<LicenseStatus> {
+  const cleaned = rawInput.replace(/\s+/g, '').trim();
+  if (!cleaned) {
+    return { ...FREE_LICENSE_STATUS, error: 'Masukkan kode lisensi terlebih dahulu.' };
+  }
+
+  const parts = cleaned.split('.');
+  if (parts.length !== 3 || parts[0].toUpperCase() !== 'KD1') {
+    return {
+      ...FREE_LICENSE_STATUS,
+      error: 'Format kode lisensi tidak valid. Pastikan diawali KD1.',
+    };
+  }
+
+  const [, payloadB64, sigB64] = parts;
+
+  try {
+    const payloadBytes = base64UrlToUint8Array(payloadB64);
+    const sigBytes = base64UrlToUint8Array(sigB64);
+
+    if (sigBytes.length !== 64) {
+      return { ...FREE_LICENSE_STATUS, error: 'Tanda tangan kode lisensi tidak valid.' };
+    }
+
+    const pubKey = await getPublicCryptoKey();
+    const signingData = new TextEncoder().encode(`KD1.${payloadB64}`);
+    const isValidSig = await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      pubKey,
+      sigBytes.buffer as ArrayBuffer,
+      signingData.buffer as ArrayBuffer,
+    );
+
+    if (!isValidSig) {
+      return {
+        ...FREE_LICENSE_STATUS,
+        error: 'Kode lisensi tidak sah atau sudah rusak. Periksa kembali salinan kode Anda.',
+      };
+    }
+
+    const payloadJson = new TextDecoder().decode(payloadBytes);
+    const payload = JSON.parse(payloadJson) as LicensePayload;
+
+    if (payload.p !== 'm' && payload.p !== 'l') {
+      return { ...FREE_LICENSE_STATUS, error: 'Tipe paket lisensi tidak dikenali.' };
+    }
+
+    // Check Device ID binding if not universal ('*')
+    const bound = payload.d?.trim().toUpperCase() || '*';
+    if (bound !== '*' && bound !== currentDeviceId.toUpperCase()) {
+      return {
+        ...FREE_LICENSE_STATUS,
+        error: `Kode ini terdaftar untuk perangkat ${bound}, bukan perangkat ini (${currentDeviceId}).`,
+      };
+    }
+
+    // Check expiry for timed/monthly plan
+    if (payload.p === 'm') {
+      if (typeof payload.e !== 'number' || !Number.isFinite(payload.e)) {
+        return { ...FREE_LICENSE_STATUS, error: 'Masa berlaku lisensi tidak valid.' };
+      }
+      if (Date.now() > payload.e) {
+        return {
+          ...FREE_LICENSE_STATUS,
+          error: `Masa aktif KlikDo Pro Bulanan berakhir pada ${formatIndonesianDate(payload.e)}. Silakan perpanjang.`,
+        };
+      }
+    }
+
+    return {
+      isPro: true,
+      plan: payload.p === 'l' ? 'lifetime' : 'monthly',
+      expiresAt: payload.p === 'l' ? null : payload.e,
+      boundDeviceId: bound === '*' ? null : bound,
+      rawKey: `KD1.${payloadB64}.${sigB64}`,
+    };
+  } catch {
+    return {
+      ...FREE_LICENSE_STATUS,
+      error: 'Gagal memverifikasi kode lisensi. Pastikan seluruh kode tersalin lengkap.',
+    };
+  }
+}
+
+export async function activateLicenseKey(rawInput: string): Promise<LicenseStatus> {
+  const status = await verifyLicenseKey(rawInput);
+  if (status.isPro && status.rawKey) {
+    try {
+      localStorage.setItem(STORAGE_LICENSE_KEY, status.rawKey);
+    } catch {
+      // ignore storage write error
+    }
+  }
+  return status;
+}
+
+export async function loadVerifiedLicense(): Promise<LicenseStatus> {
+  let stored = '';
+  try {
+    stored = localStorage.getItem(STORAGE_LICENSE_KEY) || '';
+  } catch {
+    stored = '';
+  }
+  if (!stored) return FREE_LICENSE_STATUS;
+  return verifyLicenseKey(stored);
+}
+
+export function clearStoredLicense(): void {
+  try {
+    localStorage.removeItem(STORAGE_LICENSE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function formatRupiah(amount: number): string {
+  return `Rp ${amount.toLocaleString('id-ID')}`;
+}
+
+export function formatIndonesianDate(epochMs: number): string {
+  return new Date(epochMs).toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export function buildWhatsAppOrderUrl(plan: ProPlanType, deviceId: string): string {
+  const planName =
+    plan === 'lifetime'
+      ? `KlikDo Pro Selamanya (${formatRupiah(PAYMENT_CONFIG.lifetimePrice)})`
+      : `KlikDo Pro Bulanan 30 Hari (${formatRupiah(PAYMENT_CONFIG.monthlyPrice)})`;
+
+  const message = [
+    'Halo Admin KlikDo, saya mau aktivasi *KlikDo Pro*:',
+    '',
+    `• Paket: *${planName}*`,
+    `• Transfer ke: *${PAYMENT_CONFIG.bankName} ${PAYMENT_CONFIG.accountNumber}*`,
+    `• ID Perangkat: *${deviceId}*`,
+    '',
+    'Berikut saya lampirkan bukti transfernya. Terima kasih!',
+  ].join('\n');
+
+  return `https://wa.me/${PAYMENT_CONFIG.whatsappIntl}?text=${encodeURIComponent(message)}`;
+}

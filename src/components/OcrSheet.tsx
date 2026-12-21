@@ -37,11 +37,14 @@ interface OcrSheetProps {
   isScanning: boolean;
   progress: OcrProgress | null;
   canScan: boolean;
+  isPro: boolean;
   onLanguageChange: (lang: OcrLanguage) => void;
   onStartScan: () => void;
   onCancelScan: () => void;
   onChangeText: (val: string) => void;
   onCleanText: () => void;
+  onDocumentExported: () => void;
+  onRequirePro: (reason: string) => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
@@ -56,11 +59,14 @@ export function OcrSheet({
   isScanning,
   progress,
   canScan,
+  isPro,
   onLanguageChange,
   onStartScan,
   onCancelScan,
   onChangeText,
   onCleanText,
+  onDocumentExported,
+  onRequirePro,
   onClose,
   onNotify,
 }: OcrSheetProps) {
@@ -84,6 +90,13 @@ export function OcrSheet({
   };
 
   const handleExportTextPdf = async () => {
+    if (!isPro) {
+      onClose();
+      onRequirePro(
+        'Ekspor OCR Tata Letak (Kop Surat, Garis & Tabel) ke PDF Rapi adalah fitur KlikDo Pro.',
+      );
+      return;
+    }
     if (!text.trim() && !structuredDoc) return;
     setSavingFormat('pdf');
     try {
@@ -100,6 +113,7 @@ export function OcrSheet({
         });
         onNotify('PDF Teks Editable berhasil diunduh');
       }
+      onDocumentExported();
     } catch {
       onNotify('Gagal membuat PDF.');
     } finally {
@@ -108,6 +122,13 @@ export function OcrSheet({
   };
 
   const handleExportWord = async () => {
+    if (!isPro) {
+      onClose();
+      onRequirePro(
+        'Ekspor OCR Tata Letak (Kop Surat, Garis & Tabel) ke Word (.docx) adalah fitur KlikDo Pro.',
+      );
+      return;
+    }
     if (!text.trim() && !structuredDoc) return;
     setSavingFormat('word');
     try {
@@ -119,6 +140,7 @@ export function OcrSheet({
         await exportPlainTextToWordDocx(text, name);
         onNotify('File Word (.docx) berhasil diunduh');
       }
+      onDocumentExported();
     } catch {
       onNotify('Gagal membuat file Word.');
     } finally {
@@ -127,10 +149,16 @@ export function OcrSheet({
   };
 
   const handleExportExcel = async () => {
+    if (!isPro) {
+      onClose();
+      onRequirePro('Ekspor tabel OCR ke Excel (.xlsx) adalah fitur KlikDo Pro.');
+      return;
+    }
     if (!text.trim()) return;
     setSavingFormat('excel');
     try {
       await exportPlainTextToExcelXlsx(text, docTitle.trim() || 'ocr-tabel');
+      onDocumentExported();
       onNotify('File Excel (.xlsx) berhasil diunduh');
     } catch {
       onNotify('Gagal membuat file Excel.');
@@ -244,6 +272,7 @@ export function OcrSheet({
             >
               <FileText size={14} />
               <span>{savingFormat === 'word' ? '...' : 'Word'}</span>
+              {!isPro && <em className="kd-pro-pill">PRO</em>}
             </button>
             <button
               type="button"
@@ -253,6 +282,7 @@ export function OcrSheet({
             >
               <FileSpreadsheet size={14} />
               <span>{savingFormat === 'excel' ? '...' : 'Excel'}</span>
+              {!isPro && <em className="kd-pro-pill">PRO</em>}
             </button>
           </div>
 
@@ -265,6 +295,7 @@ export function OcrSheet({
             >
               <FilePenLine size={14} />
               <span>{savingFormat === 'pdf' ? '...' : 'PDF'}</span>
+              {!isPro && <em className="kd-pro-pill">PRO</em>}
             </button>
             <button
               type="button"

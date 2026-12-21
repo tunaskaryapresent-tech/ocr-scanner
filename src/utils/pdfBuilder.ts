@@ -9,6 +9,8 @@ export interface HybridPdfOptions {
   pageSize: PdfPageSize;
   jpgQuality: number;
   embedSearchableOcr: boolean;
+  /** Applied only when a Free user exceeds the 20 documents/month quota */
+  freeLimitDegraded?: boolean;
 }
 
 export interface PureTextPdfOptions {
@@ -16,6 +18,7 @@ export interface PureTextPdfOptions {
   title: string;
   fontSize: number;
   pageSize: 'a4' | 'letter';
+  freeLimitDegraded?: boolean;
 }
 
 function sanitizeWinAnsi(input: string): string {
@@ -123,13 +126,45 @@ export function renderAnnotatedPageCanvas(page: ScannedPage, maxDimension = 2000
   return canvas;
 }
 
+function drawFreeLimitWatermarkOnCanvas(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-Math.PI / 5.5);
+  const bigSize = Math.max(22, Math.round(w * 0.052));
+  ctx.font = `800 ${bigSize}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
+  ctx.fillStyle = 'rgba(25, 103, 255, 0.22)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('KlikDo Free • Upgrade Pro', 0, -bigSize * 1.4);
+  ctx.fillText('KlikDo Free • Upgrade Pro', 0, bigSize * 1.4);
+  ctx.restore();
+
+  const barH = Math.max(26, Math.round(h * 0.032));
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.fillRect(0, h - barH, w, barH);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `700 ${Math.max(11, Math.round(barH * 0.48))}px "Plus Jakarta Sans", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('KlikDo Gratis (>20 dok/bln) • Upgrade Pro Rp 5.000/bln untuk HD tanpa watermark', w / 2, h - barH / 2);
+  ctx.restore();
+}
+
 export async function exportPageAsJpg(
   page: ScannedPage,
   fileName: string,
   quality = 0.94,
+  freeLimitDegraded = false,
 ): Promise<void> {
-  const canvas = renderAnnotatedPageCanvas(page, 2400);
-  const bytes = await canvasToJpegBytes(canvas, quality);
+  const maxDim = freeLimitDegraded ? 1020 : 2400;
+  const effectiveQuality = freeLimitDegraded ? 0.42 : quality;
+  const canvas = renderAnnotatedPageCanvas(page, maxDim);
+  if (freeLimitDegraded) {
+    const ctx = canvas.getContext('2d');
+    if (ctx) drawFreeLimitWatermarkOnCanvas(ctx, canvas.width, canvas.height);
+  }
+  const bytes = await canvasToJpegBytes(canvas, effectiveQuality);
   const safeName = fileName.replace(/\.[^.]+$/, '') || 'scan-dokumen';
   triggerDownload(new Blob([bytes.buffer as ArrayBuffer], { type: 'image/jpeg' }), `${safeName}.jpg`);
 }
@@ -142,18 +177,21 @@ export async function exportHybridEditablePdf(
   pages: ScannedPage[],
   options: HybridPdfOptions,
 ): Promise<void> {
-  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  const { PDFDocument, StandardFonts, rgb, degrees } = await import('pdf-lib');
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(options.fileName || 'Dokumen ScanRingan OCR');
-  pdfDoc.setCreator('ScanRingan OCR');
-  pdfDoc.setProducer('ScanRingan OCR (pdf-lib)');
+  pdfDoc.setTitle(options.fileName || 'Dokumen KlikDo');
+  pdfDoc.setCreator('KlikDo Scanner');
+  pdfDoc.setProducer('KlikDo Scanner (pdf-lib)');
 
   const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const helveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const degraded = Boolean(options.freeLimitDegraded);
+  const maxDim = degraded ? 1020 : 2100;
+  const effectiveJpgQuality = degraded ? Math.min(0.42, options.jpgQuality) : options.jpgQuality;
 
   for (const pageItem of pages) {
-    const cleanCanvas = renderDocumentCanvas(pageItem.image, pageItem.options, 2100);
-    const imgBytes = await canvasToJpegBytes(cleanCanvas, options.jpgQuality);
+    const cleanCanvas = renderDocumentCanvas(pageItem.image, pageItem.options, maxDim);
+    const imgBytes = await canvasToJpegBytes(cleanCanvas, effectiveJpgQuality);
     const embeddedImg = await pdfDoc.embedJpg(imgBytes);
 
     const imgW = cleanCanvas.width;
@@ -283,6 +321,41 @@ export async function exportHybridEditablePdf(
           });
         });
       }
+    }
+
+    // 4. Watermark ONLY when Free user exceeds 20 documents/month
+    if (degraded) {
+      const wmText = 'KlikDo Free - Upgrade Pro';
+      const wmSize = Math.max(24, Math.min(40, pageW * 0.062));
+      pdfPage.drawText(wmText, {
+        x: pageW * 0.14,
+        y: pageH * 0.34,
+        size: wmSize,
+        font: helveticaBold,
+        color: rgb(0.1, 0.4, 0.95),
+        opacity: 0.22,
+        rotate: degrees(34),
+      });
+      pdfPage.drawText(wmText, {
+        x: pageW * 0.14,
+        y: pageH * 0.62,
+        size: wmSize,
+        font: helveticaBold,
+        color: rgb(0.1, 0.4, 0.95),
+        opacity: 0.22,
+        rotate: degrees(34),
+      });
+      pdfPage.drawText(
+        'KlikDo Gratis (>20 dok/bln) - Upgrade Pro Rp 5.000/bln untuk kualitas HD tanpa watermark',
+        {
+          x: 24,
+          y: 12,
+          size: 8.5,
+          font: helveticaBold,
+          color: rgb(0.25, 0.35, 0.55),
+          opacity: 0.85,
+        },
+      );
     }
   }
 

@@ -14,6 +14,11 @@ public/ocr-data/
 .env.*.local
 .vercel
 
+# Private local admin key generator (NEVER commit!)
+admin-keygen.html
+admin-keygen*.html
+*.private-key.json
+
 # Logs
 *.log
 npm-debug.log*

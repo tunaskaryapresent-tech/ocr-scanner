@@ -5,7 +5,10 @@ import {
   Crown,
   Folder,
   Home,
+  KeyRound,
+  RefreshCw,
   Settings,
+  WifiOff,
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { CameraModal, type CameraCaptureMode } from './components/CameraModal';
@@ -17,6 +20,7 @@ import { PdfConverterSheet } from './components/PdfConverterSheet';
 import { ShareSheet } from './components/ShareSheet';
 import { SmartPdfToolsModal, type SmartPdfToolType } from './components/SmartPdfToolsModal';
 import { SettingsView, ToolsView } from './components/ToolsAndSettings';
+import { UpgradeProModal } from './components/UpgradeProModal';
 import {
   FULL_QUAD,
   type FilterMode,
@@ -33,6 +37,16 @@ import {
   loadImageFromSource,
   renderDocumentCanvas,
 } from './utils/documentScanner';
+import {
+  FREE_LICENSE_STATUS,
+  clearStoredLicense,
+  getMonthlyUsage,
+  getOrCreateDeviceId,
+  incrementMonthlyUsage,
+  loadVerifiedLicense,
+  type LicenseStatus,
+  type MonthlyUsage,
+} from './utils/licenseManager';
 import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
 import { createSampleDocumentDataUrl } from './utils/sampleGenerator';
 import { loadHistory, loadTheme, saveHistory, saveTheme } from './utils/storage';
@@ -75,6 +89,20 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  // KlikDo Free vs Pro license, monthly quota, and offline status
+  const [deviceId] = useState<string>(() => getOrCreateDeviceId());
+  const [license, setLicense] = useState<LicenseStatus>(FREE_LICENSE_STATUS);
+  const [licenseLoaded, setLicenseLoaded] = useState(false);
+  const [usage, setUsage] = useState<MonthlyUsage>(() => getMonthlyUsage());
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [upgradeModal, setUpgradeModal] = useState<{
+    isOpen: boolean;
+    tab: 'plans' | 'activate';
+    reason: string | null;
+  }>({ isOpen: false, tab: 'plans', reason: null });
+
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const objectUrlsRef = useRef<Set<string>>(new Set());
@@ -85,6 +113,73 @@ export default function App() {
     const t = window.setTimeout(() => setShowSplash(false), 650);
     return () => window.clearTimeout(t);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void loadVerifiedLicense().then((verified) => {
+      if (active) {
+        setLicense(verified);
+        setLicenseLoaded(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const openUpgradeModal = useCallback(
+    (tab: 'plans' | 'activate' = 'plans', reason: string | null = null) => {
+      setUpgradeModal({ isOpen: true, tab, reason });
+    },
+    [],
+  );
+
+  const handleDocumentExported = useCallback(() => {
+    setUsage(incrementMonthlyUsage());
+  }, []);
+
+  const handleOpenPdfConverter = useCallback(() => {
+    if (!license.isPro) {
+      openUpgradeModal(
+        'plans',
+        'Konversi PDF ke Word & Excel adalah fitur KlikDo Pro (mulai Rp 5.000/bln).',
+      );
+      return;
+    }
+    setIsPdfConverterOpen(true);
+  }, [license.isPro, openUpgradeModal]);
+
+  const handleOpenSmartTool = useCallback(
+    (tool: SmartPdfToolType) => {
+      // Gabung PDF tetap Gratis; Kompres, KTP 2 Sisi A4, dan Watermark khusus Pro
+      if (tool !== 'merge' && !license.isPro) {
+        const labels: Record<SmartPdfToolType, string> = {
+          merge: 'Gabung PDF',
+          compress: 'Kompres PDF',
+          ktp: 'Scan KTP 2 Sisi A4',
+          watermark: 'Watermark PDF',
+        };
+        openUpgradeModal(
+          'plans',
+          `Alat ${labels[tool]} adalah fitur KlikDo Pro. Upgrade mulai Rp 5.000/bln untuk membuka semua alat PDF!`,
+        );
+        return;
+      }
+      setActiveSmartTool(tool);
+    },
+    [license.isPro, openUpgradeModal],
+  );
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -508,6 +603,24 @@ export default function App() {
                 );
               })}
             </nav>
+
+            <button
+              type="button"
+              className={`kd-sidebar-pro-card ${license.isPro ? 'is-pro' : ''}`}
+              onClick={() => openUpgradeModal('plans')}
+            >
+              <Crown size={18} />
+              <div>
+                <strong>{license.isPro ? 'KlikDo Pro Aktif' : 'Upgrade KlikDo Pro'}</strong>
+                <span>
+                  {license.isPro
+                    ? license.plan === 'lifetime'
+                      ? 'Selamanya • Offline OK'
+                      : 'Aktif • Tanpa batas'
+                    : `Gratis ${usage.count}/${usage.limit} dok • Rp 5rb/bln`}
+                </span>
+              </div>
+            </button>
           </aside>
 
           {/* Main Tab Content */}
@@ -527,11 +640,13 @@ export default function App() {
                 docTitle={docTitle}
                 pages={pages}
                 historyCount={history.length}
+                isPro={license.isPro}
+                usage={usage}
                 onOpenCamera={openCamera}
                 onAddFiles={(files) => void handleAddFiles(files)}
-                onOpenPdfConverter={() => setIsPdfConverterOpen(true)}
+                onOpenPdfConverter={handleOpenPdfConverter}
                 onOpenFilesTab={() => setActiveTab('files')}
-                onOpenToolsTab={() => setActiveTab('tools')}
+                onOpenUpgradeModal={() => openUpgradeModal('plans')}
                 onOpenSettingsTab={() => setActiveTab('settings')}
                 onLoadSample={() => void handleLoadSample()}
                 onResumeDocument={() => setScreen('studio')}
@@ -553,8 +668,11 @@ export default function App() {
 
             {activeTab === 'tools' && (
               <ToolsView
-                onOpenPdfConverter={() => setIsPdfConverterOpen(true)}
-                onOpenSmartTool={(t) => setActiveSmartTool(t)}
+                license={license}
+                usage={usage}
+                onOpenUpgradeModal={(tab, reason) => openUpgradeModal(tab, reason ?? null)}
+                onOpenPdfConverter={handleOpenPdfConverter}
+                onOpenSmartTool={handleOpenSmartTool}
                 onOpenBatchCamera={() => openCamera(true)}
                 onLoadSample={() => void handleLoadSample()}
               />
@@ -566,6 +684,16 @@ export default function App() {
                 defaultFilter={defaultFilter}
                 defaultLanguage={language}
                 historyCount={history.length}
+                license={license}
+                usage={usage}
+                deviceId={deviceId}
+                isOnline={isOnline}
+                onOpenUpgradeModal={(tab) => openUpgradeModal(tab)}
+                onClearLicense={() => {
+                  clearStoredLicense();
+                  setLicense(FREE_LICENSE_STATUS);
+                  notify('Lisensi Pro dinonaktifkan di perangkat ini');
+                }}
                 onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
                 onDefaultFilterChange={setDefaultFilter}
                 onDefaultLanguageChange={setLanguage}
@@ -647,6 +775,7 @@ export default function App() {
         isScanning={isScanning}
         progress={progress}
         canScan={Boolean(activePage && screen === 'studio')}
+        isPro={license.isPro}
         onLanguageChange={setLanguage}
         onStartScan={() => void handleStartOcr()}
         onCancelScan={() => void handleCancelOcr()}
@@ -655,6 +784,8 @@ export default function App() {
           handleOcrTextChange(cleanOcrText(ocrText));
           notify('Teks dirapikan');
         }}
+        onDocumentExported={handleDocumentExported}
+        onRequirePro={(reason) => openUpgradeModal('plans', reason)}
         onClose={() => setIsOcrOpen(false)}
         onNotify={notify}
       />
@@ -664,9 +795,68 @@ export default function App() {
         docTitle={docTitle}
         pages={pages}
         activePage={activePage}
+        isPro={license.isPro}
+        usage={usage}
         onDocTitleChange={setDocTitle}
         onClose={() => setIsShareOpen(false)}
         onOpenOcr={() => setIsOcrOpen(true)}
+        onDocumentExported={handleDocumentExported}
+        onRequirePro={(reason) => openUpgradeModal('plans', reason)}
+        onNotify={notify}
+      />
+
+      {/* Pro-Only Offline Mode Gate */}
+      {!isOnline && licenseLoaded && !license.isPro && (
+        <div className="kd-offline-gate" role="alertdialog" aria-modal="true">
+          <div className="kd-offline-card">
+            <div className="kd-offline-icon">
+              <WifiOff size={32} />
+            </div>
+            <h2>Mode Offline Khusus KlikDo Pro</h2>
+            <p>
+              Saat ini perangkat sedang tidak terhubung ke internet. Hubungkan ke internet untuk
+              memakai versi Gratis (20 dokumen/bln), atau aktifkan <strong>KlikDo Pro</strong>{' '}
+              (mulai Rp 5.000/bln) untuk scan, edit PDF & OCR <strong>100% offline</strong>.
+            </p>
+            <div className="kd-offline-device">
+              ID Perangkat: <strong>{deviceId}</strong>
+            </div>
+            <div className="kd-offline-actions">
+              <button
+                type="button"
+                className="kd-save-primary-btn"
+                onClick={() => openUpgradeModal('activate', 'Masukkan kode lisensi KlikDo Pro untuk langsung membuka mode offline.')}
+              >
+                <KeyRound size={17} />
+                <span>Masukkan Kode Lisensi Pro</span>
+              </button>
+              <button
+                type="button"
+                className="cs-btn cs-btn-secondary"
+                style={{ width: '100%', height: 44 }}
+                onClick={() => {
+                  const nowOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+                  setIsOnline(nowOnline);
+                  if (!nowOnline) notify('Masih belum ada koneksi internet');
+                }}
+              >
+                <RefreshCw size={15} />
+                <span>Cek Koneksi Lagi</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <UpgradeProModal
+        isOpen={upgradeModal.isOpen}
+        initialTab={upgradeModal.tab}
+        reason={upgradeModal.reason}
+        license={license}
+        usage={usage}
+        deviceId={deviceId}
+        onLicenseActivated={(next) => setLicense(next)}
+        onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
         onNotify={notify}
       />
 

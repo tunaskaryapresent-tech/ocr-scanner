@@ -7,8 +7,11 @@ import {
   FileText,
   FileSpreadsheet,
   Download,
+  Crown,
+  AlertTriangle,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
+import type { MonthlyUsage } from '../utils/licenseManager';
 import {
   exportStructuredLayoutToPdf,
   exportStructuredLayoutToWord,
@@ -29,9 +32,13 @@ interface ShareSheetProps {
   docTitle: string;
   pages: ScannedPage[];
   activePage: ScannedPage | null;
+  isPro: boolean;
+  usage: MonthlyUsage;
   onDocTitleChange: (title: string) => void;
   onClose: () => void;
   onOpenOcr: () => void;
+  onDocumentExported: () => void;
+  onRequirePro: (reason: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -40,9 +47,13 @@ export function ShareSheet({
   docTitle,
   pages,
   activePage,
+  isPro,
+  usage,
   onDocTitleChange,
   onClose,
   onOpenOcr,
+  onDocumentExported,
+  onRequirePro,
   onNotify,
 }: ShareSheetProps) {
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4');
@@ -50,6 +61,8 @@ export function ShareSheet({
   const [busy, setBusy] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const freeLimitDegraded = !isPro && usage.isExceeded;
 
   const combinedText = pages
     .map((p, i) =>
@@ -62,7 +75,7 @@ export function ShareSheet({
     .filter(Boolean)
     .join('\n\n');
 
-  const safeTitle = docTitle.trim() || 'CamScan-Dokumen';
+  const safeTitle = docTitle.trim() || 'KlikDo-Dokumen';
 
   const handleExportPdfScan = async () => {
     if (pages.length === 0) return;
@@ -71,10 +84,16 @@ export function ShareSheet({
       await exportHybridEditablePdf(pages, {
         fileName: safeTitle,
         pageSize,
-        jpgQuality: 0.91,
+        jpgQuality: freeLimitDegraded ? 0.42 : 0.91,
         embedSearchableOcr: embedOcr,
+        freeLimitDegraded,
       });
-      onNotify(`Berhasil simpan ${safeTitle}.pdf (${pages.length} hal)`);
+      onDocumentExported();
+      onNotify(
+        freeLimitDegraded
+          ? `Tersimpan ${safeTitle}.pdf (mode kuota gratis habis — ber-watermark)`
+          : `Berhasil simpan ${safeTitle}.pdf (${pages.length} hal)`,
+      );
       onClose();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal membuat PDF.');
@@ -84,6 +103,13 @@ export function ShareSheet({
   };
 
   const handleExportPdfEditable = async () => {
+    if (!isPro) {
+      onClose();
+      onRequirePro(
+        'Ekspor PDF Tata Letak Rapi (Kop Surat, Garis & Tabel) adalah fitur KlikDo Pro.',
+      );
+      return;
+    }
     if (!combinedText.trim() && !activePage?.structuredDoc) {
       onClose();
       onOpenOcr();
@@ -104,6 +130,7 @@ export function ShareSheet({
         });
         onNotify('PDF Teks Editable berhasil diunduh');
       }
+      onDocumentExported();
       onClose();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal membuat PDF teks.');
@@ -117,14 +144,19 @@ export function ShareSheet({
     setBusy('jpg');
     try {
       if (pages.length === 1) {
-        await exportPageAsJpg(activePage, safeTitle, 0.94);
-        onNotify(`Berhasil simpan ${safeTitle}.jpg`);
+        await exportPageAsJpg(activePage, safeTitle, 0.94, freeLimitDegraded);
+        onNotify(
+          freeLimitDegraded
+            ? `Tersimpan ${safeTitle}.jpg (kuota gratis habis — ber-watermark)`
+            : `Berhasil simpan ${safeTitle}.jpg`,
+        );
       } else {
         for (let i = 0; i < pages.length; i++) {
-          await exportPageAsJpg(pages[i], `${safeTitle}-hal-${i + 1}`, 0.94);
+          await exportPageAsJpg(pages[i], `${safeTitle}-hal-${i + 1}`, 0.94, freeLimitDegraded);
         }
-        onNotify(`${pages.length} gambar JPG jernih berhasil diunduh`);
+        onNotify(`${pages.length} gambar JPG berhasil diunduh`);
       }
+      onDocumentExported();
       onClose();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal menyimpan JPG.');
@@ -134,6 +166,13 @@ export function ShareSheet({
   };
 
   const handleExportOffice = async (kind: 'word' | 'excel') => {
+    if (!isPro) {
+      onClose();
+      onRequirePro(
+        `Ekspor hasil scan ke ${kind === 'word' ? 'Word (.docx) Tata Letak Rapi' : 'Excel (.xlsx)'} adalah fitur KlikDo Pro.`,
+      );
+      return;
+    }
     if (!combinedText.trim()) {
       onClose();
       onOpenOcr();
@@ -153,6 +192,7 @@ export function ShareSheet({
         await exportPlainTextToExcelXlsx(combinedText, safeTitle);
         onNotify(`Berhasil simpan ${safeTitle}.xlsx`);
       }
+      onDocumentExported();
       onClose();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal mengekspor dokumen.');
@@ -169,12 +209,54 @@ export function ShareSheet({
         <div className="cs-sheet-head">
           <div>
             <h3>Simpan & Bagikan</h3>
-            <p>{pages.length} halaman siap diekspor ke PDF atau JPG jernih</p>
+            <p>{pages.length} halaman siap diekspor ke PDF atau JPG</p>
           </div>
           <button type="button" className="cs-icon-btn" onClick={onClose} aria-label="Tutup">
             <X size={18} />
           </button>
         </div>
+
+        {isPro ? (
+          <div className="kd-quota-strip pro">
+            <Crown size={14} />
+            <span>KlikDo Pro Aktif — Ekspor HD tanpa batas & tanpa watermark</span>
+          </div>
+        ) : freeLimitDegraded ? (
+          <div className="kd-quota-strip warn">
+            <AlertTriangle size={15} />
+            <span>
+              Kuota gratis {usage.limit}/{usage.limit} bulan ini habis — hasil PDF/JPG diberi
+              watermark & kualitas diturunkan.
+            </span>
+            <button
+              type="button"
+              className="kd-quota-upgrade-btn"
+              onClick={() => {
+                onClose();
+                onRequirePro('Kuota gratis 20 dokumen bulan ini sudah habis. Upgrade ke KlikDo Pro agar tanpa batas, HD & tanpa watermark!');
+              }}
+            >
+              Upgrade
+            </button>
+          </div>
+        ) : (
+          <div className="kd-quota-strip info">
+            <span>
+              Kuota gratis bulan ini: <strong>{usage.count}/{usage.limit}</strong> dokumen (HD &
+              tanpa watermark)
+            </span>
+            <button
+              type="button"
+              className="kd-quota-upgrade-btn"
+              onClick={() => {
+                onClose();
+                onRequirePro('Upgrade KlikDo Pro mulai Rp 5.000/bulan untuk kuota tanpa batas & semua alat PDF.');
+              }}
+            >
+              Pro
+            </button>
+          </div>
+        )}
 
         <div className="cs-sheet-form">
           <label className="cs-field">
@@ -231,12 +313,13 @@ export function ShareSheet({
             </span>
             <span className="cs-export-text">
               <strong>
-                {busy === 'pdf-text' ? 'Membuat PDF Teks...' : 'Simpan PDF Teks Editable'}
+                {busy === 'pdf-text' ? 'Membuat PDF Teks...' : 'Simpan PDF Tata Letak Rapi'}{' '}
+                {!isPro && <em className="kd-pro-pill">PRO</em>}
               </strong>
               <small>
                 {combinedText.trim()
-                  ? '100% teks vektor bersih — bisa diedit ulang di Word & Docs'
-                  : 'Ekstrak teks OCR dulu agar seluruh isi PDF bisa diedit ulang'}
+                  ? 'Jaga Kop Surat, garis & tabel rapi — bisa diedit di Word & Docs'
+                  : 'Ekstrak teks OCR dulu agar seluruh isi PDF rapi & bisa diedit'}
               </small>
             </span>
             <Download size={18} className="cs-export-dl" />
@@ -273,6 +356,7 @@ export function ShareSheet({
             >
               <FileText size={15} />
               <span>{busy === 'word' ? 'Menyimpan...' : 'Word (.docx)'}</span>
+              {!isPro && <em className="kd-pro-pill light">PRO</em>}
             </button>
             <button
               type="button"
@@ -282,6 +366,7 @@ export function ShareSheet({
             >
               <FileSpreadsheet size={15} />
               <span>{busy === 'excel' ? 'Menyimpan...' : 'Excel (.xlsx)'}</span>
+              {!isPro && <em className="kd-pro-pill light">PRO</em>}
             </button>
           </div>
         </div>

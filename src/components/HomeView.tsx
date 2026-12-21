@@ -12,17 +12,20 @@ import {
   Type,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
+import type { MonthlyUsage } from '../utils/licenseManager';
 import { BrandLogo } from './BrandLogo';
 
 interface HomeViewProps {
   docTitle: string;
   pages: ScannedPage[];
   historyCount: number;
+  isPro: boolean;
+  usage: MonthlyUsage;
   onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
   onOpenPdfConverter: () => void;
   onOpenFilesTab: () => void;
-  onOpenToolsTab: () => void;
+  onOpenUpgradeModal: () => void;
   onOpenSettingsTab: () => void;
   onLoadSample: () => void;
   onResumeDocument: () => void;
@@ -32,11 +35,13 @@ export function HomeView({
   docTitle,
   pages,
   historyCount,
+  isPro,
+  usage,
   onOpenCamera,
   onAddFiles,
   onOpenPdfConverter,
   onOpenFilesTab,
-  onOpenToolsTab,
+  onOpenUpgradeModal,
   onOpenSettingsTab,
   onLoadSample,
   onResumeDocument,
@@ -108,19 +113,34 @@ export function HomeView({
 
         <button
           type="button"
-          className="kd-crown-btn"
-          onClick={onOpenToolsTab}
-          aria-label="Fitur Pintar"
-          title="Alat Pintar KlikDo"
+          className={`kd-crown-btn ${isPro ? 'is-pro' : ''}`}
+          onClick={onOpenUpgradeModal}
+          aria-label={isPro ? 'KlikDo Pro Aktif' : 'Upgrade ke KlikDo Pro'}
+          title={isPro ? 'KlikDo Pro Aktif' : 'Upgrade ke KlikDo Pro'}
         >
           <Crown size={22} />
         </button>
       </div>
 
       {/* Greeting Header (Exact match: "Halo!" + "Siap memindai dokumen hari ini?") */}
-      <div className="kd-greeting">
-        <h2>Halo!</h2>
-        <p>Siap memindai dokumen hari ini?</p>
+      <div className="kd-greeting-row">
+        <div className="kd-greeting">
+          <h2>Halo!</h2>
+          <p>Siap memindai dokumen hari ini?</p>
+        </div>
+
+        <button
+          type="button"
+          className={`kd-quota-chip ${isPro ? 'pro' : usage.isExceeded ? 'warn' : ''}`}
+          onClick={onOpenUpgradeModal}
+        >
+          <Crown size={13} />
+          <span>
+            {isPro
+              ? 'Pro Aktif'
+              : `${usage.count}/${usage.limit} Dok`}
+          </span>
+        </button>
       </div>
 
       {/* Signature Vivid Royal-Blue Hero Scan Card */}
@@ -192,7 +212,9 @@ export function HomeView({
             <FileSpreadsheet size={21} />
           </span>
           <div className="kd-f-text">
-            <strong>PDF</strong>
+            <strong>
+              PDF {!isPro && <em className="kd-pro-pill">PRO</em>}
+            </strong>
             <span>Word & Excel</span>
           </div>
         </button>
