@@ -18,16 +18,18 @@ export type EditorTool = 'select' | 'text' | 'whiteout' | 'highlight' | 'draw';
 interface PdfAnnotationCanvasProps {
   page: ScannedPage;
   isScanning: boolean;
+  showToolbar: boolean;
   activeTool: EditorTool;
   onToolChange: (tool: EditorTool) => void;
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
 }
 
-const COLOR_SWATCHES = ['#0f172a', '#1d4ed8', '#dc2626', '#047857'];
+const COLOR_SWATCHES = ['#0f172a', '#1d4ed8', '#dc2626', '#19b596'];
 
 export function PdfAnnotationCanvas({
   page,
   isScanning,
+  showToolbar,
   activeTool,
   onToolChange,
   onAnnotationsChange,
@@ -137,7 +139,7 @@ export function PdfAnnotationCanvas({
   };
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (isScanning) return;
+    if (isScanning || !showToolbar) return;
     const pt = getRelPoint(e);
 
     if (activeTool === 'text') {
@@ -297,96 +299,98 @@ export function PdfAnnotationCanvas({
 
   return (
     <div className="annotator-wrap">
-      <div className="annotator-toolbar">
-        <div className="tool-pills" role="toolbar" aria-label="Alat edit PDF">
-          <button
-            type="button"
-            className={`tool-chip ${activeTool === 'select' ? 'active' : ''}`}
-            onClick={() => onToolChange('select')}
-            title="Pilih & geser elemen"
-          >
-            <MousePointer2 size={14} />
-            <span>Pilih</span>
-          </button>
-          <button
-            type="button"
-            className={`tool-chip ${activeTool === 'text' ? 'active' : ''}`}
-            onClick={() => onToolChange('text')}
-            title="Klik di halaman untuk tambah teks PDF"
-          >
-            <Type size={14} />
-            <span>Tambah Teks</span>
-          </button>
-          <button
-            type="button"
-            className={`tool-chip ${activeTool === 'whiteout' ? 'active' : ''}`}
-            onClick={() => onToolChange('whiteout')}
-            title="Tutup teks lama dengan kotak putih"
-          >
-            <Eraser size={14} />
-            <span>Whiteout</span>
-          </button>
-          <button
-            type="button"
-            className={`tool-chip ${activeTool === 'highlight' ? 'active' : ''}`}
-            onClick={() => onToolChange('highlight')}
-            title="Stabilo bagian penting"
-          >
-            <Highlighter size={14} />
-            <span>Stabilo</span>
-          </button>
-          <button
-            type="button"
-            className={`tool-chip ${activeTool === 'draw' ? 'active' : ''}`}
-            onClick={() => onToolChange('draw')}
-            title="Tanda tangan / coretan bebas"
-          >
-            <PenTool size={14} />
-            <span>TTD</span>
-          </button>
-        </div>
-
-        <div className="annotator-right">
-          <div className="color-dots" aria-label="Warna tinta">
-            {COLOR_SWATCHES.map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={`color-dot ${inkColor === c ? 'active' : ''}`}
-                style={{ backgroundColor: c }}
-                onClick={() => {
-                  setInkColor(c);
-                  if (selectedAnnotation?.type === 'text') {
-                    updateSelected({ color: c });
-                  }
-                }}
-                aria-label={`Pilih warna ${c}`}
-              />
-            ))}
+      {showToolbar && (
+        <div className="annotator-toolbar">
+          <div className="tool-pills" role="toolbar" aria-label="Alat edit PDF">
+            <button
+              type="button"
+              className={`tool-chip ${activeTool === 'select' ? 'active' : ''}`}
+              onClick={() => onToolChange('select')}
+              title="Pilih & geser elemen"
+            >
+              <MousePointer2 size={14} />
+              <span>Pilih</span>
+            </button>
+            <button
+              type="button"
+              className={`tool-chip ${activeTool === 'text' ? 'active' : ''}`}
+              onClick={() => onToolChange('text')}
+              title="Klik di halaman untuk tambah teks PDF"
+            >
+              <Type size={14} />
+              <span>Teks</span>
+            </button>
+            <button
+              type="button"
+              className={`tool-chip ${activeTool === 'whiteout' ? 'active' : ''}`}
+              onClick={() => onToolChange('whiteout')}
+              title="Tutup teks lama dengan kotak putih"
+            >
+              <Eraser size={14} />
+              <span>Whiteout</span>
+            </button>
+            <button
+              type="button"
+              className={`tool-chip ${activeTool === 'highlight' ? 'active' : ''}`}
+              onClick={() => onToolChange('highlight')}
+              title="Stabilo bagian penting"
+            >
+              <Highlighter size={14} />
+              <span>Stabilo</span>
+            </button>
+            <button
+              type="button"
+              className={`tool-chip ${activeTool === 'draw' ? 'active' : ''}`}
+              onClick={() => onToolChange('draw')}
+              title="Tanda tangan / coretan bebas"
+            >
+              <PenTool size={14} />
+              <span>TTD</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={handleUndo}
-            disabled={page.annotations.length === 0}
-            title="Batalkan edit terakhir"
-          >
-            <Undo2 size={14} />
-          </button>
+          <div className="annotator-right">
+            <div className="color-dots" aria-label="Warna tinta">
+              {COLOR_SWATCHES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={`color-dot ${inkColor === c ? 'active' : ''}`}
+                  style={{ backgroundColor: c }}
+                  onClick={() => {
+                    setInkColor(c);
+                    if (selectedAnnotation?.type === 'text') {
+                      updateSelected({ color: c });
+                    }
+                  }}
+                  aria-label={`Pilih warna ${c}`}
+                />
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="cs-icon-btn cs-icon-sm"
+              onClick={handleUndo}
+              disabled={page.annotations.length === 0}
+              title="Batalkan edit terakhir"
+            >
+              <Undo2 size={14} />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div
         ref={stageRef}
-        className={`preview-stage tool-${activeTool}`}
+        className={`cs-paper-stage ${showToolbar ? `tool-${activeTool}` : ''}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
       >
-        <canvas ref={canvasRef} className="preview-canvas" />
+        <canvas ref={canvasRef} className="cs-paper-canvas" />
 
-        {selectedAnnotation && selectedAnnotation.type !== 'draw' && (
+        {showToolbar && selectedAnnotation && selectedAnnotation.type !== 'draw' && (
           <div
             className="annotation-selection-outline"
             style={{
@@ -401,16 +405,16 @@ export function PdfAnnotationCanvas({
         {isScanning && <div className="scan-beam" aria-hidden="true" />}
       </div>
 
-      {activeTool !== 'select' && (
+      {showToolbar && activeTool !== 'select' && (
         <div className="tool-hint-bar">
-          {activeTool === 'text' && 'Klik pada area kertas mana saja untuk menempel teks yang bisa diedit.'}
-          {activeTool === 'whiteout' && 'Seret kotak putih untuk menutupi teks lama, lalu timpa dengan tombol Tambah Teks.'}
+          {activeTool === 'text' && 'Ketuk pada kertas untuk menempel teks PDF baru.'}
+          {activeTool === 'whiteout' && 'Seret kotak putih untuk menutup teks lama, lalu timpa dengan Teks.'}
           {activeTool === 'highlight' && 'Seret di atas teks penting untuk memberi stabilo kuning.'}
-          {activeTool === 'draw' && 'Gambar tanda tangan atau catatan langsung di atas kertas.'}
+          {activeTool === 'draw' && 'Gambar tanda tangan langsung di atas kertas.'}
         </div>
       )}
 
-      {selectedAnnotation && (
+      {showToolbar && selectedAnnotation && (
         <div className="annotation-inspector">
           {selectedAnnotation.type === 'text' ? (
             <>
@@ -422,7 +426,7 @@ export function PdfAnnotationCanvas({
                 placeholder="Ketik teks di sini..."
               />
               <label className="inspector-size">
-                <span>Ukuran</span>
+                <span>Uk</span>
                 <input
                   type="number"
                   min={9}
@@ -438,17 +442,16 @@ export function PdfAnnotationCanvas({
             </>
           ) : (
             <span className="inspector-label">
-              Elemen {selectedAnnotation.type === 'whiteout' ? 'Whiteout' : 'Stabilo'} dipilih (seret untuk geser)
+              {selectedAnnotation.type === 'whiteout' ? 'Whiteout' : 'Stabilo'} dipilih (seret untuk geser)
             </span>
           )}
           <button
             type="button"
-            className="btn btn-ghost btn-sm danger-hover"
+            className="cs-btn cs-btn-ghost cs-btn-sm danger-hover"
             onClick={removeSelected}
             title="Hapus elemen ini"
           >
             <Trash2 size={14} />
-            <span>Hapus</span>
           </button>
         </div>
       )}

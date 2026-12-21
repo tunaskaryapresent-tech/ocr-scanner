@@ -691,10 +691,20 @@ export function renderDocumentCanvas(
       data[i + 1] = clampByte(contrastFactor * (g - 128) + 128);
       data[i + 2] = clampByte(contrastFactor * (b - 128) + 128);
     }
-  } else if (filter === 'invert') {
-    for (let i = 0; i < data.length; i += 4) {
-      const gray = 255 - (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
-      const adj = clampByte(contrastFactor * (gray - 128) + 128);
+  } else if (filter === 'grayscale') {
+    // Shadow-normalized clean grayscale document
+    const luma = new Float32Array(total);
+    for (let p = 0, i = 0; p < total; p++, i += 4) {
+      luma[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    }
+    const blurRadius = Math.max(12, Math.min(34, Math.round(Math.min(w, h) * 0.032)));
+    const bg = boxBlurChannel(luma, w, h, blurRadius);
+
+    for (let p = 0, i = 0; p < total; p++, i += 4) {
+      const localBg = Math.max(55, bg[p]);
+      let g = (luma[p] / localBg) * 250;
+      if (g > 226) g = 255;
+      const adj = clampByte(contrastFactor * (g - 128) + 128);
       data[i] = adj;
       data[i + 1] = adj;
       data[i + 2] = adj;

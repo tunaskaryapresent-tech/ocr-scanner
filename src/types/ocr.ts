@@ -1,4 +1,4 @@
-export type FilterMode = 'magic' | 'bw' | 'color' | 'original' | 'invert';
+export type FilterMode = 'original' | 'color' | 'magic' | 'grayscale' | 'bw';
 
 export type OcrLanguage = 'ind+eng' | 'ind' | 'eng' | 'jpn' | 'ara';
 
@@ -85,18 +85,19 @@ export const FULL_QUAD: DocumentQuad = [
   { x: 0, y: 1 },
 ];
 
-export const LANGUAGE_OPTIONS: { value: OcrLanguage; label: string; hint: string }[] = [
-  { value: 'ind+eng', label: 'Indonesia + Inggris', hint: 'Direkomendasikan' },
-  { value: 'ind', label: 'Bahasa Indonesia', hint: 'Dokumen ID' },
-  { value: 'eng', label: 'English', hint: 'Dokumen EN' },
-  { value: 'jpn', label: '日本語 (Jepang)', hint: 'Kanji / Kana' },
-  { value: 'ara', label: 'العربية (Arab)', hint: 'Teks Arab' },
+export const LANGUAGE_OPTIONS: { value: OcrLanguage; label: string }[] = [
+  { value: 'ind+eng', label: 'Indonesia + Inggris' },
+  { value: 'ind', label: 'Bahasa Indonesia' },
+  { value: 'eng', label: 'English' },
+  { value: 'jpn', label: 'Jepang (日本語)' },
+  { value: 'ara', label: 'Arab (العربية)' },
 ];
 
+/** CamScanner-style 5 core document filters */
 export const FILTER_OPTIONS: { value: FilterMode; label: string; desc: string }[] = [
-  { value: 'magic', label: 'Jernih Otomatis', desc: 'Hapus bayangan & putihkan kertas seperti scanner asli' },
-  { value: 'bw', label: 'Hitam Putih', desc: 'Teks tajam kontras tinggi (struk & dokumen cetak)' },
-  { value: 'color', label: 'Warna Cerah', desc: 'Jaga warna foto/stempel dengan pencahayaan bersih' },
-  { value: 'original', label: 'Asli', desc: 'Hasil crop rapi tanpa filter warna' },
-  { value: 'invert', label: 'Invert', desc: 'Untuk teks terang di latar gelap' },
+  { value: 'original', label: 'Asli', desc: 'Tanpa filter warna' },
+  { value: 'color', label: 'Cerahkan', desc: 'Warna alami lebih cerah & bersih' },
+  { value: 'magic', label: 'Magic Color', desc: 'Kertas putih jernih & teks tajam' },
+  { value: 'grayscale', label: 'Abu-abu', desc: 'Grayscale bersih bebas bayangan' },
+  { value: 'bw', label: 'Hitam Putih', desc: 'B&W kontras tinggi seperti fotokopi' },
 ];

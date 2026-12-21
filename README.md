@@ -1,24 +1,19 @@
-# ScanRingan Studio
+# CamScan Lite
 
-Aplikasi **scanner dokumen & OCR** modern dan ringan berbasis browser. Semua pemrosesan berjalan **100% lokal di perangkat pengguna** — foto kertas otomatis di-crop lurus, dijernihkan bebas bayangan, dapat diedit secara visual, dan diekspor menjadi **JPG jernih** maupun **PDF yang bisa diedit**.
+Aplikasi **scanner dokumen & OCR** ringan bergaya **CamScanner** yang berjalan **100% di browser** (tanpa server, tanpa API key, privasi terjaga). Fokus hanya pada fungsi utama yang paling sering dipakai.
 
 ## Fitur Utama
 
-- **Auto-Crop Kertas & Perspektif Lurus (Pure Canvas CV)**:
-  - Mendeteksi 4 sudut tepi kertas secara otomatis saat memotret atau mengunggah foto dokumen
-  - Transformasi perspektif 4 titik (*homography warp*) untuk meluruskan dokumen miring
-  - Editor 4 sudut interaktif (*drag handle* ramah sentuh & mouse) untuk penyesuaian halus
-- **Penjernihan Dokumen Otomatis (Magic Clear)**:
-  - Menghapus bayangan pencahayaan tidak merata agar latar kertas putih bersih sambil mempertahankan tinta & stempel warna
-  - Filter **Jernih Otomatis**, **Hitam Putih**, **Warna Cerah**, **Asli**, dan **Invert**, plus kontrol **Kontras** & **Ketajaman**
-- **Editor Visual & Ekspor JPG + PDF Editable**:
-  - **Unduh JPG Jernih** resolusi tinggi (per halaman)
-  - **Editor PDF Visual langsung di atas dokumen**: tambah teks baru, **Whiteout** (tutup teks lama), **Stabilo**, dan **Tanda Tangan (TTD)**
-  - **Unduh PDF Scan Multi-Halaman**: elemen editan tersimpan sebagai objek PDF asli + opsi lapisan teks OCR (*searchable PDF*)
-  - **Unduh PDF Teks Murni (Editable Penuh)**: dokumen A4/Letter berisi teks vektor asli hasil OCR yang langsung bisa diedit ulang di Microsoft Word, Google Docs, atau PDF Editor
-- **OCR Multi-Bahasa (`tesseract.js`)**:
-  - Indonesia + Inggris (`ind+eng`), Indonesia (`ind`), Inggris (`eng`), Jepang (`jpn`), dan Arab (`ara`)
-  - Lazy-load untuk `tesseract.js` dan `pdf-lib` agar loading awal tetap sangat ringan
+- **Tampilan & Alur Khas CamScanner**:
+  - **Beranda**: 4 pintasan cepat (*Smart Scan*, *Import Foto*, *Foto ke Teks*, *Coba Demo*), pencarian dokumen, riwayat lokal, dan tombol kamera melayang (*FAB*).
+  - **Layar Crop Gelap**: Auto-crop 4 sudut tepi kertas (*perspective homography warp*), putar kiri/kanan, dan tombol *Auto/Penuh*.
+  - **Studio Dokumen**: 5 filter khas CamScanner (**Asli**, **Cerahkan**, **Magic Color**, **Abu-abu**, **Hitam Putih**) + dukungan multi-halaman.
+- **Edit PDF Langsung**: Tambah **Teks**, **Whiteout** (tutup teks lama), **Stabilo**, dan **TTD / Tanda Tangan** di atas hasil scan.
+- **OCR Multi-Bahasa**: Ekstrak tulisan dari gambar (Indonesia + Inggris, Jepang, Arab), rapikan teks, salin 1 klik, atau jadikan **PDF Teks Editable**.
+- **Ekspor Lengkap**:
+  - **PDF Scan Multi-Halaman** (termasuk anotasi asli + lapisan teks OCR *searchable*)
+  - **PDF Teks Editable** (teks vektor murni untuk diedit ulang di Word / Google Docs / PDF Editor)
+  - **JPG Jernih** resolusi tinggi
 
 ## Menjalankan Lokal
 

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, RefreshCw, X, AlertCircle, Sparkles } from 'lucide-react';
+import { RefreshCw, X, AlertCircle, ImagePlus, Sparkles } from 'lucide-react';
 
 interface CameraModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCapture: (file: File) => void;
+  onPickGallery: () => void;
 }
 
-export function CameraModal({ isOpen, onClose, onCapture }: CameraModalProps) {
+export function CameraModal({ isOpen, onClose, onCapture, onPickGallery }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -86,7 +87,7 @@ export function CameraModal({ isOpen, onClose, onCapture }: CameraModalProps) {
       (blob) => {
         if (!blob) return;
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const file = new File([blob], `scan-kamera-${stamp}.jpg`, { type: 'image/jpeg' });
+        const file = new File([blob], `CamScan-${stamp}.jpg`, { type: 'image/jpeg' });
         onCapture(file);
         onClose();
       },
@@ -96,66 +97,95 @@ export function CameraModal({ isOpen, onClose, onCapture }: CameraModalProps) {
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Kamera Scanner">
-      <div className="modal-card camera-modal">
-        <div className="modal-header">
-          <div className="modal-title">
-            <Camera size={18} />
-            <span>Kamera Dokumen</span>
-            <span className="mini-ai-badge">
-              <Sparkles size={12} />
-              Auto-Crop + Jernih
-            </span>
+    <div className="cs-camera-fullscreen" role="dialog" aria-modal="true" aria-label="Kamera Dokumen">
+      <div className="cs-dark-topbar">
+        <button type="button" className="cs-dark-btn" onClick={onClose} aria-label="Tutup kamera">
+          <X size={20} />
+          <span>Tutup</span>
+        </button>
+
+        <span className="cs-auto-chip">
+          <Sparkles size={12} />
+          <span>Auto-Crop Kertas</span>
+        </span>
+
+        <button
+          type="button"
+          className="cs-dark-btn"
+          onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
+          disabled={Boolean(error)}
+          aria-label="Ganti kamera"
+        >
+          <RefreshCw size={18} />
+        </button>
+      </div>
+
+      <div className="cs-camera-stage">
+        {error ? (
+          <div className="cs-camera-error">
+            <AlertCircle size={36} />
+            <p>{error}</p>
+            <button
+              type="button"
+              className="cs-btn cs-btn-primary"
+              onClick={() => {
+                onClose();
+                onPickGallery();
+              }}
+            >
+              <ImagePlus size={16} />
+              <span>Pilih dari Galeri</span>
+            </button>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Tutup kamera">
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="camera-viewport">
-          {error ? (
-            <div className="camera-error">
-              <AlertCircle size={32} />
-              <p>{error}</p>
+        ) : (
+          <>
+            <video ref={videoRef} playsInline muted className="cs-camera-video" />
+            <div className="cs-camera-frame" aria-hidden="true">
+              <span className="cs-corner tl" />
+              <span className="cs-corner tr" />
+              <span className="cs-corner bl" />
+              <span className="cs-corner br" />
             </div>
-          ) : (
-            <>
-              <video ref={videoRef} playsInline muted className="camera-video" />
-              <div className="camera-guide" aria-hidden="true">
-                <span className="guide-corner tl" />
-                <span className="guide-corner tr" />
-                <span className="guide-corner bl" />
-                <span className="guide-corner br" />
-              </div>
-              <div className="camera-caption">
-                Arahkan seluruh tepi kertas ke dalam bingkai (latar gelap memberi deteksi terbaik)
-              </div>
-              {!isReady && <div className="camera-loading">Membuka kamera...</div>}
-            </>
-          )}
-        </div>
+            <div className="cs-camera-hint">
+              Letakkan kertas di dalam bingkai — otomatis di-crop & dijernihkan
+            </div>
+            {!isReady && <div className="cs-camera-loading">Membuka kamera...</div>}
+          </>
+        )}
+      </div>
 
-        <div className="camera-controls">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
-            disabled={Boolean(error)}
-          >
-            <RefreshCw size={16} />
-            <span>Ganti Kamera</span>
-          </button>
+      <div className="cs-camera-dock">
+        <button
+          type="button"
+          className="cs-dock-action"
+          onClick={() => {
+            onClose();
+            onPickGallery();
+          }}
+        >
+          <ImagePlus size={20} />
+          <span>Galeri</span>
+        </button>
 
-          <button
-            type="button"
-            className="btn btn-primary shutter-btn"
-            onClick={handleCapture}
-            disabled={!isReady || Boolean(error)}
-          >
-            <Camera size={17} />
-            <span>Jepret & Auto-Crop</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="cs-shutter-ring"
+          onClick={handleCapture}
+          disabled={!isReady || Boolean(error)}
+          aria-label="Ambil foto dokumen"
+        >
+          <span className="cs-shutter-core" />
+        </button>
+
+        <button
+          type="button"
+          className="cs-dock-action"
+          onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
+          disabled={Boolean(error)}
+        >
+          <RefreshCw size={20} />
+          <span>Putar</span>
+        </button>
       </div>
     </div>
   );

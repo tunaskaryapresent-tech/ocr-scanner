@@ -1,0 +1,222 @@
+import { useState } from 'react';
+import {
+  X,
+  ScanText,
+  Square,
+  Copy,
+  Check,
+  Wand2,
+  FilePenLine,
+  Download,
+} from 'lucide-react';
+import { LANGUAGE_OPTIONS, type OcrLanguage, type OcrProgress } from '../types/ocr';
+import { countWords } from '../utils/ocrEngine';
+import { exportPureEditableTextPdf } from '../utils/pdfBuilder';
+
+interface OcrSheetProps {
+  isOpen: boolean;
+  docTitle: string;
+  text: string;
+  confidence: number | null;
+  language: OcrLanguage;
+  isScanning: boolean;
+  progress: OcrProgress | null;
+  canScan: boolean;
+  onLanguageChange: (lang: OcrLanguage) => void;
+  onStartScan: () => void;
+  onCancelScan: () => void;
+  onChangeText: (val: string) => void;
+  onCleanText: () => void;
+  onClose: () => void;
+  onNotify: (msg: string) => void;
+}
+
+export function OcrSheet({
+  isOpen,
+  docTitle,
+  text,
+  confidence,
+  language,
+  isScanning,
+  progress,
+  canScan,
+  onLanguageChange,
+  onStartScan,
+  onCancelScan,
+  onChangeText,
+  onCleanText,
+  onClose,
+  onNotify,
+}: OcrSheetProps) {
+  const [copied, setCopied] = useState(false);
+  const [savingPdf, setSavingPdf] = useState(false);
+
+  if (!isOpen) return null;
+
+  const words = countWords(text);
+
+  const handleCopy = async () => {
+    if (!text.trim()) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      onNotify('Teks disalin ke clipboard');
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      onNotify('Salin manual menggunakan Ctrl+C');
+    }
+  };
+
+  const handleDownloadTxt = () => {
+    if (!text.trim()) return;
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${docTitle.trim() || 'ocr-teks'}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    onNotify('File .TXT diunduh');
+  };
+
+  const handleExportTextPdf = async () => {
+    if (!text.trim()) return;
+    setSavingPdf(true);
+    try {
+      await exportPureEditableTextPdf(text, {
+        fileName: `${docTitle.trim() || 'ocr-teks'}-editable`,
+        title: docTitle.trim() || 'Dokumen OCR',
+        fontSize: 11,
+        pageSize: 'a4',
+      });
+      onNotify('PDF Teks Editable berhasil diunduh');
+    } catch {
+      onNotify('Gagal membuat PDF teks.');
+    } finally {
+      setSavingPdf(false);
+    }
+  };
+
+  return (
+    <div className="cs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Ekstrak Teks OCR">
+      <div className="cs-sheet cs-sheet-tall">
+        <div className="cs-sheet-handle" aria-hidden="true" />
+
+        <div className="cs-sheet-head">
+          <div>
+            <h3>Kenali Teks (OCR)</h3>
+            <p>
+              {words > 0
+                ? `${words} kata${confidence !== null ? ` • Akurasi ${confidence}%` : ''} — bisa langsung diedit`
+                : 'Ekstrak teks dari hasil scan untuk disalin atau dijadikan PDF editable'}
+            </p>
+          </div>
+          <button type="button" className="cs-icon-btn" onClick={onClose} aria-label="Tutup OCR">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="cs-ocr-bar">
+          <select
+            className="cs-select"
+            value={language}
+            disabled={isScanning}
+            onChange={(e) => onLanguageChange(e.target.value as OcrLanguage)}
+            aria-label="Bahasa OCR"
+          >
+            {LANGUAGE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          {isScanning ? (
+            <button type="button" className="cs-btn cs-btn-danger" onClick={onCancelScan}>
+              <Square size={15} />
+              <span>Batal</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cs-btn cs-btn-primary"
+              onClick={onStartScan}
+              disabled={!canScan}
+            >
+              <ScanText size={16} />
+              <span>{text.trim() ? 'Scan Ulang' : 'Ekstrak Teks'}</span>
+            </button>
+          )}
+        </div>
+
+        {isScanning && progress && (
+          <div className="cs-progress">
+            <div className="cs-progress-meta">
+              <span>{progress.status}</span>
+              <strong>{progress.progress}%</strong>
+            </div>
+            <div className="cs-progress-track">
+              <div className="cs-progress-fill" style={{ width: `${progress.progress}%` }} />
+            </div>
+          </div>
+        )}
+
+        <textarea
+          className="cs-ocr-textarea"
+          value={text}
+          onChange={(e) => onChangeText(e.target.value)}
+          placeholder={
+            isScanning
+              ? 'Sedang membaca karakter pada dokumen...'
+              : 'Tekan tombol "Ekstrak Teks" di atas untuk mengambil tulisan dari halaman ini.'
+          }
+          spellCheck={false}
+        />
+
+        <div className="cs-ocr-footer">
+          <div className="cs-ocr-footer-group">
+            <button
+              type="button"
+              className="cs-btn cs-btn-ghost cs-btn-sm"
+              onClick={onCleanText}
+              disabled={!text.trim()}
+            >
+              <Wand2 size={14} />
+              <span>Rapikan</span>
+            </button>
+            <button
+              type="button"
+              className="cs-btn cs-btn-ghost cs-btn-sm"
+              onClick={handleDownloadTxt}
+              disabled={!text.trim()}
+            >
+              <Download size={14} />
+              <span>.TXT</span>
+            </button>
+          </div>
+
+          <div className="cs-ocr-footer-group">
+            <button
+              type="button"
+              className="cs-btn cs-btn-secondary cs-btn-sm"
+              onClick={() => void handleExportTextPdf()}
+              disabled={!text.trim() || savingPdf}
+            >
+              <FilePenLine size={14} />
+              <span>{savingPdf ? 'Menyimpan...' : 'PDF Editable'}</span>
+            </button>
+            <button
+              type="button"
+              className="cs-btn cs-btn-primary cs-btn-sm"
+              onClick={handleCopy}
+              disabled={!text.trim()}
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              <span>{copied ? 'Tersalin' : 'Salin'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,236 @@
+import { useState } from 'react';
+import {
+  X,
+  FileCheck2,
+  FilePenLine,
+  FileImage,
+  Download,
+} from 'lucide-react';
+import type { ScannedPage } from '../types/ocr';
+import {
+  exportHybridEditablePdf,
+  exportPageAsJpg,
+  exportPureEditableTextPdf,
+  type PdfPageSize,
+} from '../utils/pdfBuilder';
+
+interface ShareSheetProps {
+  isOpen: boolean;
+  docTitle: string;
+  pages: ScannedPage[];
+  activePage: ScannedPage | null;
+  onDocTitleChange: (title: string) => void;
+  onClose: () => void;
+  onOpenOcr: () => void;
+  onNotify: (msg: string) => void;
+}
+
+export function ShareSheet({
+  isOpen,
+  docTitle,
+  pages,
+  activePage,
+  onDocTitleChange,
+  onClose,
+  onOpenOcr,
+  onNotify,
+}: ShareSheetProps) {
+  const [pageSize, setPageSize] = useState<PdfPageSize>('a4');
+  const [embedOcr, setEmbedOcr] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  if (!isOpen) return null;
+
+  const combinedText = pages
+    .map((p, i) =>
+      p.ocrText.trim()
+        ? pages.length > 1
+          ? `--- Halaman ${i + 1} ---\n${p.ocrText.trim()}`
+          : p.ocrText.trim()
+        : '',
+    )
+    .filter(Boolean)
+    .join('\n\n');
+
+  const safeTitle = docTitle.trim() || 'CamScan-Dokumen';
+
+  const handleExportPdfScan = async () => {
+    if (pages.length === 0) return;
+    setBusy('pdf-scan');
+    try {
+      await exportHybridEditablePdf(pages, {
+        fileName: safeTitle,
+        pageSize,
+        jpgQuality: 0.91,
+        embedSearchableOcr: embedOcr,
+      });
+      onNotify(`Berhasil simpan ${safeTitle}.pdf (${pages.length} hal)`);
+      onClose();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal membuat PDF.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleExportPdfEditable = async () => {
+    if (!combinedText.trim()) {
+      onClose();
+      onOpenOcr();
+      onNotify('Ekstrak teks OCR terlebih dahulu untuk membuat PDF Teks Editable');
+      return;
+    }
+    setBusy('pdf-text');
+    try {
+      await exportPureEditableTextPdf(combinedText, {
+        fileName: `${safeTitle}-editable`,
+        title: safeTitle,
+        fontSize: 11,
+        pageSize: pageSize === 'letter' ? 'letter' : 'a4',
+      });
+      onNotify('PDF Teks Editable berhasil diunduh (bisa diedit di Word/Docs)');
+      onClose();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal membuat PDF teks.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleExportJpg = async () => {
+    if (!activePage) return;
+    setBusy('jpg');
+    try {
+      if (pages.length === 1) {
+        await exportPageAsJpg(activePage, safeTitle, 0.94);
+        onNotify(`Berhasil simpan ${safeTitle}.jpg`);
+      } else {
+        for (let i = 0; i < pages.length; i++) {
+          await exportPageAsJpg(pages[i], `${safeTitle}-hal-${i + 1}`, 0.94);
+        }
+        onNotify(`${pages.length} gambar JPG jernih berhasil diunduh`);
+      }
+      onClose();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan JPG.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="cs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Simpan Dokumen">
+      <div className="cs-sheet">
+        <div className="cs-sheet-handle" aria-hidden="true" />
+
+        <div className="cs-sheet-head">
+          <div>
+            <h3>Simpan & Bagikan</h3>
+            <p>{pages.length} halaman siap diekspor ke PDF atau JPG jernih</p>
+          </div>
+          <button type="button" className="cs-icon-btn" onClick={onClose} aria-label="Tutup">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="cs-sheet-form">
+          <label className="cs-field">
+            <span>Nama File</span>
+            <input
+              type="text"
+              value={docTitle}
+              onChange={(e) => onDocTitleChange(e.target.value)}
+              placeholder="CamScan Dokumen"
+            />
+          </label>
+
+          <div className="cs-size-pills" role="group" aria-label="Ukuran halaman PDF">
+            {(['a4', 'letter', 'fit'] as PdfPageSize[]).map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                className={`cs-size-pill ${pageSize === sz ? 'active' : ''}`}
+                onClick={() => setPageSize(sz)}
+              >
+                {sz === 'a4' ? 'A4' : sz === 'letter' ? 'Letter' : 'Fit Kertas'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="cs-export-list">
+          <button
+            type="button"
+            className="cs-export-row featured"
+            disabled={busy !== null}
+            onClick={() => void handleExportPdfScan()}
+          >
+            <span className="cs-export-badge badge-pdf">
+              <FileCheck2 size={20} />
+            </span>
+            <span className="cs-export-text">
+              <strong>
+                {busy === 'pdf-scan' ? 'Menyusun PDF...' : `Simpan PDF (${pages.length} Halaman)`}
+              </strong>
+              <small>Hasil scan jernih + teks/whiteout/TTD asli & bisa dicari (OCR)</small>
+            </span>
+            <Download size={18} className="cs-export-dl" />
+          </button>
+
+          <button
+            type="button"
+            className="cs-export-row"
+            disabled={busy !== null}
+            onClick={() => void handleExportPdfEditable()}
+          >
+            <span className="cs-export-badge badge-edit">
+              <FilePenLine size={20} />
+            </span>
+            <span className="cs-export-text">
+              <strong>
+                {busy === 'pdf-text' ? 'Membuat PDF Teks...' : 'Simpan PDF Teks Editable'}
+              </strong>
+              <small>
+                {combinedText.trim()
+                  ? '100% teks vektor bersih — bisa diedit ulang di Word & Docs'
+                  : 'Ekstrak teks OCR dulu agar seluruh isi PDF bisa diedit ulang'}
+              </small>
+            </span>
+            <Download size={18} className="cs-export-dl" />
+          </button>
+
+          <button
+            type="button"
+            className="cs-export-row"
+            disabled={busy !== null || !activePage}
+            onClick={() => void handleExportJpg()}
+          >
+            <span className="cs-export-badge badge-jpg">
+              <FileImage size={20} />
+            </span>
+            <span className="cs-export-text">
+              <strong>
+                {busy === 'jpg'
+                  ? 'Menyimpan JPG...'
+                  : pages.length > 1
+                    ? `Simpan Semua JPG (${pages.length} Gambar)`
+                    : 'Simpan JPG Jernih'}
+              </strong>
+              <small>Foto dokumen lurus, bebas bayangan, kualitas tinggi</small>
+            </span>
+            <Download size={18} className="cs-export-dl" />
+          </button>
+        </div>
+
+        <label className="cs-check-opt">
+          <input
+            type="checkbox"
+            checked={embedOcr}
+            onChange={(e) => setEmbedOcr(e.target.checked)}
+          />
+          <span>Sematkan teks OCR agar PDF hasil scan bisa diblok & dicari</span>
+        </label>
+      </div>
+    </div>
+  );
+}
