@@ -1,24 +1,20 @@
-# CamScan Lite
+# KlikDo — Scan. Save. Organize.
 
-Aplikasi **scanner dokumen & OCR** modern dan ringan bergaya **CamScanner Pro** yang berjalan **100% di browser** (tanpa server, tanpa API key, privasi terjaga). Adaptif penuh untuk **Desktop** (Sidebar + Studio Inspector) maupun **HP** (tampilan CamScanner native).
+Aplikasi **scanner dokumen & OCR** ringan berbasis browser dengan antarmuka **KlikDo** (tema biru elektrik bersih) yang berjalan **100% lokal di perangkat Anda** (tanpa server, tanpa API key, privasi terjaga).
 
 ## Fitur Utama
 
-- **Tampilan Adaptif Desktop & Mobile**:
-  - **Desktop**: Sidebar navigasi kiri, Hero Scan Banner, galeri kartu dokumen visual, kanvas kertas dot-grid dengan **Zoom (`75%–150%`)**, tombol **Bandingkan Asli**, dan panel Inspector kanan.
-  - **Mobile**: Beranda CamScanner bersih, 4 pintasan utama, tombol kamera melayang (FAB), strip pratinjau filter visual, dan dock bawah 5 aksi.
-- **Kamera Mode Tunggal & Banyak Halaman (Batch Mode)**:
-  - Jepret banyak halaman beruntun tanpa keluar kamera, pratinjau tumpukan foto, hapus foto buram, lalu ketuk **Selesai** untuk memproses semua halaman sekaligus.
+- **Logo Aperture/Viewfinder Modern** (tanpa ikon dokumen) + **Splash Screen**, **Beranda**, **Dokumen Saya**, **KlikDo Pintar**, dan **Pengaturan** dengan navigasi 4 tab di HP & sidebar di Desktop.
+- **Kamera Deteksi Objek *Real-Time***:
+  - Mode **Dokumen**, **Kartu ID** (e-KTP/SIM), dan **Banyak Hal** (foto banyak halaman beruntun lalu ketuk *Selesai*).
+  - Bingkai otomatis mengunci tepi kertas & e-KTP secara langsung di kamera sebelum jepret.
 - **Auto-Crop Otomatis & 5 Mode Filter Bersih**:
-  - Deteksi tepi kertas **100% otomatis** (*convex hull* + *4-point homography warp*) tanpa layar crop manual, dengan tombol 1-ketuk *Auto-Crop / Foto Penuh* & *Putar 90°*.
-  - 5 pratinjau filter visual langsung: **Tanpa Filter** (foto asli utuh), **Putih Bersih** (hapus bayangan & kekuningan menjadi latar putih `#FFFFFF` bersih bebas halo), **Cerahkan**, **Abu-abu**, dan **Hitam Putih** (anti-gerigi).
-- **Edit PDF Visual & OCR Multi-Bahasa**:
-  - Tambah **Teks**, **Whiteout**, **Stabilo**, dan **TTD** langsung di atas kertas.
-  - OCR (`Indonesia + Inggris`, Jepang, Arab) dengan edit & salin 1 klik.
-- **Ekspor & Konverter Lengkap**:
-  - **PDF Scan Multi-Halaman** (termasuk anotasi asli + lapisan teks OCR *searchable*)
-  - **PDF Teks Editable**, **JPG Jernih**, **Word (`.docx`)**, dan **Excel (`.xlsx`)**
-  - **Konverter PDF → Word & Excel**: unggah file `.pdf` digital maupun hasil scan (otomatis OCR) dengan pratinjau teks Word & tabel Excel sebelum diunduh.
+  - Memotong & meluruskan tepi kertas, e-KTP, SIM, dan kartu secara otomatis tanpa layar crop manual.
+  - 5 pratinjau filter langsung: **Tanpa Filter**, **Putih Bersih** (kertas `#FFFFFF` bebas bayangan & warna KTP tetap alami), **Cerahkan**, **Abu-abu**, dan **Hitam Putih** (anti-gerigi).
+- **Edit PDF Visual, OCR & Konverter PDF → Word / Excel**:
+  - Tambah **Teks**, **Whiteout**, **Stabilo**, dan **TTD** di atas hasil scan.
+  - Ekstrak teks OCR (`Indonesia + Inggris`, Jepang, Arab) dan simpan ke **PDF**, **JPG Jernih**, **Word (`.docx`)**, atau **Excel (`.xlsx`)**.
+  - Unggah file `.pdf` digital maupun hasil scan untuk langsung dikonversi ke **Word (`.docx`)** & **Excel (`.xlsx`)**.
 
 ## Menjalankan Lokal
 

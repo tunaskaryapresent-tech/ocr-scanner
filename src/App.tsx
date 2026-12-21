@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ScanLine,
-  Sun,
-  Moon,
   AlertTriangle,
   Camera,
-  FolderOpen,
-  Layers,
-  ImagePlus,
-  FileSpreadsheet,
-  Sparkles,
+  Crown,
+  Folder,
+  Home,
+  Settings,
 } from 'lucide-react';
-import { CameraModal } from './components/CameraModal';
+import { BrandLogo } from './components/BrandLogo';
+import { CameraModal, type CameraCaptureMode } from './components/CameraModal';
 import { DocumentStudio } from './components/DocumentStudio';
+import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
 import { OcrSheet } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
 import { ShareSheet } from './components/ShareSheet';
+import { SettingsView, ToolsView } from './components/ToolsAndSettings';
 import {
   FULL_QUAD,
   type FilterMode,
@@ -37,17 +36,22 @@ import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine
 import { createSampleDocumentDataUrl } from './utils/sampleGenerator';
 import { loadHistory, loadTheme, saveHistory, saveTheme } from './utils/storage';
 
-type ScreenMode = 'home' | 'studio';
+type MainTab = 'home' | 'files' | 'tools' | 'settings';
+type AppScreen = 'main' | 'studio';
 
-function makeDefaultTitle(): string {
+function makeDefaultTitle(prefix = 'KlikDo'): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `CamScan ${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()} ${pad(now.getHours())}.${pad(now.getMinutes())}`;
+  return `${prefix}_${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}_${pad(now.getHours())}.${pad(now.getMinutes())}`;
 }
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
-  const [screen, setScreen] = useState<ScreenMode>('home');
+  const [activeTab, setActiveTab] = useState<MainTab>('home');
+  const [screen, setScreen] = useState<AppScreen>('main');
+
+  const [defaultFilter, setDefaultFilter] = useState<FilterMode>('magic');
   const [docTitle, setDocTitle] = useState<string>(() => makeDefaultTitle());
   const [pages, setPages] = useState<ScannedPage[]>([]);
   const [activePageId, setActivePageId] = useState<string | null>(null);
@@ -75,6 +79,11 @@ export default function App() {
 
   const activePage = pages.find((p) => p.id === activePageId) || pages[0] || null;
 
+  useEffect(() => {
+    const t = window.setTimeout(() => setShowSplash(false), 650);
+    return () => window.clearTimeout(t);
+  }, []);
+
   const notify = useCallback((message: string) => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -99,13 +108,19 @@ export default function App() {
   }, []);
 
   const buildPage = useCallback(
-    async (src: string, name: string, fileSize: number, isBlob: boolean): Promise<ScannedPage> => {
+    async (
+      src: string,
+      name: string,
+      fileSize: number,
+      isBlob: boolean,
+      filterOverride?: FilterMode,
+    ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
       const detected = detectDocumentQuad(img, 0);
 
       const options: PreprocessOptions = {
-        filter: 'magic',
+        filter: filterOverride ?? defaultFilter,
         contrast: 0,
         sharpness: 35,
         rotation: 0,
@@ -131,12 +146,11 @@ export default function App() {
         thumbnailUrl,
       };
     },
-    [language],
+    [defaultFilter, language],
   );
 
-  // Fully automatic: auto-crops paper + whitens cleanly and goes STRAIGHT to Studio (no manual crop step!)
   const handleAddFiles = useCallback(
-    async (incoming: FileList | File[]) => {
+    async (incoming: FileList | File[], captureMode?: CameraCaptureMode) => {
       setErrorBanner(null);
       const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
       if (files.length === 0) return;
@@ -145,23 +159,25 @@ export default function App() {
         const created: ScannedPage[] = [];
         for (const file of files) {
           const url = URL.createObjectURL(file);
-          created.push(await buildPage(url, file.name || 'dokumen.jpg', file.size, true));
+          created.push(await buildPage(url, file.name || 'KlikDo.jpg', file.size, true));
         }
 
         const wasEmpty = pages.length === 0;
         setPages((prev) => [...prev, ...created]);
         const target = created.length > 1 ? created[0] : created[created.length - 1];
         setActivePageId(target.id);
-        if (wasEmpty) setDocTitle(makeDefaultTitle());
+        if (wasEmpty) {
+          setDocTitle(makeDefaultTitle(captureMode === 'idcard' ? 'Scan_KTP' : 'KlikDo'));
+        }
         setScreen('studio');
 
         const autoCount = created.filter((p) => p.autoDetected).length;
         if (created.length > 1) {
-          notify(`${created.length} halaman selesai di-auto-crop & putih bersih!`);
+          notify(`${created.length} halaman selesai di-auto-crop!`);
         } else if (autoCount > 0) {
-          notify('Tepi kertas ter-crop otomatis & putih bersih!');
+          notify('Objek ter-crop otomatis & dijernihkan!');
         } else {
-          notify('Dokumen siap! Pilih Putih Bersih atau Tanpa Filter.');
+          notify('Dokumen siap diedit & disimpan');
         }
       } catch (err) {
         setErrorBanner(err instanceof Error ? err.message : 'Gagal memuat gambar.');
@@ -170,7 +186,6 @@ export default function App() {
     [buildPage, notify, pages.length],
   );
 
-  // Global Ctrl+V clipboard paste support
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
@@ -181,7 +196,7 @@ export default function App() {
           if (blob) {
             e.preventDefault();
             const ext = item.type.split('/')[1] || 'png';
-            const file = new File([blob], `clipboard-${Date.now()}.${ext}`, { type: item.type });
+            const file = new File([blob], `Clipboard_${Date.now()}.${ext}`, { type: item.type });
             void handleAddFiles([file]);
             break;
           }
@@ -197,12 +212,12 @@ export default function App() {
     const dataUrl = createSampleDocumentDataUrl();
     if (!dataUrl) return;
     try {
-      const page = await buildPage(dataUrl, 'Nota Kopi Nusantara.jpg', 0, false);
+      const page = await buildPage(dataUrl, 'Nota_Kopi.jpg', 0, false, 'magic');
       setPages([page]);
       setActivePageId(page.id);
-      setDocTitle('Nota Kopi Nusantara');
+      setDocTitle('Nota_Kopi');
       setScreen('studio');
-      notify('Kertas miring langsung ter-crop otomatis & putih bersih!');
+      notify('Kertas miring otomatis di-crop lurus & putih bersih!');
     } catch {
       setErrorBanner('Gagal membuat contoh dokumen.');
     }
@@ -261,7 +276,7 @@ export default function App() {
         p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
       ),
     );
-    notify(currentlyFull ? 'Auto-Crop kertas aktif' : 'Menampilkan foto penuh');
+    notify(currentlyFull ? 'Auto-Crop aktif' : 'Menampilkan foto penuh');
   };
 
   const handleAnnotationsChange = (annotations: PdfAnnotation[]) => {
@@ -292,7 +307,7 @@ export default function App() {
       const next = prev.filter((p) => p.id !== id);
       if (next.length === 0) {
         setActivePageId(null);
-        setScreen('home');
+        setScreen('main');
       } else if (activePageId === id) {
         setActivePageId(next[0].id);
       }
@@ -310,7 +325,7 @@ export default function App() {
     setPages([]);
     setActivePageId(null);
     setDocTitle(makeDefaultTitle());
-    setScreen('home');
+    setScreen('main');
   };
 
   const handleStartOcr = async () => {
@@ -354,7 +369,7 @@ export default function App() {
         });
         notify(`OCR selesai (${result.confidence}%)`);
       } else {
-        notify('Tidak ada teks terdeteksi. Coba filter Putih Bersih atau Hitam Putih.');
+        notify('Tidak ada teks terdeteksi. Coba filter Putih Bersih.');
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -363,7 +378,7 @@ export default function App() {
         setErrorBanner(
           err instanceof Error
             ? `Gagal membaca teks: ${err.message}`
-            : 'Gagal memproses OCR. Pastikan internet aktif saat pertama kali mengunduh bahasa.',
+            : 'Gagal memproses OCR.',
         );
       }
     } finally {
@@ -393,7 +408,13 @@ export default function App() {
     });
   };
 
-  const isViewingHistoryOcr = screen === 'home' && !activePage;
+  const handleClearHistory = () => {
+    setHistory([]);
+    saveHistory([]);
+    notify('Semua riwayat dihapus');
+  };
+
+  const isViewingHistoryOcr = screen === 'main' && !activePage;
   const ocrText = isViewingHistoryOcr ? historyOcrText : activePage?.ocrText ?? historyOcrText;
   const ocrConfidence = isViewingHistoryOcr
     ? historyOcrConfidence
@@ -401,7 +422,7 @@ export default function App() {
   const ocrTitle = isViewingHistoryOcr ? historyOcrTitle || docTitle : docTitle;
 
   const handleOcrTextChange = (val: string) => {
-    if (activePage && screen !== 'home') {
+    if (activePage && screen === 'studio') {
       setPages((prev) =>
         prev.map((p) => (p.id === activePage.id ? { ...p, ocrText: val } : p)),
       );
@@ -410,8 +431,29 @@ export default function App() {
     }
   };
 
+  const navItems: { id: MainTab; label: string; icon: typeof Home }[] = [
+    { id: 'home', label: 'Beranda', icon: Home },
+    { id: 'files', label: 'File', icon: Folder },
+    { id: 'tools', label: 'Pintar', icon: Crown },
+    { id: 'settings', label: 'Pengaturan', icon: Settings },
+  ];
+
   return (
-    <div className="cs-app">
+    <div className="kd-app">
+      {/* Silky KlikDo Brand Splash (exact match to mockup screen 1, with non-document lens logo) */}
+      {showSplash && (
+        <div className="kd-splash" aria-hidden="true">
+          <div className="kd-splash-logo">
+            <BrandLogo size={92} />
+          </div>
+          <h1 className="kd-splash-wordmark">
+            Klik<strong>Do</strong>
+          </h1>
+          <p className="kd-splash-tagline">Scan. Save. Organize.</p>
+          <span className="kd-splash-spinner" />
+        </div>
+      )}
+
       <input
         ref={galleryInputRef}
         type="file"
@@ -419,140 +461,132 @@ export default function App() {
         multiple
         className="sr-only"
         onChange={(e) => {
-          if (e.target.files?.length) {
-            void handleAddFiles(e.target.files);
-          }
+          if (e.target.files?.length) void handleAddFiles(e.target.files);
           e.target.value = '';
         }}
       />
 
-      {screen === 'home' && (
-        <div className="cs-shell-layout">
-          {/* Desktop Navigation Rail */}
-          <aside className="cs-sidebar" aria-label="Menu utama">
-            <div className="cs-sidebar-brand">
-              <div className="cs-brand-logo" aria-hidden="true">
-                <ScanLine size={20} />
-              </div>
+      {screen === 'main' && (
+        <div className="kd-shell">
+          {/* Desktop Sidebar matching KlikDo Blue & White theme */}
+          <aside className="kd-sidebar" aria-label="Navigasi utama">
+            <div className="kd-sidebar-brand">
+              <BrandLogo size={40} />
               <div>
-                <h1 className="cs-brand-name">CamScan Lite</h1>
-                <span className="cs-brand-sub">Document Studio</span>
+                <div className="kd-wordmark-text lg">
+                  Klik<strong>Do</strong>
+                </div>
+                <span className="kd-brand-tag">Scan. Save. Organize.</span>
               </div>
             </div>
 
             <button
               type="button"
-              className="cs-btn cs-btn-primary cs-sidebar-cta"
+              className="kd-btn kd-btn-primary kd-sidebar-scan-btn"
               onClick={() => openCamera(false)}
             >
-              <Camera size={17} />
-              <span>Scan Baru</span>
+              <Camera size={18} />
+              <span>Mulai Scan</span>
             </button>
 
-            <nav className="cs-sidebar-nav">
-              <button type="button" className="cs-nav-item active">
-                <FolderOpen size={17} />
-                <span>Dokumen Saya</span>
-                {history.length > 0 && <span className="cs-nav-count">{history.length}</span>}
-              </button>
-              <button
-                type="button"
-                className="cs-nav-item"
-                onClick={() => openCamera(true)}
-              >
-                <Layers size={17} />
-                <span>Foto Banyak Hal</span>
-              </button>
-              <button
-                type="button"
-                className="cs-nav-item"
-                onClick={() => galleryInputRef.current?.click()}
-              >
-                <ImagePlus size={17} />
-                <span>Import Foto</span>
-              </button>
-              <button
-                type="button"
-                className="cs-nav-item"
-                onClick={() => setIsPdfConverterOpen(true)}
-              >
-                <FileSpreadsheet size={17} />
-                <span>PDF → Word / Excel</span>
-              </button>
-              <button
-                type="button"
-                className="cs-nav-item"
-                onClick={() => void handleLoadSample()}
-              >
-                <Sparkles size={17} />
-                <span>Coba Demo Kertas</span>
-              </button>
+            <nav className="kd-side-nav">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`kd-side-item ${activeTab === item.id ? 'active' : ''}`}
+                    onClick={() => setActiveTab(item.id)}
+                  >
+                    <Icon size={19} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
             </nav>
-
-            <div className="cs-sidebar-foot">
-              <button
-                type="button"
-                className="cs-theme-pill"
-                onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-              >
-                {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-                <span>{theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}</span>
-              </button>
-            </div>
           </aside>
 
-          <div className="cs-main-column">
-            {/* Mobile Compact Topbar */}
-            <header className="cs-topbar">
-              <div className="cs-topbar-inner">
-                <div className="cs-brand">
-                  <div className="cs-brand-logo" aria-hidden="true">
-                    <ScanLine size={18} />
-                  </div>
-                  <div>
-                    <h1 className="cs-brand-name">CamScan Lite</h1>
-                    <span className="cs-brand-sub">Auto-Crop • Putih Bersih • PDF</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="cs-icon-btn"
-                  onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-                  aria-label={theme === 'light' ? 'Mode gelap' : 'Mode terang'}
-                  title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
-                >
-                  {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
+          {/* Main Tab Content */}
+          <main className="kd-main">
+            {errorBanner && (
+              <div className="kd-error-banner" role="alert">
+                <AlertTriangle size={16} />
+                <span>{errorBanner}</span>
+                <button type="button" onClick={() => setErrorBanner(null)}>
+                  ×
                 </button>
               </div>
-            </header>
+            )}
 
-            <main className="cs-container">
-              {errorBanner && (
-                <div className="cs-error-banner" role="alert">
-                  <AlertTriangle size={16} />
-                  <span>{errorBanner}</span>
-                  <button type="button" onClick={() => setErrorBanner(null)}>
-                    ×
-                  </button>
-                </div>
-              )}
-
+            {activeTab === 'home' && (
               <HomeView
                 docTitle={docTitle}
                 pages={pages}
-                history={history}
+                historyCount={history.length}
                 onOpenCamera={openCamera}
                 onAddFiles={(files) => void handleAddFiles(files)}
                 onOpenPdfConverter={() => setIsPdfConverterOpen(true)}
+                onOpenFilesTab={() => setActiveTab('files')}
+                onOpenToolsTab={() => setActiveTab('tools')}
+                onOpenSettingsTab={() => setActiveTab('settings')}
                 onLoadSample={() => void handleLoadSample()}
+                onResumeDocument={() => setScreen('studio')}
+              />
+            )}
+
+            {activeTab === 'files' && (
+              <FilesView
+                docTitle={docTitle}
+                pages={pages}
+                history={history}
                 onResumeDocument={() => setScreen('studio')}
                 onClearDocument={handleClearDocument}
                 onSelectHistory={handleSelectHistory}
                 onDeleteHistory={handleDeleteHistory}
+                onOpenCamera={() => openCamera(false)}
               />
-            </main>
-          </div>
+            )}
+
+            {activeTab === 'tools' && (
+              <ToolsView
+                onOpenPdfConverter={() => setIsPdfConverterOpen(true)}
+                onOpenBatchCamera={() => openCamera(true)}
+                onLoadSample={() => void handleLoadSample()}
+              />
+            )}
+
+            {activeTab === 'settings' && (
+              <SettingsView
+                theme={theme}
+                defaultFilter={defaultFilter}
+                defaultLanguage={language}
+                historyCount={history.length}
+                onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                onDefaultFilterChange={setDefaultFilter}
+                onDefaultLanguageChange={setLanguage}
+                onClearHistory={handleClearHistory}
+              />
+            )}
+          </main>
+
+          {/* Mobile 4-Tab Bottom Navigation (Exact match to KlikDo mockup: Beranda | File | Pintar | Pengaturan) */}
+          <nav className="kd-bottom-nav" aria-label="Menu bawah">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`kd-bnav-item ${activeTab === item.id ? 'active' : ''}`}
+                  onClick={() => setActiveTab(item.id)}
+                >
+                  <Icon size={21} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
       )}
 
@@ -562,7 +596,7 @@ export default function App() {
           pages={pages}
           activePage={activePage}
           isScanning={isScanning}
-          onBackHome={() => setScreen('home')}
+          onBackHome={() => setScreen('main')}
           onDocTitleChange={setDocTitle}
           onSelectPage={setActivePageId}
           onMovePage={handleMovePage}
@@ -582,7 +616,7 @@ export default function App() {
         isOpen={isCameraOpen}
         initialBatchMode={cameraBatchMode}
         onClose={() => setIsCameraOpen(false)}
-        onCaptureBatch={(files) => void handleAddFiles(files)}
+        onCaptureBatch={(files, mode) => void handleAddFiles(files, mode)}
         onPickGallery={() => galleryInputRef.current?.click()}
       />
 
@@ -601,7 +635,7 @@ export default function App() {
         language={language}
         isScanning={isScanning}
         progress={progress}
-        canScan={Boolean(activePage && screen !== 'home')}
+        canScan={Boolean(activePage && screen === 'studio')}
         onLanguageChange={setLanguage}
         onStartScan={() => void handleStartOcr()}
         onCancelScan={() => void handleCancelOcr()}
@@ -626,7 +660,7 @@ export default function App() {
       />
 
       {toast && (
-        <div className="cs-toast" role="status" aria-live="polite">
+        <div className="kd-toast" role="status" aria-live="polite">
           {toast}
         </div>
       )}

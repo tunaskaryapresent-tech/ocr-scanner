@@ -3,14 +3,15 @@ import {
   RefreshCw,
   X,
   AlertCircle,
-  ImagePlus,
-  Sparkles,
+  Image as ImageIcon,
   Check,
-  Layers,
   Trash2,
+  Sparkles,
 } from 'lucide-react';
 import type { DocumentQuad } from '../types/ocr';
 import { detectDocumentQuadFromVideo } from '../utils/documentScanner';
+
+export type CameraCaptureMode = 'document' | 'idcard' | 'batch';
 
 interface CapturedShot {
   id: string;
@@ -22,14 +23,10 @@ interface CameraModalProps {
   isOpen: boolean;
   initialBatchMode?: boolean;
   onClose: () => void;
-  onCaptureBatch: (files: File[], isBatch: boolean) => void;
+  onCaptureBatch: (files: File[], mode: CameraCaptureMode) => void;
   onPickGallery: () => void;
 }
 
-/**
- * Maps normalized video-frame coordinates [0..1] to visible container coordinates [0..1]
- * accounting for `object-fit: cover` cropping so the live teal polygon aligns accurately on HP & desktop.
- */
 function mapVideoQuadToViewport(
   quad: DocumentQuad,
   video: HTMLVideoElement,
@@ -67,7 +64,9 @@ export function CameraModal({
   const smoothedQuadRef = useRef<DocumentQuad | null>(null);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
-  const [batchMode, setBatchMode] = useState(initialBatchMode);
+  const [captureMode, setCaptureMode] = useState<CameraCaptureMode>(
+    initialBatchMode ? 'batch' : 'document',
+  );
   const [shots, setShots] = useState<CapturedShot[]>([]);
   const [showQueue, setShowQueue] = useState(false);
   const [flashActive, setFlashActive] = useState(false);
@@ -75,9 +74,11 @@ export function CameraModal({
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
 
+  const isBatch = captureMode === 'batch';
+
   useEffect(() => {
     if (isOpen) {
-      setBatchMode(initialBatchMode);
+      setCaptureMode(initialBatchMode ? 'batch' : 'document');
       setShowQueue(false);
       setLiveQuad(null);
       smoothedQuadRef.current = null;
@@ -146,7 +147,7 @@ export function CameraModal({
     };
   }, [isOpen, facingMode]);
 
-  // Real-time live object detection (KTP, kertas, kartu, struk) at ~5 fps while camera is open
+  // Real-time live object detection for Paper, e-KTP, SIM, Cards
   useEffect(() => {
     if (!isOpen || !isReady || error) return;
 
@@ -212,10 +213,11 @@ export function CameraModal({
         if (!blob) return;
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
         const idx = shots.length + 1;
-        const file = new File([blob], `CamScan-Hal-${idx}-${stamp}.jpg`, { type: 'image/jpeg' });
+        const prefix = captureMode === 'idcard' ? 'Scan_KTP' : 'KlikDo';
+        const file = new File([blob], `${prefix}_${idx}_${stamp}.jpg`, { type: 'image/jpeg' });
 
-        if (!batchMode) {
-          onCaptureBatch([file], false);
+        if (!isBatch) {
+          onCaptureBatch([file], captureMode);
           onClose();
         } else {
           const thumbUrl = URL.createObjectURL(blob);
@@ -249,7 +251,7 @@ export function CameraModal({
     const files = shots.map((s) => s.file);
     shots.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
     setShots([]);
-    onCaptureBatch(files, true);
+    onCaptureBatch(files, 'batch');
     onClose();
   };
 
@@ -259,27 +261,29 @@ export function CameraModal({
     : '';
 
   return (
-    <div className="cs-camera-fullscreen" role="dialog" aria-modal="true" aria-label="Kamera Dokumen">
-      <div className="cs-dark-topbar">
-        <button type="button" className="cs-dark-btn" onClick={onClose} aria-label="Tutup kamera">
+    <div className="kd-camera-screen" role="dialog" aria-modal="true" aria-label="Kamera KlikDo">
+      {/* Top Overlay Bar matching KlikDo camera mockup */}
+      <div className="kd-cam-top">
+        <button type="button" className="kd-cam-circle-btn" onClick={onClose} aria-label="Tutup">
           <X size={20} />
-          <span>Tutup</span>
         </button>
 
-        <span className={`cs-auto-chip ${liveQuad ? 'locked' : ''}`}>
+        <span className={`kd-cam-status ${liveQuad ? 'locked' : ''}`}>
           <Sparkles size={12} />
           <span>
             {liveQuad
-              ? 'Objek Terdeteksi'
-              : batchMode
-                ? `Banyak Hal (${shots.length})`
-                : 'Mencari Kertas / KTP...'}
+              ? 'Objek Terkunci'
+              : captureMode === 'idcard'
+                ? 'Arahkan ke KTP / Kartu'
+                : isBatch
+                  ? `Banyak Hal (${shots.length})`
+                  : 'Auto-Crop Aktif'}
           </span>
         </span>
 
         <button
           type="button"
-          className="cs-dark-btn"
+          className="kd-cam-circle-btn"
           onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
           disabled={Boolean(error)}
           aria-label="Ganti kamera"
@@ -288,39 +292,39 @@ export function CameraModal({
         </button>
       </div>
 
-      <div ref={stageRef} className="cs-camera-stage">
+      {/* Live Camera Viewport */}
+      <div ref={stageRef} className="kd-cam-stage">
         {error ? (
-          <div className="cs-camera-error">
+          <div className="kd-cam-error">
             <AlertCircle size={36} />
             <p>{error}</p>
             <button
               type="button"
-              className="cs-btn cs-btn-primary"
+              className="kd-btn kd-btn-primary"
               onClick={() => {
                 onClose();
                 onPickGallery();
               }}
             >
-              <ImagePlus size={16} />
+              <ImageIcon size={16} />
               <span>Pilih dari Galeri</span>
             </button>
           </div>
         ) : (
           <>
-            <video ref={videoRef} playsInline muted className="cs-camera-video" />
+            <video ref={videoRef} playsInline muted className="kd-cam-video" />
 
-            {/* Live Detected Object Polygon (snaps onto paper, e-KTP, SIM, cards in real time!) */}
             {liveQuad ? (
               <svg
-                className="cs-live-quad-svg"
+                className="kd-live-quad-svg"
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"
                 aria-hidden="true"
               >
                 <polygon
                   points={livePolyPoints}
-                  fill="rgba(16, 185, 129, 0.16)"
-                  stroke="#34d399"
+                  fill="rgba(25, 103, 255, 0.16)"
+                  stroke="#ffffff"
                   strokeWidth="0.9"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -330,55 +334,47 @@ export function CameraModal({
                     cx={p.x * 100}
                     cy={p.y * 100}
                     r="1.4"
-                    fill="#34d399"
+                    fill="#3894ff"
                     stroke="#ffffff"
-                    strokeWidth="0.4"
+                    strokeWidth="0.45"
                   />
                 ))}
               </svg>
             ) : (
-              <div className="cs-camera-frame" aria-hidden="true">
-                <span className="cs-corner tl" />
-                <span className="cs-corner tr" />
-                <span className="cs-corner bl" />
-                <span className="cs-corner br" />
+              <div
+                className={`kd-cam-frame ${captureMode === 'idcard' ? 'idcard' : ''}`}
+                aria-hidden="true"
+              >
+                <span className="kd-corner tl" />
+                <span className="kd-corner tr" />
+                <span className="kd-corner bl" />
+                <span className="kd-corner br" />
               </div>
             )}
 
-            {flashActive && <div className="cs-shutter-flash" aria-hidden="true" />}
-
-            <div className="cs-camera-hint">
-              {liveQuad
-                ? 'Kertas / KTP terkunci — ketuk tombol untuk jepret & auto-crop!'
-                : batchMode
-                  ? shots.length === 0
-                    ? 'Arahkan ke kertas / KTP — jepret semua halaman lalu ketuk Selesai'
-                    : `${shots.length} halaman tersimpan — lanjut jepret atau ketuk Selesai`
-                  : 'Arahkan kamera ke kertas, e-KTP, SIM, atau struk'}
-            </div>
-
-            {!isReady && <div className="cs-camera-loading">Membuka kamera...</div>}
+            {flashActive && <div className="kd-shutter-flash" aria-hidden="true" />}
+            {!isReady && <div className="kd-cam-loading">Membuka kamera...</div>}
 
             {showQueue && shots.length > 0 && (
-              <div className="cs-batch-tray">
-                <div className="cs-batch-tray-head">
+              <div className="kd-batch-tray">
+                <div className="kd-batch-tray-head">
                   <span>Halaman Terfoto ({shots.length})</span>
                   <button
                     type="button"
-                    className="cs-dark-btn"
+                    className="kd-cam-text-btn"
                     onClick={() => setShowQueue(false)}
                   >
                     Tutup
                   </button>
                 </div>
-                <div className="cs-batch-tray-list">
+                <div className="kd-batch-tray-list">
                   {shots.map((shot, idx) => (
-                    <div key={shot.id} className="cs-batch-card">
+                    <div key={shot.id} className="kd-batch-card">
                       <img src={shot.thumbUrl} alt={`Halaman ${idx + 1}`} />
-                      <span className="cs-batch-num">{idx + 1}</span>
+                      <span className="kd-batch-num">{idx + 1}</span>
                       <button
                         type="button"
-                        className="cs-batch-del"
+                        className="kd-batch-del"
                         onClick={() => handleRemoveShot(shot.id)}
                         aria-label={`Hapus halaman ${idx + 1}`}
                       >
@@ -393,83 +389,75 @@ export function CameraModal({
         )}
       </div>
 
-      {/* Single vs Batch Mode Switcher */}
-      <div className="cs-cam-mode-bar" role="tablist" aria-label="Mode jepret kamera">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!batchMode}
-          className={`cs-cam-mode-pill ${!batchMode ? 'active' : ''}`}
-          onClick={() => {
-            if (shots.length === 0) setBatchMode(false);
-          }}
-          disabled={shots.length > 0}
-        >
-          <span>Tunggal</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={batchMode}
-          className={`cs-cam-mode-pill ${batchMode ? 'active' : ''}`}
-          onClick={() => setBatchMode(true)}
-        >
-          <Layers size={13} />
-          <span>Banyak Halaman</span>
-        </button>
-      </div>
+      {/* Bottom Dark Camera Deck (Exact match to KlikDo Camera Mockup!) */}
+      <div className="kd-cam-deck">
+        <div className="kd-cam-shutter-row">
+          {isBatch && latestShot ? (
+            <button
+              type="button"
+              className="kd-batch-stack-btn"
+              onClick={() => setShowQueue((v) => !v)}
+              title="Lihat daftar halaman"
+            >
+              <img src={latestShot.thumbUrl} alt="Foto terakhir" />
+              <span className="kd-batch-badge">{shots.length}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="kd-cam-gallery-btn"
+              onClick={() => {
+                onClose();
+                onPickGallery();
+              }}
+              aria-label="Pilih dari galeri"
+            >
+              <ImageIcon size={21} />
+            </button>
+          )}
 
-      <div className="cs-camera-dock">
-        {batchMode && latestShot ? (
           <button
             type="button"
-            className="cs-batch-stack-btn"
-            onClick={() => setShowQueue((v) => !v)}
-            title="Lihat halaman yang sudah difoto"
+            className="kd-shutter-btn"
+            onClick={handleCapture}
+            disabled={!isReady || Boolean(error)}
+            aria-label="Jepret foto"
           >
-            <img src={latestShot.thumbUrl} alt="Foto terakhir" />
-            <span className="cs-batch-badge">{shots.length}</span>
+            <span className="kd-shutter-inner" />
           </button>
-        ) : (
-          <button
-            type="button"
-            className="cs-dock-action"
-            onClick={() => {
-              onClose();
-              onPickGallery();
-            }}
-          >
-            <ImagePlus size={20} />
-            <span>Galeri</span>
-          </button>
-        )}
 
-        <button
-          type="button"
-          className="cs-shutter-ring"
-          onClick={handleCapture}
-          disabled={!isReady || Boolean(error)}
-          aria-label="Ambil foto dokumen"
-        >
-          <span className="cs-shutter-core" />
-        </button>
+          {isBatch && shots.length > 0 ? (
+            <button type="button" className="kd-batch-done-btn" onClick={handleFinishBatch}>
+              <Check size={16} />
+              <span>Selesai ({shots.length})</span>
+            </button>
+          ) : (
+            <span className="kd-auto-pill">Auto ✓</span>
+          )}
+        </div>
 
-        {batchMode && shots.length > 0 ? (
-          <button type="button" className="cs-batch-done-btn" onClick={handleFinishBatch}>
-            <Check size={18} />
-            <span>Selesai ({shots.length})</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="cs-dock-action"
-            onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
-            disabled={Boolean(error)}
-          >
-            <RefreshCw size={20} />
-            <span>Putar</span>
-          </button>
-        )}
+        {/* Mode Switcher: Dokumen | Kartu ID | Banyak Hal */}
+        <div className="kd-cam-modes" role="tablist" aria-label="Mode pindai">
+          {(
+            [
+              ['document', 'Dokumen'],
+              ['idcard', 'Kartu ID'],
+              ['batch', 'Banyak Hal'],
+            ] as [CameraCaptureMode, string][]
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              role="tab"
+              aria-selected={captureMode === mode}
+              className={`kd-cam-mode-btn ${captureMode === mode ? 'active' : ''}`}
+              disabled={shots.length > 0 && mode !== 'batch'}
+              onClick={() => setCaptureMode(mode)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

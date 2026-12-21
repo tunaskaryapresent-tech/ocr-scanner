@@ -1,60 +1,49 @@
 import { useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import {
-  Camera,
-  ImagePlus,
-  Layers,
+  ChevronRight,
+  Crown,
   FileSpreadsheet,
+  History,
+  Image as ImageIcon,
+  Layers,
+  Menu,
   Sparkles,
-  Search,
-  FileText,
-  Trash2,
-  ArrowRight,
-  FolderOpen,
-  ShieldCheck,
-  Clock,
+  Type,
 } from 'lucide-react';
-import type { ScanHistoryItem, ScannedPage } from '../types/ocr';
+import type { ScannedPage } from '../types/ocr';
+import { BrandLogo } from './BrandLogo';
 
 interface HomeViewProps {
   docTitle: string;
   pages: ScannedPage[];
-  history: ScanHistoryItem[];
+  historyCount: number;
   onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
   onOpenPdfConverter: () => void;
+  onOpenFilesTab: () => void;
+  onOpenToolsTab: () => void;
+  onOpenSettingsTab: () => void;
   onLoadSample: () => void;
   onResumeDocument: () => void;
-  onClearDocument: () => void;
-  onSelectHistory: (item: ScanHistoryItem) => void;
-  onDeleteHistory: (id: string) => void;
 }
 
 export function HomeView({
   docTitle,
   pages,
-  history,
+  historyCount,
   onOpenCamera,
   onAddFiles,
   onOpenPdfConverter,
+  onOpenFilesTab,
+  onOpenToolsTab,
+  onOpenSettingsTab,
   onLoadSample,
   onResumeDocument,
-  onClearDocument,
-  onSelectHistory,
-  onDeleteHistory,
 }: HomeViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [query, setQuery] = useState('');
+  const ocrFileRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-
-  const normalized = query.trim().toLowerCase();
-  const filteredHistory = normalized
-    ? history.filter(
-        (h) =>
-          h.fileName.toLowerCase().includes(normalized) ||
-          h.text.toLowerCase().includes(normalized),
-      )
-    : history;
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -69,7 +58,7 @@ export function HomeView({
 
   return (
     <div
-      className={`cs-home ${isDragging ? 'cs-home-dragging' : ''}`}
+      className={`kd-home ${isDragging ? 'kd-dragging' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -88,286 +77,157 @@ export function HomeView({
           e.target.value = '';
         }}
       />
+      <input
+        ref={ocrFileRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        onChange={(e) => {
+          if (e.target.files?.length) onAddFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
 
-      {/* Top Search & Quick Status Row */}
-      <div className="cs-home-top">
-        <div className="cs-search-wrap">
-          <Search size={16} />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari dokumen, catatan, atau teks hasil OCR..."
-          />
+      {/* Mobile Header matching KlikDo mockup (Hamburger + Crown) */}
+      <div className="kd-mobile-top">
+        <button
+          type="button"
+          className="kd-plain-icon-btn"
+          onClick={onOpenSettingsTab}
+          aria-label="Pengaturan"
+        >
+          <Menu size={23} />
+        </button>
+
+        <div className="kd-wordmark-mini">
+          <BrandLogo size={28} />
+          <span className="kd-wordmark-text">
+            Klik<strong>Do</strong>
+          </span>
         </div>
-        <span className="cs-local-badge" title="Semua file diproses lokal di browser tanpa server">
-          <ShieldCheck size={14} />
-          <span>100% Privat di Browser</span>
-        </span>
+
+        <button
+          type="button"
+          className="kd-crown-btn"
+          onClick={onOpenToolsTab}
+          aria-label="Fitur Pintar"
+          title="Alat Pintar KlikDo"
+        >
+          <Crown size={22} />
+        </button>
       </div>
 
-      {/* Signature CamScanner Pro Hero Banner */}
-      <section className="cs-hero-banner">
-        <div className="cs-hero-copy">
-          <span className="cs-hero-eyebrow">
-            <Sparkles size={12} />
-            <span>Auto-Crop Otomatis • Putih Bersih • PDF / Word / Excel</span>
-          </span>
-          <h2>Pindai kertas otomatis lurus, putih bersih & siap edit.</h2>
-          <p>
-            Cukup foto — tepi kertas langsung ter-crop otomatis tanpa atur manual, hasil putih
-            jernih atau tanpa filter, siap simpan ke PDF, JPG, Word, dan Excel.
-          </p>
+      {/* Greeting Header (Exact match: "Halo!" + "Siap memindai dokumen hari ini?") */}
+      <div className="kd-greeting">
+        <h2>Halo!</h2>
+        <p>Siap memindai dokumen hari ini?</p>
+      </div>
 
-          <div className="cs-hero-actions">
-            <button
-              type="button"
-              className="cs-btn cs-btn-hero-primary"
-              onClick={() => onOpenCamera(false)}
-            >
-              <Camera size={17} />
-              <span>Scan Kamera</span>
-            </button>
-            <button
-              type="button"
-              className="cs-btn cs-btn-hero-glass"
-              onClick={() => onOpenCamera(true)}
-            >
-              <Layers size={16} />
-              <span>Banyak Hal</span>
-            </button>
-            <button
-              type="button"
-              className="cs-btn cs-btn-hero-ghost"
-              onClick={onLoadSample}
-            >
-              <Sparkles size={15} />
-              <span>Demo</span>
-            </button>
-          </div>
+      {/* Signature Vivid Royal-Blue Hero Scan Card */}
+      <section className="kd-hero-card">
+        <div className="kd-hero-lens" onClick={() => onOpenCamera(false)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpenCamera(false)}>
+          <BrandLogo size={76} variant="ghost" />
         </div>
 
-        {/* Stylized Live Scan Graphic (Desktop & Tablet) */}
-        <div className="cs-hero-visual" aria-hidden="true">
-          <div className="cs-mock-paper">
-            <div className="cs-mock-header" />
-            <div className="cs-mock-line w-85" />
-            <div className="cs-mock-line w-70" />
-            <div className="cs-mock-grid">
-              <span />
-              <span />
-              <span />
-              <span />
-            </div>
-            <div className="cs-mock-line w-60" />
-            <div className="cs-mock-stamp">JERNIH</div>
-            <div className="cs-mock-laser" />
-          </div>
+        <button
+          type="button"
+          className="kd-hero-cta"
+          onClick={() => onOpenCamera(false)}
+        >
+          <span>Mulai Scan</span>
+          <ChevronRight size={19} />
+        </button>
+
+        <div className="kd-hero-sub-actions">
+          <button
+            type="button"
+            className="kd-hero-chip"
+            onClick={() => onOpenCamera(true)}
+          >
+            <Layers size={14} />
+            <span>Banyak Halaman</span>
+          </button>
+          <button type="button" className="kd-hero-chip" onClick={onLoadSample}>
+            <Sparkles size={14} />
+            <span>Coba Demo</span>
+          </button>
         </div>
       </section>
 
-      {/* 4 Core CamScanner Action Tiles */}
-      <section className="cs-shortcuts" aria-label="Fitur utama">
-        <button type="button" className="cs-shortcut-card" onClick={() => onOpenCamera(false)}>
-          <span className="cs-shortcut-icon tone-teal">
-            <Camera size={21} />
+      {/* Active Session Quick Resume Pill (if user has open pages) */}
+      {pages.length > 0 && (
+        <button type="button" className="kd-resume-bar" onClick={onResumeDocument}>
+          <div className="kd-resume-thumb">
+            {pages[0].thumbnailUrl && <img src={pages[0].thumbnailUrl} alt="" />}
+          </div>
+          <div className="kd-resume-copy">
+            <strong>{docTitle}</strong>
+            <span>{pages.length} halaman aktif — ketuk untuk lanjut edit & simpan</span>
+          </div>
+          <ChevronRight size={18} />
+        </button>
+      )}
+
+      {/* 2x2 Pure White Feature Cards (Exact match to KlikDo mockup!) */}
+      <section className="kd-feature-grid" aria-label="Fitur utama KlikDo">
+        <button
+          type="button"
+          className="kd-feature-card"
+          onClick={() => {
+            if (pages.length > 0) onResumeDocument();
+            else ocrFileRef.current?.click();
+          }}
+        >
+          <span className="kd-f-icon icon-blue">
+            <Type size={21} />
           </span>
-          <div className="cs-shortcut-meta">
-            <strong>Scan</strong>
-            <span>Auto-crop</span>
+          <div className="kd-f-text">
+            <strong>OCR</strong>
+            <span>Ubah ke Teks</span>
           </div>
         </button>
 
-        <button type="button" className="cs-shortcut-card" onClick={() => onOpenCamera(true)}>
-          <span className="cs-shortcut-icon tone-amber">
-            <Layers size={21} />
+        <button type="button" className="kd-feature-card" onClick={onOpenPdfConverter}>
+          <span className="kd-f-icon icon-red">
+            <FileSpreadsheet size={21} />
           </span>
-          <div className="cs-shortcut-meta">
-            <strong>Banyak Hal</strong>
-            <span>Beruntun</span>
+          <div className="kd-f-text">
+            <strong>PDF</strong>
+            <span>Word & Excel</span>
           </div>
         </button>
 
         <button
           type="button"
-          className="cs-shortcut-card"
+          className="kd-feature-card"
           onClick={() => fileInputRef.current?.click()}
         >
-          <span className="cs-shortcut-icon tone-blue">
-            <ImagePlus size={21} />
+          <span className="kd-f-icon icon-purple">
+            <ImageIcon size={21} />
           </span>
-          <div className="cs-shortcut-meta">
+          <div className="kd-f-text">
             <strong>Galeri</strong>
-            <span>Import foto</span>
+            <span>Impor File</span>
           </div>
         </button>
 
-        <button type="button" className="cs-shortcut-card" onClick={onOpenPdfConverter}>
-          <span className="cs-shortcut-icon tone-violet">
-            <FileSpreadsheet size={21} />
+        <button type="button" className="kd-feature-card" onClick={onOpenFilesTab}>
+          <span className="kd-f-icon icon-mint">
+            <History size={21} />
           </span>
-          <div className="cs-shortcut-meta">
-            <strong>PDF→Office</strong>
-            <span>Word / Excel</span>
+          <div className="kd-f-text">
+            <strong>Riwayat</strong>
+            <span>{historyCount > 0 ? `${historyCount} Dokumen` : 'Dokumen'}</span>
           </div>
         </button>
-      </section>
-
-      {/* Active Session Document Banner */}
-      {pages.length > 0 && (
-        <section className="cs-section">
-          <div className="cs-section-head">
-            <h3>Sedang Dikerjakan</h3>
-            <button type="button" className="cs-link-danger" onClick={onClearDocument}>
-              Mulai Dokumen Baru
-            </button>
-          </div>
-
-          <div
-            className="cs-active-doc-banner"
-            onClick={onResumeDocument}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => e.key === 'Enter' && onResumeDocument()}
-          >
-            <div className="cs-active-thumb">
-              {pages[0].thumbnailUrl ? (
-                <img src={pages[0].thumbnailUrl} alt={docTitle} />
-              ) : (
-                <FileText size={22} />
-              )}
-              <span className="cs-page-pill">{pages.length} Hal</span>
-            </div>
-
-            <div className="cs-active-info">
-              <strong>{docTitle}</strong>
-              <span>
-                Lanjutkan filter Magic Color, edit teks/TTD PDF, OCR, atau simpan ke PDF/JPG/Word/Excel
-              </span>
-              <div className="cs-doc-tags">
-                <span className="cs-mini-tag">{pages.length} Halaman</span>
-                <span className="cs-mini-tag">Magic Color</span>
-                {pages.some((p) => p.annotations.length > 0) && (
-                  <span className="cs-mini-tag">Ada Editan PDF</span>
-                )}
-              </div>
-            </div>
-
-            <span className="cs-resume-pill">
-              <span>Buka Studio</span>
-              <ArrowRight size={15} />
-            </span>
-          </div>
-        </section>
-      )}
-
-      {/* Visual Document Gallery Grid */}
-      <section className="cs-section">
-        <div className="cs-section-head">
-          <h3>Dokumen Terbaru</h3>
-          <span className="cs-section-count">{filteredHistory.length} dokumen tersimpan</span>
-        </div>
-
-        {filteredHistory.length === 0 ? (
-          <div className="cs-empty-card">
-            <div className="cs-empty-icon">
-              <FolderOpen size={28} />
-            </div>
-            <h4>{history.length === 0 ? 'Ruang dokumen Anda masih kosong' : 'Dokumen tidak ditemukan'}</h4>
-            <p>
-              {history.length === 0
-                ? 'Mulai dengan memotret kertas, mengimpor foto dari galeri, atau seret gambar langsung ke halaman ini.'
-                : 'Coba cari dengan kata kunci lain.'}
-            </p>
-            {history.length === 0 && (
-              <div className="cs-empty-actions">
-                <button
-                  type="button"
-                  className="cs-btn cs-btn-primary"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <ImagePlus size={16} />
-                  <span>Pilih Foto Dokumen</span>
-                </button>
-                <button type="button" className="cs-btn cs-btn-secondary" onClick={onLoadSample}>
-                  <Sparkles size={15} />
-                  <span>Coba Contoh Nota Miring</span>
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="cs-doc-grid">
-            {filteredHistory.map((item) => (
-              <article key={item.id} className="cs-grid-card">
-                <button
-                  type="button"
-                  className="cs-grid-card-preview"
-                  onClick={() => onSelectHistory(item)}
-                >
-                  {item.thumbnail ? (
-                    <img src={item.thumbnail} alt={item.fileName} />
-                  ) : (
-                    <div className="cs-grid-card-placeholder">
-                      <FileText size={28} />
-                    </div>
-                  )}
-                  <span className="cs-grid-badge">OCR {item.confidence}%</span>
-                </button>
-
-                <div className="cs-grid-card-body">
-                  <button
-                    type="button"
-                    className="cs-grid-title-btn"
-                    onClick={() => onSelectHistory(item)}
-                  >
-                    <strong>{item.fileName}</strong>
-                    <p>{item.text.slice(0, 72) || '(Teks kosong)'}</p>
-                  </button>
-
-                  <div className="cs-grid-card-foot">
-                    <span className="cs-grid-date">
-                      <Clock size={12} />
-                      {new Date(item.timestamp).toLocaleDateString('id-ID', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                    <button
-                      type="button"
-                      className="cs-icon-btn cs-icon-sm cs-del-btn"
-                      onClick={() => onDeleteHistory(item.id)}
-                      aria-label="Hapus dokumen"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
       </section>
 
       {isDragging && (
-        <div className="cs-drop-overlay" aria-hidden="true">
-          <ImagePlus size={40} />
-          <span>Lepas gambar untuk langsung Auto-Crop & Jernihkan</span>
+        <div className="kd-drop-overlay" aria-hidden="true">
+          <ImageIcon size={40} />
+          <span>Lepas gambar untuk langsung Auto-Crop & Putih Bersih</span>
         </div>
       )}
-
-      {/* Mobile Signature Floating Camera FAB */}
-      <button
-        type="button"
-        className="cs-fab"
-        onClick={() => onOpenCamera(false)}
-        aria-label="Buka Kamera Scanner"
-        title="Scan Dokumen dengan Kamera"
-      >
-        <Camera size={24} />
-      </button>
     </div>
   );
 }

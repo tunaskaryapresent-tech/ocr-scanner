@@ -26,7 +26,7 @@ interface PdfAnnotationCanvasProps {
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
 }
 
-const COLOR_SWATCHES = ['#0f172a', '#1d4ed8', '#dc2626', '#19b596'];
+const COLOR_SWATCHES = ['#0f172a', '#1967ff', '#dc2626', '#16a34a'];
 
 export function PdfAnnotationCanvas({
   page,

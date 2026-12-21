@@ -1,19 +1,18 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Camera,
   ChevronLeft,
   ChevronRight,
+  Crop,
   Download,
   Eye,
   FilePenLine,
   ImagePlus,
   Layers,
-  Maximize2,
   Plus,
   RotateCw,
   ScanText,
-  Share2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   ZoomIn,
@@ -68,9 +67,9 @@ export function DocumentStudio({
   onOpenShare,
 }: DocumentStudioProps) {
   const addFileRef = useRef<HTMLInputElement | null>(null);
+  const [showFilters, setShowFilters] = useState(true);
   const [isEditingPdf, setIsEditingPdf] = useState(false);
   const [editorTool, setEditorTool] = useState<EditorTool>('select');
-  const [showAddMenu, setShowAddMenu] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState(1);
 
@@ -89,7 +88,6 @@ export function DocumentStudio({
       ),
   );
 
-  // Real miniature visual filter thumbnails for the active page
   const filterThumbs = useMemo(
     () => generateFilterPreviews(activePage.image, activePage.options),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -101,7 +99,7 @@ export function DocumentStudio({
   };
 
   return (
-    <div className="cs-studio">
+    <div className="kd-edit-screen">
       <input
         ref={addFileRef}
         type="file"
@@ -114,99 +112,78 @@ export function DocumentStudio({
         }}
       />
 
-      {/* Top Studio Header */}
-      <header className="cs-studio-header">
-        <div className="cs-studio-header-left">
-          <button
-            type="button"
-            className="cs-icon-btn"
-            onClick={onBackHome}
-            aria-label="Kembali ke beranda"
-            title="Dokumen Saya"
-          >
-            <ArrowLeft size={19} />
-          </button>
+      {/* Clean White Header matching KlikDo "Edit" Mockup */}
+      <header className="kd-edit-header">
+        <button
+          type="button"
+          className="kd-plain-icon-btn"
+          onClick={onBackHome}
+          aria-label="Kembali"
+        >
+          <ArrowLeft size={21} />
+        </button>
 
-          <div className="cs-title-edit-wrap">
-            <input
-              type="text"
-              className="cs-title-input"
-              value={docTitle}
-              onChange={(e) => onDocTitleChange(e.target.value)}
-              aria-label="Nama dokumen"
-            />
-            <span className="cs-page-counter">
-              Hal {activeIdx + 1}/{pages.length}
-              {isCropped ? ' • Auto-Crop' : ' • Penuh'}
-            </span>
-          </div>
+        <div className="kd-edit-title-col">
+          <input
+            type="text"
+            className="kd-edit-title-input"
+            value={docTitle}
+            onChange={(e) => onDocTitleChange(e.target.value)}
+            aria-label="Nama dokumen"
+          />
+          <span className="kd-edit-subtitle">
+            Hal {activeIdx + 1}/{pages.length} • {isCropped ? 'Auto-Crop' : 'Foto Penuh'}
+          </span>
         </div>
 
-        <div className="cs-studio-header-right">
-          <button
-            type="button"
-            className="cs-btn cs-btn-secondary cs-btn-sm cs-desktop-only"
-            onClick={onOpenOcr}
-          >
-            <ScanText size={15} />
-            <span>Ekstrak OCR</span>
-          </button>
-          <button type="button" className="cs-pdf-pill-btn" onClick={onOpenShare}>
-            <Download size={14} />
-            <span>Simpan</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="kd-ocr-top-pill"
+          onClick={onOpenOcr}
+          title="Ekstrak teks (OCR)"
+        >
+          <ScanText size={15} />
+          <span>OCR</span>
+        </button>
       </header>
 
-      {/* Adaptive Studio Body: Canvas Left + Inspector Rail Right (Desktop) */}
-      <div className="cs-studio-body">
-        <div className="cs-canvas-column">
-          {/* Compact Floating Pill Bar (Auto-Crop Toggle + Compare + Zoom) */}
-          <div className="cs-stage-floating-bar">
+      <div className="kd-edit-body">
+        <div className="kd-canvas-col">
+          {/* Compact Floating Bar (Compare + Add Page + Zoom) */}
+          <div className="kd-stage-bar">
             <button
               type="button"
-              className={`cs-float-pill ${isCropped ? 'active' : ''}`}
-              onClick={() => {
-                setShowOriginal(false);
-                onToggleAutoCrop();
-              }}
-              title="Beralih antara Auto-Crop kertas otomatis dan foto penuh"
-            >
-              {isCropped ? <Sparkles size={13} /> : <Maximize2 size={13} />}
-              <span>{isCropped ? 'Auto-Crop' : 'Foto Penuh'}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`cs-float-pill ${showOriginal ? 'active' : ''}`}
+              className={`kd-mini-pill ${showOriginal ? 'active' : ''}`}
               onClick={() => setShowOriginal((v) => !v)}
-              title="Bandingkan foto mentah asli dengan hasil scan"
             >
               <Eye size={13} />
               <span>{showOriginal ? 'Foto Asli' : 'Bandingkan'}</span>
             </button>
 
-            <div className="cs-zoom-group" aria-label="Zoom pratinjau">
+            <button
+              type="button"
+              className="kd-mini-pill"
+              onClick={() => onOpenCamera(true)}
+              title="Tambah halaman lagi"
+            >
+              <Plus size={13} />
+              <span>+ Hal</span>
+            </button>
+
+            <div className="kd-zoom-pill">
               <button
                 type="button"
-                className="cs-float-icon"
                 onClick={() => adjustZoom(-0.25)}
                 disabled={zoom <= 0.75}
                 aria-label="Perkecil"
               >
                 <ZoomOut size={13} />
               </button>
-              <button
-                type="button"
-                className="cs-zoom-val"
-                onClick={() => setZoom(1)}
-                title="Reset zoom 100%"
-              >
+              <button type="button" className="kd-zoom-num" onClick={() => setZoom(1)}>
                 {Math.round(zoom * 100)}%
               </button>
               <button
                 type="button"
-                className="cs-float-icon"
                 onClick={() => adjustZoom(0.25)}
                 disabled={zoom >= 1.5}
                 aria-label="Perbesar"
@@ -216,7 +193,7 @@ export function DocumentStudio({
             </div>
           </div>
 
-          <div className="cs-studio-stage">
+          <div className="kd-canvas-stage">
             <PdfAnnotationCanvas
               page={activePage}
               isScanning={isScanning}
@@ -229,44 +206,39 @@ export function DocumentStudio({
             />
           </div>
 
-          {/* Multi-Page Filmstrip with Quick Reorder */}
+          {/* Multi-Page Filmstrip */}
           {pages.length > 1 && (
-            <div className="cs-filmstrip-wrap">
+            <div className="kd-filmstrip-wrap">
               <button
                 type="button"
-                className="cs-icon-btn cs-icon-sm"
+                className="kd-plain-icon-btn kd-sm-btn"
                 onClick={() => onMovePage(activePage.id, -1)}
                 disabled={activeIdx === 0}
-                title="Geser halaman ke kiri"
-                aria-label="Geser halaman ke kiri"
+                aria-label="Geser kiri"
               >
                 <ChevronLeft size={16} />
               </button>
 
-              <div className="cs-filmstrip" aria-label="Halaman dokumen">
+              <div className="kd-filmstrip">
                 {pages.map((p, idx) => (
                   <div
                     key={p.id}
-                    className={`cs-film-item ${p.id === activePage.id ? 'active' : ''}`}
+                    className={`kd-film-item ${p.id === activePage.id ? 'active' : ''}`}
                   >
                     <button
                       type="button"
-                      className="cs-film-btn"
+                      className="kd-film-btn"
                       onClick={() => {
                         setShowOriginal(false);
                         onSelectPage(p.id);
                       }}
                     >
-                      {p.thumbnailUrl ? (
-                        <img src={p.thumbnailUrl} alt={`Halaman ${idx + 1}`} />
-                      ) : (
-                        <span>{idx + 1}</span>
-                      )}
-                      <span className="cs-film-num">{idx + 1}</span>
+                      {p.thumbnailUrl ? <img src={p.thumbnailUrl} alt="" /> : <span>{idx + 1}</span>}
+                      <span className="kd-film-num">{idx + 1}</span>
                     </button>
                     <button
                       type="button"
-                      className="cs-film-del"
+                      className="kd-film-del"
                       onClick={() => onDeletePage(p.id)}
                       aria-label={`Hapus halaman ${idx + 1}`}
                     >
@@ -278,11 +250,10 @@ export function DocumentStudio({
 
               <button
                 type="button"
-                className="cs-icon-btn cs-icon-sm"
+                className="kd-plain-icon-btn kd-sm-btn"
                 onClick={() => onMovePage(activePage.id, 1)}
                 disabled={activeIdx === pages.length - 1}
-                title="Geser halaman ke kanan"
-                aria-label="Geser halaman ke kanan"
+                aria-label="Geser kanan"
               >
                 <ChevronRight size={16} />
               </button>
@@ -290,34 +261,29 @@ export function DocumentStudio({
           )}
         </div>
 
-        {/* Desktop Right Inspector Rail */}
-        <aside className="cs-studio-inspector" aria-label="Kontrol dokumen">
-          <div className="cs-inspector-section">
-            <div className="cs-inspector-head">
+        {/* Desktop Right Inspector */}
+        <aside className="kd-edit-inspector">
+          <div className="kd-insp-block">
+            <div className="kd-insp-label">
               <Sparkles size={14} />
               <span>Filter Kertas</span>
             </div>
-
-            <div className="cs-filter-thumb-grid" role="radiogroup" aria-label="Filter penjernih">
+            <div className="kd-filter-grid">
               {FILTER_OPTIONS.map((f) => {
                 const active = activePage.options.filter === f.value;
                 return (
                   <button
                     key={f.value}
                     type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={`cs-thumb-filter-card ${active ? 'active' : ''}`}
+                    className={`kd-filter-thumb ${active ? 'active' : ''}`}
                     onClick={() => {
                       setShowOriginal(false);
                       onFilterChange(f.value);
                     }}
                     title={f.desc}
                   >
-                    <div className="cs-thumb-filter-img">
-                      {filterThumbs[f.value] ? (
-                        <img src={filterThumbs[f.value]} alt={f.label} />
-                      ) : null}
+                    <div className="kd-filter-thumb-img">
+                      {filterThumbs[f.value] && <img src={filterThumbs[f.value]} alt={f.label} />}
                     </div>
                     <span>{f.label}</span>
                   </button>
@@ -326,27 +292,37 @@ export function DocumentStudio({
             </div>
           </div>
 
-          <div className="cs-inspector-section">
-            <div className="cs-inspector-head">
-              <FilePenLine size={14} />
-              <span>Alat Dokumen</span>
+          <div className="kd-insp-block">
+            <div className="kd-insp-label">
+              <SlidersHorizontal size={14} />
+              <span>Alat Edit</span>
             </div>
-
-            <div className="cs-inspector-tool-grid">
+            <div className="kd-insp-tools">
               <button
                 type="button"
-                className="cs-tool-tile"
+                className={`kd-insp-tool ${isCropped ? 'active' : ''}`}
+                onClick={() => {
+                  setShowOriginal(false);
+                  onToggleAutoCrop();
+                }}
+              >
+                <Crop size={17} />
+                <span>{isCropped ? 'Auto-Crop' : 'Foto Penuh'}</span>
+              </button>
+              <button
+                type="button"
+                className="kd-insp-tool"
                 onClick={() => {
                   setShowOriginal(false);
                   onRotatePage();
                 }}
               >
                 <RotateCw size={17} />
-                <span>Putar 90°</span>
+                <span>Rotate 90°</span>
               </button>
               <button
                 type="button"
-                className={`cs-tool-tile ${isEditingPdf ? 'active' : ''}`}
+                className={`kd-insp-tool ${isEditingPdf ? 'active' : ''}`}
                 onClick={() => {
                   setShowOriginal(false);
                   setIsEditingPdf((v) => !v);
@@ -355,190 +331,125 @@ export function DocumentStudio({
                 <FilePenLine size={17} />
                 <span>{isEditingPdf ? 'Tutup Edit' : 'Edit PDF / TTD'}</span>
               </button>
-              <button type="button" className="cs-tool-tile" onClick={onOpenOcr}>
+              <button type="button" className="kd-insp-tool" onClick={onOpenOcr}>
                 <ScanText size={17} />
-                <span>Ekstrak OCR</span>
+                <span>OCR Teks</span>
               </button>
-              <button
-                type="button"
-                className="cs-tool-tile"
-                onClick={() => onOpenCamera(true)}
-              >
+              <button type="button" className="kd-insp-tool" onClick={() => onOpenCamera(true)}>
                 <Layers size={17} />
                 <span>+ Banyak Hal</span>
               </button>
               <button
                 type="button"
-                className="cs-tool-tile"
+                className="kd-insp-tool"
                 onClick={() => addFileRef.current?.click()}
               >
                 <ImagePlus size={17} />
                 <span>+ Galeri</span>
               </button>
-              <button
-                type="button"
-                className="cs-tool-tile danger"
-                onClick={() => onDeletePage(activePage.id)}
-              >
-                <Trash2 size={17} />
-                <span>Hapus Hal</span>
-              </button>
             </div>
           </div>
 
-          <div className="cs-inspector-cta">
-            <button
-              type="button"
-              className="cs-btn cs-btn-primary cs-full-btn"
-              onClick={onOpenShare}
-            >
-              <Download size={16} />
-              <span>Simpan PDF, JPG, Word & Excel</span>
+          <div className="kd-insp-footer">
+            <button type="button" className="kd-save-primary-btn" onClick={onOpenShare}>
+              <Download size={17} />
+              <span>Simpan</span>
             </button>
           </div>
         </aside>
       </div>
 
-      {/* Mobile Visual Filter Thumbnail Strip */}
-      <div className="cs-mobile-filter-strip" role="radiogroup" aria-label="Filter penjernih dokumen">
-        {FILTER_OPTIONS.map((f) => {
-          const active = activePage.options.filter === f.value;
-          return (
-            <button
-              key={f.value}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              className={`cs-thumb-filter-card compact ${active ? 'active' : ''}`}
-              onClick={() => {
-                setShowOriginal(false);
-                onFilterChange(f.value);
-              }}
-            >
-              <div className="cs-thumb-filter-img">
-                {filterThumbs[f.value] ? (
-                  <img src={filterThumbs[f.value]} alt={f.label} />
-                ) : null}
-              </div>
-              <span>{f.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Mobile Bottom White Control Panel (Exact match to KlikDo "Edit" mockup!) */}
+      <div className="kd-edit-bottom-panel">
+        {showFilters && (
+          <div className="kd-mobile-filters" role="radiogroup" aria-label="Pilih filter">
+            {FILTER_OPTIONS.map((f) => {
+              const active = activePage.options.filter === f.value;
+              return (
+                <button
+                  key={f.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`kd-filter-thumb compact ${active ? 'active' : ''}`}
+                  onClick={() => {
+                    setShowOriginal(false);
+                    onFilterChange(f.value);
+                  }}
+                >
+                  <div className="kd-filter-thumb-img">
+                    {filterThumbs[f.value] && <img src={filterThumbs[f.value]} alt={f.label} />}
+                  </div>
+                  <span>{f.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-      {/* Mobile Add Page Quick Popover */}
-      {showAddMenu && (
-        <div className="cs-add-popover">
+        {/* 5 Clean Tools matching KlikDo: Crop | Filter | Rotate | Edit PDF | Hapus */}
+        <div className="kd-edit-tool-row">
           <button
             type="button"
-            className="cs-popover-btn"
+            className={`kd-edit-tool-btn ${isCropped ? 'active' : ''}`}
             onClick={() => {
-              setShowAddMenu(false);
-              onOpenCamera(true);
+              setShowOriginal(false);
+              onToggleAutoCrop();
             }}
           >
-            <Layers size={16} />
-            <span>Foto Banyak Halaman</span>
+            <Crop size={20} />
+            <span>{isCropped ? 'Auto-Crop' : 'Penuh'}</span>
           </button>
+
           <button
             type="button"
-            className="cs-popover-btn"
-            onClick={() => {
-              setShowAddMenu(false);
-              onOpenCamera(false);
-            }}
+            className={`kd-edit-tool-btn ${showFilters ? 'active' : ''}`}
+            onClick={() => setShowFilters((v) => !v)}
           >
-            <Camera size={16} />
-            <span>Foto 1 Halaman</span>
+            <Sparkles size={20} />
+            <span>Filter</span>
           </button>
+
           <button
             type="button"
-            className="cs-popover-btn"
+            className="kd-edit-tool-btn"
             onClick={() => {
-              setShowAddMenu(false);
-              addFileRef.current?.click();
+              setShowOriginal(false);
+              onRotatePage();
             }}
           >
-            <ImagePlus size={16} />
-            <span>Pilih dari Galeri</span>
+            <RotateCw size={20} />
+            <span>Rotate</span>
           </button>
-          {pages.length > 0 && (
-            <button
-              type="button"
-              className="cs-popover-btn danger"
-              onClick={() => {
-                setShowAddMenu(false);
-                onDeletePage(activePage.id);
-              }}
-            >
-              <Trash2 size={16} />
-              <span>Hapus Halaman Ini</span>
-            </button>
-          )}
+
+          <button
+            type="button"
+            className={`kd-edit-tool-btn ${isEditingPdf ? 'active' : ''}`}
+            onClick={() => {
+              setShowOriginal(false);
+              setIsEditingPdf((v) => !v);
+            }}
+          >
+            <FilePenLine size={20} />
+            <span>Edit PDF</span>
+          </button>
+
+          <button
+            type="button"
+            className="kd-edit-tool-btn danger"
+            onClick={() => onDeletePage(activePage.id)}
+          >
+            <Trash2 size={20} />
+            <span>Hapus</span>
+          </button>
         </div>
-      )}
 
-      {/* Mobile Core 5-Action Bottom Dock */}
-      <nav className="cs-bottom-dock" aria-label="Aksi dokumen">
-        <button
-          type="button"
-          className={`cs-dock-item ${showAddMenu ? 'active' : ''}`}
-          onClick={() => setShowAddMenu((v) => !v)}
-        >
-          <Plus size={20} />
-          <span>Tambah</span>
-        </button>
-
-        <button
-          type="button"
-          className="cs-dock-item"
-          onClick={() => {
-            setShowAddMenu(false);
-            setShowOriginal(false);
-            onRotatePage();
-          }}
-        >
-          <RotateCw size={20} />
-          <span>Putar</span>
-        </button>
-
-        <button
-          type="button"
-          className={`cs-dock-item ${isEditingPdf ? 'active' : ''}`}
-          onClick={() => {
-            setShowAddMenu(false);
-            setShowOriginal(false);
-            setIsEditingPdf((v) => !v);
-          }}
-        >
-          <FilePenLine size={20} />
-          <span>Edit PDF</span>
-        </button>
-
-        <button
-          type="button"
-          className="cs-dock-item"
-          onClick={() => {
-            setShowAddMenu(false);
-            onOpenOcr();
-          }}
-        >
-          <ScanText size={20} />
-          <span>OCR</span>
-        </button>
-
-        <button
-          type="button"
-          className="cs-dock-item accent"
-          onClick={() => {
-            setShowAddMenu(false);
-            onOpenShare();
-          }}
-        >
-          <Share2 size={20} />
+        {/* Full-Width Electric-Blue Simpan Button (Exact match to KlikDo mockup!) */}
+        <button type="button" className="kd-save-primary-btn" onClick={onOpenShare}>
+          <Download size={18} />
           <span>Simpan</span>
         </button>
-      </nav>
+      </div>
     </div>
   );
 }

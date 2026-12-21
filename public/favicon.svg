@@ -1,10 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#19B596"/>
-  <path d="M16 24V19C16 17.3431 17.3431 16 19 16H24" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
-  <path d="M40 16H45C46.6569 16 48 17.3431 48 19V24" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
-  <path d="M48 40V45C48 46.6569 46.6569 48 45 48H40" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
-  <path d="M24 48H19C17.3431 48 16 46.6569 16 45V40" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
-  <rect x="20" y="30" width="24" height="4" rx="2" fill="#FFFFFF"/>
-  <rect x="23" y="22.5" width="18" height="3" rx="1.5" fill="rgba(255,255,255,0.75)"/>
-  <rect x="23" y="38.5" width="14" height="3" rx="1.5" fill="rgba(255,255,255,0.75)"/>
+  <defs>
+    <linearGradient id="klikdoBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3894FF"/>
+      <stop offset="55%" stop-color="#1967FF"/>
+      <stop offset="100%" stop-color="#0E44D9"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#klikdoBg)"/>
+  <!-- Viewfinder corners (no document icon) -->
+  <path d="M15 24V18.5C15 16.567 16.567 15 18.5 15H24" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M40 15H45.5C47.433 15 49 16.567 49 18.5V24" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M49 40V45.5C49 47.433 47.433 49 45.5 49H40" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M24 49H18.5C16.567 49 15 47.433 15 45.5V40" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
+  <!-- Smart Aperture Focus Lens -->
+  <circle cx="32" cy="32" r="10.5" stroke="#FFFFFF" stroke-width="3.4"/>
+  <circle cx="32" cy="32" r="4.2" fill="#FFFFFF"/>
+  <!-- Sparkle Glint -->
+  <path d="M42.5 19.5L43.6 22.4L46.5 23.5L43.6 24.6L42.5 27.5L41.4 24.6L38.5 23.5L41.4 22.4L42.5 19.5Z" fill="#BAE6FD"/>
 </svg>
