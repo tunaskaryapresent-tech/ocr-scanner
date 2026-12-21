@@ -8,7 +8,6 @@ import {
   Image as ImageIcon,
   Layers,
   Menu,
-  Sparkles,
   Type,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
@@ -27,7 +26,6 @@ interface HomeViewProps {
   onOpenFilesTab: () => void;
   onOpenUpgradeModal: () => void;
   onOpenSettingsTab: () => void;
-  onLoadSample: () => void;
   onResumeDocument: () => void;
 }
 
@@ -43,7 +41,6 @@ export function HomeView({
   onOpenFilesTab,
   onOpenUpgradeModal,
   onOpenSettingsTab,
-  onLoadSample,
   onResumeDocument,
 }: HomeViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -93,7 +90,7 @@ export function HomeView({
         }}
       />
 
-      {/* Mobile Header matching KlikDo mockup (Hamburger + Crown) */}
+      {/* Clean Mobile Header */}
       <div className="kd-mobile-top">
         <button
           type="button"
@@ -118,11 +115,11 @@ export function HomeView({
           aria-label={isPro ? 'KlikDo Pro Aktif' : 'Upgrade ke KlikDo Pro'}
           title={isPro ? 'KlikDo Pro Aktif' : 'Upgrade ke KlikDo Pro'}
         >
-          <Crown size={22} />
+          <Crown size={20} />
         </button>
       </div>
 
-      {/* Greeting Header (Exact match: "Halo!" + "Siap memindai dokumen hari ini?") */}
+      {/* Greeting + Status Pill */}
       <div className="kd-greeting-row">
         <div className="kd-greeting">
           <h2>Halo!</h2>
@@ -135,18 +132,20 @@ export function HomeView({
           onClick={onOpenUpgradeModal}
         >
           <Crown size={13} />
-          <span>
-            {isPro
-              ? 'Pro Aktif'
-              : `${usage.count}/${usage.limit} Dok`}
-          </span>
+          <span>{isPro ? 'Pro Aktif' : `${usage.count}/${usage.limit} Dok`}</span>
         </button>
       </div>
 
-      {/* Signature Vivid Royal-Blue Hero Scan Card */}
+      {/* Signature Vivid Royal-Blue Hero Scan Card (Launch-Ready, Zero Demo) */}
       <section className="kd-hero-card">
-        <div className="kd-hero-lens" onClick={() => onOpenCamera(false)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpenCamera(false)}>
-          <BrandLogo size={76} variant="ghost" />
+        <div
+          className="kd-hero-lens"
+          onClick={() => onOpenCamera(false)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && onOpenCamera(false)}
+        >
+          <BrandLogo size={74} variant="ghost" />
         </div>
 
         <button
@@ -167,14 +166,18 @@ export function HomeView({
             <Layers size={14} />
             <span>Banyak Halaman</span>
           </button>
-          <button type="button" className="kd-hero-chip" onClick={onLoadSample}>
-            <Sparkles size={14} />
-            <span>Coba Demo</span>
+          <button
+            type="button"
+            className="kd-hero-chip"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <ImageIcon size={14} />
+            <span>Impor Galeri</span>
           </button>
         </div>
       </section>
 
-      {/* Active Session Quick Resume Pill (if user has open pages) */}
+      {/* Active Session Quick Resume Pill */}
       {pages.length > 0 && (
         <button type="button" className="kd-resume-bar" onClick={onResumeDocument}>
           <div className="kd-resume-thumb">
@@ -182,13 +185,13 @@ export function HomeView({
           </div>
           <div className="kd-resume-copy">
             <strong>{docTitle}</strong>
-            <span>{pages.length} halaman aktif — ketuk untuk lanjut edit & simpan</span>
+            <span>{pages.length} halaman aktif — ketuk untuk lanjut</span>
           </div>
           <ChevronRight size={18} />
         </button>
       )}
 
-      {/* 2x2 Pure White Feature Cards (Exact match to KlikDo mockup!) */}
+      {/* 2x2 Feature Tile Grid with Perfectly Aligned Corner Badges */}
       <section className="kd-feature-grid" aria-label="Fitur utama KlikDo">
         <button
           type="button"
@@ -208,13 +211,12 @@ export function HomeView({
         </button>
 
         <button type="button" className="kd-feature-card" onClick={onOpenPdfConverter}>
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-red">
             <FileSpreadsheet size={21} />
           </span>
           <div className="kd-f-text">
-            <strong>
-              PDF {!isPro && <em className="kd-pro-pill">PRO</em>}
-            </strong>
+            <strong>PDF Office</strong>
             <span>Word & Excel</span>
           </div>
         </button>
@@ -229,7 +231,7 @@ export function HomeView({
           </span>
           <div className="kd-f-text">
             <strong>Galeri</strong>
-            <span>Impor File</span>
+            <span>Impor Foto</span>
           </div>
         </button>
 
@@ -247,7 +249,7 @@ export function HomeView({
       {isDragging && (
         <div className="kd-drop-overlay" aria-hidden="true">
           <ImageIcon size={40} />
-          <span>Lepas gambar untuk langsung Auto-Crop & Putih Bersih</span>
+          <span>Lepas gambar untuk Auto-Crop & Putih Bersih</span>
         </div>
       )}
     </div>

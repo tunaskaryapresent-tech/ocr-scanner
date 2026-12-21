@@ -6,12 +6,10 @@ import {
   Image as ImageIcon,
   Check,
   Trash2,
-  Sparkles,
+  Camera,
 } from 'lucide-react';
-import type { DocumentQuad } from '../types/ocr';
-import { detectDocumentQuadFromVideo } from '../utils/documentScanner';
 
-export type CameraCaptureMode = 'document' | 'idcard' | 'batch';
+export type CameraCaptureMode = 'document' | 'batch';
 
 interface CapturedShot {
   id: string;
@@ -27,29 +25,6 @@ interface CameraModalProps {
   onPickGallery: () => void;
 }
 
-function mapVideoQuadToViewport(
-  quad: DocumentQuad,
-  video: HTMLVideoElement,
-  container: HTMLElement,
-): DocumentQuad {
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
-  const cw = container.clientWidth;
-  const ch = container.clientHeight;
-  if (!vw || !vh || !cw || !ch) return quad;
-
-  const scale = Math.max(cw / vw, ch / vh);
-  const renderedW = vw * scale;
-  const renderedH = vh * scale;
-  const offsetX = (cw - renderedW) * 0.5;
-  const offsetY = (ch - renderedH) * 0.5;
-
-  return quad.map((pt) => ({
-    x: (pt.x * renderedW + offsetX) / cw,
-    y: (pt.y * renderedH + offsetY) / ch,
-  })) as DocumentQuad;
-}
-
 export function CameraModal({
   isOpen,
   initialBatchMode = false,
@@ -58,10 +33,7 @@ export function CameraModal({
   onPickGallery,
 }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const smoothedQuadRef = useRef<DocumentQuad | null>(null);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [captureMode, setCaptureMode] = useState<CameraCaptureMode>(
@@ -70,7 +42,6 @@ export function CameraModal({
   const [shots, setShots] = useState<CapturedShot[]>([]);
   const [showQueue, setShowQueue] = useState(false);
   const [flashActive, setFlashActive] = useState(false);
-  const [liveQuad, setLiveQuad] = useState<DocumentQuad | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
 
@@ -80,8 +51,6 @@ export function CameraModal({
     if (isOpen) {
       setCaptureMode(initialBatchMode ? 'batch' : 'document');
       setShowQueue(false);
-      setLiveQuad(null);
-      smoothedQuadRef.current = null;
     } else {
       setShots((prev) => {
         prev.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
@@ -96,8 +65,6 @@ export function CameraModal({
     let cancelled = false;
     setError(null);
     setIsReady(false);
-    setLiveQuad(null);
-    smoothedQuadRef.current = null;
 
     async function startCamera() {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -109,8 +76,8 @@ export function CameraModal({
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: facingMode },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: 2560 },
+            height: { ideal: 1440 },
           },
           audio: false,
         });
@@ -147,50 +114,6 @@ export function CameraModal({
     };
   }, [isOpen, facingMode]);
 
-  // Real-time live object detection for Paper, e-KTP, SIM, Cards
-  useEffect(() => {
-    if (!isOpen || !isReady || error) return;
-
-    if (!scratchCanvasRef.current) {
-      scratchCanvasRef.current = document.createElement('canvas');
-    }
-
-    let missStreak = 0;
-    const timer = window.setInterval(() => {
-      const video = videoRef.current;
-      const stage = stageRef.current;
-      const scratch = scratchCanvasRef.current;
-      if (!video || !stage || !scratch || video.readyState < 2) return;
-
-      const res = detectDocumentQuadFromVideo(video, scratch);
-      if (res.detected) {
-        missStreak = 0;
-        const mapped = mapVideoQuadToViewport(res.quad, video, stage);
-        const prev = smoothedQuadRef.current;
-        if (prev) {
-          const alpha = 0.42;
-          const next = mapped.map((p, i) => ({
-            x: prev[i].x + (p.x - prev[i].x) * alpha,
-            y: prev[i].y + (p.y - prev[i].y) * alpha,
-          })) as DocumentQuad;
-          smoothedQuadRef.current = next;
-          setLiveQuad(next);
-        } else {
-          smoothedQuadRef.current = mapped;
-          setLiveQuad(mapped);
-        }
-      } else {
-        missStreak++;
-        if (missStreak >= 3) {
-          smoothedQuadRef.current = null;
-          setLiveQuad(null);
-        }
-      }
-    }, 200);
-
-    return () => window.clearInterval(timer);
-  }, [isOpen, isReady, error]);
-
   if (!isOpen) return null;
 
   const handleCapture = () => {
@@ -213,11 +136,10 @@ export function CameraModal({
         if (!blob) return;
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
         const idx = shots.length + 1;
-        const prefix = captureMode === 'idcard' ? 'Scan_KTP' : 'KlikDo';
-        const file = new File([blob], `${prefix}_${idx}_${stamp}.jpg`, { type: 'image/jpeg' });
+        const file = new File([blob], `KlikDo_${idx}_${stamp}.jpg`, { type: 'image/jpeg' });
 
         if (!isBatch) {
-          onCaptureBatch([file], captureMode);
+          onCaptureBatch([file], 'document');
           onClose();
         } else {
           const thumbUrl = URL.createObjectURL(blob);
@@ -232,7 +154,7 @@ export function CameraModal({
         }
       },
       'image/jpeg',
-      0.93,
+      0.95,
     );
   };
 
@@ -256,29 +178,18 @@ export function CameraModal({
   };
 
   const latestShot = shots[shots.length - 1] || null;
-  const livePolyPoints = liveQuad
-    ? liveQuad.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')
-    : '';
 
   return (
     <div className="kd-camera-screen" role="dialog" aria-modal="true" aria-label="Kamera KlikDo">
-      {/* Top Overlay Bar matching KlikDo camera mockup */}
+      {/* Clean Top Bar without distracting live auto-crop overlays */}
       <div className="kd-cam-top">
         <button type="button" className="kd-cam-circle-btn" onClick={onClose} aria-label="Tutup">
           <X size={20} />
         </button>
 
-        <span className={`kd-cam-status ${liveQuad ? 'locked' : ''}`}>
-          <Sparkles size={12} />
-          <span>
-            {liveQuad
-              ? 'Objek Terkunci'
-              : captureMode === 'idcard'
-                ? 'Arahkan ke KTP / Kartu'
-                : isBatch
-                  ? `Banyak Hal (${shots.length})`
-                  : 'Auto-Crop Aktif'}
-          </span>
+        <span className="kd-cam-status">
+          <Camera size={13} />
+          <span>{isBatch ? `Banyak Halaman (${shots.length})` : 'Pindai Dokumen'}</span>
         </span>
 
         <button
@@ -292,8 +203,8 @@ export function CameraModal({
         </button>
       </div>
 
-      {/* Live Camera Viewport */}
-      <div ref={stageRef} className="kd-cam-stage">
+      {/* Calm, Distraction-Free Camera Viewport (Auto-Crop runs automatically AFTER capture) */}
+      <div className="kd-cam-stage">
         {error ? (
           <div className="kd-cam-error">
             <AlertCircle size={36} />
@@ -314,43 +225,12 @@ export function CameraModal({
           <>
             <video ref={videoRef} playsInline muted className="kd-cam-video" />
 
-            {liveQuad ? (
-              <svg
-                className="kd-live-quad-svg"
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                <polygon
-                  points={livePolyPoints}
-                  fill="rgba(25, 103, 255, 0.16)"
-                  stroke="#ffffff"
-                  strokeWidth="0.9"
-                  vectorEffect="non-scaling-stroke"
-                />
-                {liveQuad.map((p, idx) => (
-                  <circle
-                    key={idx}
-                    cx={p.x * 100}
-                    cy={p.y * 100}
-                    r="1.4"
-                    fill="#3894ff"
-                    stroke="#ffffff"
-                    strokeWidth="0.45"
-                  />
-                ))}
-              </svg>
-            ) : (
-              <div
-                className={`kd-cam-frame ${captureMode === 'idcard' ? 'idcard' : ''}`}
-                aria-hidden="true"
-              >
-                <span className="kd-corner tl" />
-                <span className="kd-corner tr" />
-                <span className="kd-corner bl" />
-                <span className="kd-corner br" />
-              </div>
-            )}
+            <div className="kd-cam-frame" aria-hidden="true">
+              <span className="kd-corner tl" />
+              <span className="kd-corner tr" />
+              <span className="kd-corner bl" />
+              <span className="kd-corner br" />
+            </div>
 
             {flashActive && <div className="kd-shutter-flash" aria-hidden="true" />}
             {!isReady && <div className="kd-cam-loading">Membuka kamera...</div>}
@@ -389,7 +269,7 @@ export function CameraModal({
         )}
       </div>
 
-      {/* Bottom Dark Camera Deck (Exact match to KlikDo Camera Mockup!) */}
+      {/* Bottom Camera Deck */}
       <div className="kd-cam-deck">
         <div className="kd-cam-shutter-row">
           {isBatch && latestShot ? (
@@ -432,17 +312,16 @@ export function CameraModal({
               <span>Selesai ({shots.length})</span>
             </button>
           ) : (
-            <span className="kd-auto-pill">Auto ✓</span>
+            <span className="kd-auto-pill">Auto Rapi</span>
           )}
         </div>
 
-        {/* Mode Switcher: Dokumen | Kartu ID | Banyak Hal */}
+        {/* Simplified 2-Mode Switcher: Satu Halaman | Banyak Halaman */}
         <div className="kd-cam-modes" role="tablist" aria-label="Mode pindai">
           {(
             [
-              ['document', 'Dokumen'],
-              ['idcard', 'Kartu ID'],
-              ['batch', 'Banyak Hal'],
+              ['document', 'Satu Halaman'],
+              ['batch', 'Banyak Halaman'],
             ] as [CameraCaptureMode, string][]
           ).map(([mode, label]) => (
             <button

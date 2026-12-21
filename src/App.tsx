@@ -39,6 +39,14 @@ import {
   renderDocumentCanvas,
 } from './utils/documentScanner';
 import {
+  detectDeviceInfo,
+  isNotificationsEnabled,
+  requestDeviceNotificationPermission,
+  sendDeviceNotification,
+  setNotificationsEnabled,
+  type DeviceInfo,
+} from './utils/deviceNotifier';
+import {
   FREE_LICENSE_STATUS,
   clearStoredLicense,
   getMonthlyUsage,
@@ -50,7 +58,6 @@ import {
   type ProPlanType,
 } from './utils/licenseManager';
 import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
-import { createSampleDocumentDataUrl } from './utils/sampleGenerator';
 import { loadHistory, loadTheme, saveHistory, saveTheme } from './utils/storage';
 
 type MainTab = 'home' | 'files' | 'tools' | 'settings';
@@ -91,8 +98,10 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // KlikDo Free vs Pro license, monthly quota, and offline status
+  // KlikDo Free vs Pro license, monthly quota, device detection & HP notifications
   const [deviceId] = useState<string>(() => getOrCreateDeviceId());
+  const [deviceInfo] = useState<DeviceInfo>(() => detectDeviceInfo());
+  const [notifEnabled, setNotifEnabled] = useState<boolean>(() => isNotificationsEnabled());
   const [license, setLicense] = useState<LicenseStatus>(FREE_LICENSE_STATUS);
   const [licenseLoaded, setLicenseLoaded] = useState(false);
   const [usage, setUsage] = useState<MonthlyUsage>(() => getMonthlyUsage());
@@ -167,8 +176,20 @@ export default function App() {
   );
 
   const handleDocumentExported = useCallback(() => {
-    setUsage(incrementMonthlyUsage());
-  }, []);
+    const next = incrementMonthlyUsage();
+    setUsage(next);
+    if (!license.isPro && next.count === next.limit - 2) {
+      void sendDeviceNotification(
+        'Kuota Gratis Hampir Habis',
+        `Sisa 2 dokumen gratis bulan ini (${next.count}/${next.limit}).`,
+      );
+    } else if (!license.isPro && next.count === next.limit) {
+      void sendDeviceNotification(
+        'Kuota Gratis Bulan Ini Habis',
+        'Upgrade KlikDo Pro mulai Rp 5.000/bln untuk lanjut HD tanpa watermark.',
+      );
+    }
+  }, [license.isPro]);
 
   const handleOpenPdfConverter = useCallback(() => {
     if (!license.isPro) {
@@ -183,17 +204,18 @@ export default function App() {
 
   const handleOpenSmartTool = useCallback(
     (tool: SmartPdfToolType) => {
-      // Gabung PDF tetap Gratis; Kompres, KTP 2 Sisi A4, dan Watermark khusus Pro
+      // Gabung PDF tetap Gratis; Pisah, Kompres, Atur Halaman & Watermark khusus Pro
       if (tool !== 'merge' && !license.isPro) {
         const labels: Record<SmartPdfToolType, string> = {
           merge: 'Gabung PDF',
+          split: 'Pisah Halaman PDF',
           compress: 'Kompres PDF',
-          ktp: 'Scan KTP 2 Sisi A4',
+          organize: 'Putar & Hapus Halaman PDF',
           watermark: 'Watermark PDF',
         };
         openUpgradeModal(
           'plans',
-          `Alat ${labels[tool]} adalah fitur KlikDo Pro. Upgrade mulai Rp 5.000/bln untuk membuka semua alat PDF!`,
+          `${labels[tool]} adalah fitur KlikDo Pro. Upgrade mulai Rp 5.000/bln untuk membuka semua alat PDF!`,
         );
         return;
       }
@@ -202,11 +224,38 @@ export default function App() {
     [license.isPro, openUpgradeModal],
   );
 
-  const notify = useCallback((message: string) => {
+  const notify = useCallback((message: string, systemTitle?: string) => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    if (systemTitle) {
+      void sendDeviceNotification(systemTitle, message);
+    }
   }, []);
+
+  const handleToggleNotifications = useCallback(async () => {
+    if (notifEnabled) {
+      setNotificationsEnabled(false);
+      setNotifEnabled(false);
+      notify('Notifikasi HP dimatikan');
+      return;
+    }
+    const granted = await requestDeviceNotificationPermission();
+    setNotifEnabled(granted);
+    if (granted) {
+      notify('Notifikasi HP aktif!', 'KlikDo Notifikasi Aktif');
+    } else {
+      notify('Izin notifikasi ditolak browser. Aktifkan di pengaturan situs/HP.');
+    }
+  }, [notifEnabled, notify]);
+
+  const handleTestNotification = useCallback(() => {
+    void sendDeviceNotification(
+      'Perangkat Terhubung — KlikDo',
+      `${deviceInfo.modelHint} (${deviceId}) siap menerima notifikasi scan & OCR.`,
+    );
+    notify('Notifikasi tes dikirim ke HP Anda');
+  }, [deviceId, deviceInfo.modelHint, notify]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -268,7 +317,7 @@ export default function App() {
   );
 
   const handleAddFiles = useCallback(
-    async (incoming: FileList | File[], captureMode?: CameraCaptureMode) => {
+    async (incoming: FileList | File[], _captureMode?: CameraCaptureMode) => {
       setErrorBanner(null);
       const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
       if (files.length === 0) return;
@@ -285,15 +334,15 @@ export default function App() {
         const target = created.length > 1 ? created[0] : created[created.length - 1];
         setActivePageId(target.id);
         if (wasEmpty) {
-          setDocTitle(makeDefaultTitle(captureMode === 'idcard' ? 'Scan_KTP' : 'KlikDo'));
+          setDocTitle(makeDefaultTitle('KlikDo'));
         }
         setScreen('studio');
 
         const autoCount = created.filter((p) => p.autoDetected).length;
         if (created.length > 1) {
-          notify(`${created.length} halaman selesai di-auto-crop!`);
+          notify(`${created.length} halaman otomatis dirapikan & sejajar!`);
         } else if (autoCount > 0) {
-          notify('Objek ter-crop otomatis & dijernihkan!');
+          notify('Dokumen otomatis sejajar, rapi & dijernihkan!');
         } else {
           notify('Dokumen siap diedit & disimpan');
         }
@@ -324,22 +373,6 @@ export default function App() {
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
   }, [handleAddFiles]);
-
-  const handleLoadSample = async () => {
-    setErrorBanner(null);
-    const dataUrl = createSampleDocumentDataUrl();
-    if (!dataUrl) return;
-    try {
-      const page = await buildPage(dataUrl, 'Nota_Kopi.jpg', 0, false, 'magic');
-      setPages([page]);
-      setActivePageId(page.id);
-      setDocTitle('Nota_Kopi');
-      setScreen('studio');
-      notify('Kertas miring otomatis di-crop lurus & putih bersih!');
-    } catch {
-      setErrorBanner('Gagal membuat contoh dokumen.');
-    }
-  };
 
   const handleFilterChange = (filter: FilterMode) => {
     if (!activePage) return;
@@ -486,7 +519,10 @@ export default function App() {
           saveHistory(next);
           return next;
         });
-        notify(`OCR selesai (${result.confidence}%)`);
+        notify(
+          `OCR selesai (${result.words} kata • akurasi ${result.confidence}%)`,
+          'OCR Selesai — KlikDo',
+        );
       } else {
         notify('Tidak ada teks terdeteksi. Coba filter Putih Bersih.');
       }
@@ -498,6 +534,63 @@ export default function App() {
           err instanceof Error
             ? `Gagal membaca teks: ${err.message}`
             : 'Gagal memproses OCR.',
+        );
+      }
+    } finally {
+      setIsScanning(false);
+      setProgress(null);
+    }
+  };
+
+  const handleStartBatchOcr = async () => {
+    if (pages.length === 0 || isScanning) return;
+    setIsScanning(true);
+    let totalWords = 0;
+
+    try {
+      for (let idx = 0; idx < pages.length; idx++) {
+        const target = pages[idx];
+        setProgress({
+          status: `Membaca halaman ${idx + 1} dari ${pages.length}...`,
+          progress: Math.round((idx / pages.length) * 100),
+        });
+        const processedCanvas = renderDocumentCanvas(target.image, target.options, 2200);
+        const result = await runOcrOnCanvas(processedCanvas, language, (p) => {
+          const base = (idx / pages.length) * 100;
+          const slice = p.progress / pages.length;
+          setProgress({
+            status: `Hal ${idx + 1}/${pages.length}: ${p.status}`,
+            progress: Math.min(99, Math.round(base + slice)),
+          });
+        });
+
+        totalWords += result.words;
+        setPages((prev) =>
+          prev.map((p) =>
+            p.id === target.id
+              ? {
+                  ...p,
+                  ocrText: result.text,
+                  structuredDoc: result.structured,
+                  confidence: result.confidence,
+                  durationMs: result.durationMs,
+                  language: result.language,
+                }
+              : p,
+          ),
+        );
+      }
+
+      notify(
+        `OCR ${pages.length} halaman selesai (${totalWords} kata terekstrak)`,
+        'OCR Multi-Halaman Selesai',
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        notify('OCR dibatalkan');
+      } else {
+        setErrorBanner(
+          err instanceof Error ? `Gagal memproses OCR: ${err.message}` : 'Gagal memproses OCR.',
         );
       }
     } finally {
@@ -669,7 +762,6 @@ export default function App() {
                 onOpenFilesTab={() => setActiveTab('files')}
                 onOpenUpgradeModal={() => openUpgradeModal('plans')}
                 onOpenSettingsTab={() => setActiveTab('settings')}
-                onLoadSample={() => void handleLoadSample()}
                 onResumeDocument={() => setScreen('studio')}
               />
             )}
@@ -695,7 +787,6 @@ export default function App() {
                 onOpenPdfConverter={handleOpenPdfConverter}
                 onOpenSmartTool={handleOpenSmartTool}
                 onOpenBatchCamera={() => openCamera(true)}
-                onLoadSample={() => void handleLoadSample()}
               />
             )}
 
@@ -708,7 +799,11 @@ export default function App() {
                 license={license}
                 usage={usage}
                 deviceId={deviceId}
+                deviceInfo={deviceInfo}
                 isOnline={isOnline}
+                notifEnabled={notifEnabled}
+                onToggleNotifications={() => void handleToggleNotifications()}
+                onTestNotification={handleTestNotification}
                 onOpenUpgradeModal={(tab) => openUpgradeModal(tab)}
                 onClearLicense={() => {
                   clearStoredLicense();
@@ -796,9 +891,11 @@ export default function App() {
         isScanning={isScanning}
         progress={progress}
         canScan={Boolean(activePage && screen === 'studio')}
+        totalPages={pages.length}
         isPro={license.isPro}
         onLanguageChange={setLanguage}
         onStartScan={() => void handleStartOcr()}
+        onStartBatchScan={() => void handleStartBatchOcr()}
         onCancelScan={() => void handleCancelOcr()}
         onChangeText={handleOcrTextChange}
         onCleanText={() => {

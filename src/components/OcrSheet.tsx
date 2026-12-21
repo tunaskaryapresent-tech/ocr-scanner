@@ -37,16 +37,18 @@ interface OcrSheetProps {
   isScanning: boolean;
   progress: OcrProgress | null;
   canScan: boolean;
+  totalPages: number;
   isPro: boolean;
   onLanguageChange: (lang: OcrLanguage) => void;
   onStartScan: () => void;
+  onStartBatchScan: () => void;
   onCancelScan: () => void;
   onChangeText: (val: string) => void;
   onCleanText: () => void;
   onDocumentExported: () => void;
   onRequirePro: (reason: string) => void;
   onClose: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, systemTitle?: string) => void;
 }
 
 export function OcrSheet({
@@ -59,9 +61,11 @@ export function OcrSheet({
   isScanning,
   progress,
   canScan,
+  totalPages,
   isPro,
   onLanguageChange,
   onStartScan,
+  onStartBatchScan,
   onCancelScan,
   onChangeText,
   onCleanText,
@@ -207,15 +211,27 @@ export function OcrSheet({
               <span>Batal</span>
             </button>
           ) : (
-            <button
-              type="button"
-              className="cs-btn cs-btn-primary"
-              onClick={onStartScan}
-              disabled={!canScan}
-            >
-              <ScanText size={16} />
-              <span>{text.trim() ? 'Scan Ulang' : 'Ekstrak Teks'}</span>
-            </button>
+            <div className="cs-ocr-action-pair">
+              <button
+                type="button"
+                className="cs-btn cs-btn-primary"
+                onClick={onStartScan}
+                disabled={!canScan}
+              >
+                <ScanText size={16} />
+                <span>{text.trim() ? 'Scan Ulang' : 'Ekstrak Teks'}</span>
+              </button>
+              {canScan && totalPages > 1 && (
+                <button
+                  type="button"
+                  className="cs-btn cs-btn-secondary"
+                  onClick={onStartBatchScan}
+                  title="Ekstrak OCR untuk semua halaman sekaligus"
+                >
+                  <span>Semua ({totalPages})</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
 

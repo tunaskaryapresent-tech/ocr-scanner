@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   X,
   Upload,
@@ -8,7 +8,8 @@ import {
   Trash2,
   FilePlus2,
   Minimize2,
-  CreditCard,
+  Scissors,
+  RotateCw,
   Shield,
   CheckCircle2,
   AlertTriangle,
@@ -17,63 +18,109 @@ import { formatBytes } from '../utils/documentScanner';
 import {
   addWatermarkToPdf,
   compressPdfFile,
-  exportIdCardA4Sheet,
+  getPdfPageCount,
   mergePdfFiles,
+  organizePdfPages,
+  splitPdfPages,
+  type WatermarkColor,
+  type WatermarkPosition,
 } from '../utils/pdfTools';
 
-export type SmartPdfToolType = 'merge' | 'compress' | 'ktp' | 'watermark';
+export type SmartPdfToolType = 'merge' | 'split' | 'compress' | 'organize' | 'watermark';
 
 interface SmartPdfToolsModalProps {
   tool: SmartPdfToolType | null;
   onClose: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, systemTitle?: string) => void;
 }
 
 export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsModalProps) {
   const mergeInputRef = useRef<HTMLInputElement | null>(null);
   const singlePdfRef = useRef<HTMLInputElement | null>(null);
-  const frontKtpRef = useRef<HTMLInputElement | null>(null);
-  const backKtpRef = useRef<HTMLInputElement | null>(null);
 
-  const [mergeFiles, setMergeFiles] = useState<File[]>([]);
+  const [mergeFiles, setMergeFiles] = useState<{ file: File; pages: number | null }[]>([]);
   const [mergeName, setMergeName] = useState('KlikDo_Gabungan');
 
   const [targetPdf, setTargetPdf] = useState<File | null>(null);
+  const [targetPages, setTargetPages] = useState<number | null>(null);
+
+  const [splitRange, setSplitRange] = useState('1');
+  const [splitName, setSplitName] = useState('');
+
+  const [rotateDeg, setRotateDeg] = useState<0 | 90 | 180 | 270>(90);
+  const [removeExpr, setRemoveExpr] = useState('');
+
   const [compressLevel, setCompressLevel] = useState<'light' | 'medium' | 'high'>('medium');
   const [compressStats, setCompressStats] = useState<{ before: number; after: number } | null>(null);
 
   const [watermarkText, setWatermarkText] = useState(
-    `HANYA UNTUK VERIFIKASI - ${new Date().toLocaleDateString('id-ID')}`,
+    `VERIFIKASI - ${new Date().toLocaleDateString('id-ID')}`,
   );
   const [watermarkOpacity, setWatermarkOpacity] = useState(0.24);
-
-  const [ktpFront, setKtpFront] = useState<File | null>(null);
-  const [ktpBack, setKtpBack] = useState<File | null>(null);
-  const [ktpWatermark, setKtpWatermark] = useState('');
+  const [watermarkColor, setWatermarkColor] = useState<WatermarkColor>('blue');
+  const [watermarkPosition, setWatermarkPosition] = useState<WatermarkPosition>('diagonal');
 
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setError(null);
+    setCompressStats(null);
+    setProgress(0);
+  }, [tool]);
+
   if (!tool) return null;
 
   const titles: Record<SmartPdfToolType, { title: string; desc: string }> = {
     merge: {
-      title: 'Gabung PDF (Merge)',
-      desc: 'Satukan beberapa file PDF menjadi 1 dokumen rapi sesuai urutan',
+      title: 'Gabung PDF',
+      desc: 'Satukan beberapa PDF menjadi 1 file rapi sesuai urutan',
+    },
+    split: {
+      title: 'Pisah Halaman PDF',
+      desc: 'Ambil halaman tertentu (contoh: 1-3, 5) menjadi PDF baru',
     },
     compress: {
-      title: 'Kompres Ukuran PDF',
-      desc: 'Perkecil ukuran file PDF agar mudah diunggah ke portal & email',
+      title: 'Kompres PDF',
+      desc: 'Perkecil ukuran file agar cepat diunggah & dikirim',
     },
-    ktp: {
-      title: 'Scan KTP / Kartu 2 Sisi → A4',
-      desc: 'Otomatis crop depan & belakang lalu susun sejajar di 1 lembar A4',
+    organize: {
+      title: 'Putar & Hapus Halaman',
+      desc: 'Putar orientasi halaman atau buang halaman yang tidak perlu',
     },
     watermark: {
-      title: 'Watermark Pelindung PDF',
-      desc: 'Tambahkan teks miring transparan agar dokumen aman saat dibagikan',
+      title: 'Watermark PDF',
+      desc: 'Pasang teks pelindung dengan warna & posisi fleksibel',
     },
+  };
+
+  const handleSelectSinglePdf = async (f: File) => {
+    setTargetPdf(f);
+    setCompressStats(null);
+    setError(null);
+    setSplitName(`${f.name.replace(/\.pdf$/i, '')}_pilihan`);
+    try {
+      const count = await getPdfPageCount(f);
+      setTargetPages(count);
+      setSplitRange(count > 1 ? `1-${Math.min(3, count)}` : '1');
+    } catch {
+      setTargetPages(null);
+    }
+  };
+
+  const handleAddMergeFiles = async (incoming: File[]) => {
+    const entries = await Promise.all(
+      incoming.map(async (file) => {
+        try {
+          const pages = await getPdfPageCount(file);
+          return { file, pages };
+        } catch {
+          return { file, pages: null };
+        }
+      }),
+    );
+    setMergeFiles((prev) => [...prev, ...entries]);
   };
 
   const moveMergeItem = (idx: number, dir: -1 | 1) => {
@@ -91,11 +138,57 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     setBusy(true);
     setError(null);
     try {
-      const size = await mergePdfFiles(mergeFiles, mergeName);
-      onNotify(`PDF berhasil digabung (${formatBytes(size)})`);
+      const res = await mergePdfFiles(
+        mergeFiles.map((m) => m.file),
+        mergeName,
+      );
+      onNotify(
+        `Gabung PDF selesai (${res.pageCount} hal • ${formatBytes(res.byteLength)})`,
+        'Gabung PDF Selesai',
+      );
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menggabungkan PDF.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunSplit = async () => {
+    if (!targetPdf) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await splitPdfPages(targetPdf, splitRange, splitName);
+      onNotify(
+        `${res.pageCount} halaman berhasil dipisah (${formatBytes(res.byteLength)})`,
+        'Pisah PDF Selesai',
+      );
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memisahkan halaman PDF.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunOrganize = async () => {
+    if (!targetPdf) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await organizePdfPages(targetPdf, {
+        rotateDeg,
+        removeExpr,
+        outputName: `${targetPdf.name.replace(/\.pdf$/i, '')}_atur`,
+      });
+      onNotify(
+        `PDF berhasil diatur (${res.pageCount} halaman tersimpan)`,
+        'Atur Halaman PDF Selesai',
+      );
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengatur halaman PDF.');
     } finally {
       setBusy(false);
     }
@@ -114,7 +207,10 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
         0,
         Math.round((1 - res.compressedBytes / Math.max(1, res.originalBytes)) * 100),
       );
-      onNotify(`PDF dikompres: ${formatBytes(res.compressedBytes)} (hemat ${savedPct}%)`);
+      onNotify(
+        `PDF dikompres menjadi ${formatBytes(res.compressedBytes)} (hemat ${savedPct}%)`,
+        'Kompres PDF Selesai',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengompres PDF.');
     } finally {
@@ -127,8 +223,12 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     setBusy(true);
     setError(null);
     try {
-      await addWatermarkToPdf(targetPdf, watermarkText, watermarkOpacity);
-      onNotify('PDF dengan watermark berhasil diunduh');
+      await addWatermarkToPdf(targetPdf, watermarkText, {
+        opacity: watermarkOpacity,
+        color: watermarkColor,
+        position: watermarkPosition,
+      });
+      onNotify('PDF dengan watermark berhasil disimpan', 'Watermark PDF Selesai');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menambahkan watermark.');
@@ -137,24 +237,46 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     }
   };
 
-  const handleRunKtp = async (format: 'pdf' | 'jpg') => {
-    if (!ktpFront) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await exportIdCardA4Sheet(ktpFront, ktpBack, {
-        format,
-        watermarkText: ktpWatermark,
-        fileName: 'Scan_KTP_A4',
-      });
-      onNotify(`Scan KTP A4 (.${format.toUpperCase()}) berhasil diunduh`);
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal membuat lembar KTP.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const renderSinglePdfPicker = (IconComp: typeof Minimize2, label: string, sub: string) => (
+    <>
+      <input
+        ref={singlePdfRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="sr-only"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleSelectSinglePdf(f);
+          e.target.value = '';
+        }}
+      />
+      {!targetPdf ? (
+        <div className="kd-tool-drop" onClick={() => singlePdfRef.current?.click()}>
+          <IconComp size={28} />
+          <strong>{label}</strong>
+          <span>{sub}</span>
+        </div>
+      ) : (
+        <div className="cs-file-pill-bar">
+          <div className="cs-file-pill-info">
+            <CheckCircle2 size={16} className="cs-teal-icon" />
+            <strong>{targetPdf.name}</strong>
+            <span>
+              ({formatBytes(targetPdf.size)}
+              {targetPages ? ` • ${targetPages} hal` : ''})
+            </span>
+          </div>
+          <button
+            type="button"
+            className="cs-btn cs-btn-ghost cs-btn-sm"
+            onClick={() => singlePdfRef.current?.click()}
+          >
+            Ganti
+          </button>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className="cs-sheet-backdrop" role="dialog" aria-modal="true" aria-label={titles[tool].title}>
@@ -189,14 +311,14 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               className="sr-only"
               onChange={(e) => {
                 if (e.target.files?.length) {
-                  setMergeFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
+                  void handleAddMergeFiles(Array.from(e.target.files));
                 }
                 e.target.value = '';
               }}
             />
 
             <label className="cs-field">
-              <span>Nama File Gabungan</span>
+              <span>Nama File Hasil</span>
               <input
                 type="text"
                 value={mergeName}
@@ -210,15 +332,18 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
                 <div className="kd-tool-drop" onClick={() => mergeInputRef.current?.click()}>
                   <FilePlus2 size={28} />
                   <strong>Pilih 2 atau lebih file PDF</strong>
-                  <span>Ketuk di sini untuk menambahkan file PDF</span>
+                  <span>Ketuk di sini untuk menambahkan file</span>
                 </div>
               ) : (
-                mergeFiles.map((f, idx) => (
-                  <div key={`${f.name}-${idx}`} className="kd-merge-row">
+                mergeFiles.map((item, idx) => (
+                  <div key={`${item.file.name}-${idx}`} className="kd-merge-row">
                     <span className="kd-merge-num">{idx + 1}</span>
                     <div className="kd-merge-info">
-                      <strong>{f.name}</strong>
-                      <span>{formatBytes(f.size)}</span>
+                      <strong>{item.file.name}</strong>
+                      <span>
+                        {formatBytes(item.file.size)}
+                        {item.pages ? ` • ${item.pages} hal` : ''}
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -271,53 +396,78 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
           </div>
         )}
 
+        {/* === SPLIT PDF === */}
+        {tool === 'split' && (
+          <div className="kd-tool-body">
+            {renderSinglePdfPicker(
+              Scissors,
+              'Pilih File PDF untuk Dipisah',
+              'Ambil halaman tertentu menjadi file PDF terpisah',
+            )}
+
+            <label className="cs-field">
+              <span>Halaman yang Diambil {targetPages ? `(Total ${targetPages} hal)` : ''}</span>
+              <input
+                type="text"
+                value={splitRange}
+                onChange={(e) => setSplitRange(e.target.value)}
+                placeholder="Contoh: 1-3, 5"
+              />
+            </label>
+
+            {targetPages && targetPages > 1 && (
+              <div className="kd-preset-row">
+                <button
+                  type="button"
+                  className="kd-preset-chip"
+                  onClick={() => setSplitRange('1')}
+                >
+                  Halaman 1 saja
+                </button>
+                <button
+                  type="button"
+                  className="kd-preset-chip"
+                  onClick={() => setSplitRange(`1-${Math.ceil(targetPages / 2)}`)}
+                >
+                  Separuh Awal (1-{Math.ceil(targetPages / 2)})
+                </button>
+                <button
+                  type="button"
+                  className="kd-preset-chip"
+                  onClick={() => setSplitRange(`${Math.ceil(targetPages / 2) + 1}-${targetPages}`)}
+                >
+                  Separuh Akhir
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="kd-save-primary-btn"
+              disabled={!targetPdf || !splitRange.trim() || busy}
+              onClick={() => void handleRunSplit()}
+            >
+              <Download size={16} />
+              <span>{busy ? 'Memisahkan...' : 'Pisah & Unduh PDF'}</span>
+            </button>
+          </div>
+        )}
+
         {/* === COMPRESS PDF === */}
         {tool === 'compress' && (
           <div className="kd-tool-body">
-            <input
-              ref={singlePdfRef}
-              type="file"
-              accept="application/pdf,.pdf"
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) {
-                  setTargetPdf(f);
-                  setCompressStats(null);
-                }
-                e.target.value = '';
-              }}
-            />
-
-            {!targetPdf ? (
-              <div className="kd-tool-drop" onClick={() => singlePdfRef.current?.click()}>
-                <Minimize2 size={28} />
-                <strong>Pilih File PDF untuk Dikompres</strong>
-                <span>Ukuran diperkecil langsung di browser Anda</span>
-              </div>
-            ) : (
-              <div className="cs-file-pill-bar">
-                <div className="cs-file-pill-info">
-                  <CheckCircle2 size={16} className="cs-teal-icon" />
-                  <strong>{targetPdf.name}</strong>
-                  <span>({formatBytes(targetPdf.size)})</span>
-                </div>
-                <button
-                  type="button"
-                  className="cs-btn cs-btn-ghost cs-btn-sm"
-                  onClick={() => singlePdfRef.current?.click()}
-                >
-                  Ganti
-                </button>
-              </div>
+            {renderSinglePdfPicker(
+              Minimize2,
+              'Pilih File PDF untuk Dikompres',
+              'Kompresi cepat & privat langsung di perangkat Anda',
             )}
 
             <div className="kd-level-grid">
               {(
                 [
-                  ['light', 'Ringan', 'Ukuran paling kecil (<500KB)'],
-                  ['medium', 'Seimbang', 'Jelas & tetap kecil'],
-                  ['high', 'HD', 'Tajam & kompresi halus'],
+                  ['light', 'Ringan', 'Paling kecil'],
+                  ['medium', 'Seimbang', 'Jelas & hemat'],
+                  ['high', 'Tajam', 'Kualitas HD'],
                 ] as const
               ).map(([lvl, label, sub]) => (
                 <button
@@ -365,41 +515,64 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
           </div>
         )}
 
+        {/* === ORGANIZE / ROTATE / DELETE PAGES === */}
+        {tool === 'organize' && (
+          <div className="kd-tool-body">
+            {renderSinglePdfPicker(
+              RotateCw,
+              'Pilih File PDF',
+              'Putar halaman miring atau hapus halaman yang tidak perlu',
+            )}
+
+            <div className="kd-level-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+              {(
+                [
+                  [0, 'Tetap'],
+                  [90, 'Putar 90°'],
+                  [180, 'Putar 180°'],
+                  [270, 'Putar 270°'],
+                ] as const
+              ).map(([deg, label]) => (
+                <button
+                  key={deg}
+                  type="button"
+                  className={`kd-level-card ${rotateDeg === deg ? 'active' : ''}`}
+                  onClick={() => setRotateDeg(deg)}
+                >
+                  <strong>{label}</strong>
+                </button>
+              ))}
+            </div>
+
+            <label className="cs-field">
+              <span>Hapus Halaman (Opsional{targetPages ? `, total ${targetPages} hal` : ''})</span>
+              <input
+                type="text"
+                value={removeExpr}
+                onChange={(e) => setRemoveExpr(e.target.value)}
+                placeholder="Kosongkan jika tidak hapus, mis: 2, 4"
+              />
+            </label>
+
+            <button
+              type="button"
+              className="kd-save-primary-btn"
+              disabled={!targetPdf || busy}
+              onClick={() => void handleRunOrganize()}
+            >
+              <Download size={16} />
+              <span>{busy ? 'Memproses...' : 'Terapkan & Unduh PDF'}</span>
+            </button>
+          </div>
+        )}
+
         {/* === WATERMARK PDF === */}
         {tool === 'watermark' && (
           <div className="kd-tool-body">
-            <input
-              ref={singlePdfRef}
-              type="file"
-              accept="application/pdf,.pdf"
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) setTargetPdf(f);
-                e.target.value = '';
-              }}
-            />
-
-            {!targetPdf ? (
-              <div className="kd-tool-drop" onClick={() => singlePdfRef.current?.click()}>
-                <Shield size={28} />
-                <strong>Pilih File PDF</strong>
-                <span>Tambahkan teks pengaman miring di semua halaman</span>
-              </div>
-            ) : (
-              <div className="cs-file-pill-bar">
-                <div className="cs-file-pill-info">
-                  <CheckCircle2 size={16} className="cs-teal-icon" />
-                  <strong>{targetPdf.name}</strong>
-                </div>
-                <button
-                  type="button"
-                  className="cs-btn cs-btn-ghost cs-btn-sm"
-                  onClick={() => singlePdfRef.current?.click()}
-                >
-                  Ganti
-                </button>
-              </div>
+            {renderSinglePdfPicker(
+              Shield,
+              'Pilih File PDF',
+              'Pasang teks pelindung di setiap halaman dokumen',
             )}
 
             <label className="cs-field">
@@ -413,7 +586,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
             </label>
 
             <div className="kd-preset-row">
-              {['HANYA UNTUK VERIFIKASI', 'CONFIDENTIAL', 'SALINAN / COPY'].map((preset) => (
+              {['HANYA UNTUK VERIFIKASI', 'CONFIDENTIAL', 'SALINAN'].map((preset) => (
                 <button
                   key={preset}
                   type="button"
@@ -423,6 +596,46 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
                   {preset}
                 </button>
               ))}
+            </div>
+
+            <div className="kd-wm-options">
+              <div className="kd-preset-row">
+                {(
+                  [
+                    ['diagonal', 'Diagonal'],
+                    ['center', 'Tengah'],
+                    ['footer', 'Bawah'],
+                  ] as [WatermarkPosition, string][]
+                ).map(([pos, label]) => (
+                  <button
+                    key={pos}
+                    type="button"
+                    className={`kd-preset-chip ${watermarkPosition === pos ? 'active' : ''}`}
+                    onClick={() => setWatermarkPosition(pos)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="kd-preset-row">
+                {(
+                  [
+                    ['blue', 'Biru'],
+                    ['red', 'Merah'],
+                    ['gray', 'Abu-abu'],
+                  ] as [WatermarkColor, string][]
+                ).map(([col, label]) => (
+                  <button
+                    key={col}
+                    type="button"
+                    className={`kd-preset-chip ${watermarkColor === col ? 'active' : ''}`}
+                    onClick={() => setWatermarkColor(col)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <label className="cs-field">
@@ -444,91 +657,8 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               onClick={() => void handleRunWatermark()}
             >
               <Download size={16} />
-              <span>{busy ? 'Memproses...' : 'Pasang Watermark & Unduh PDF'}</span>
+              <span>{busy ? 'Memproses...' : 'Pasang Watermark & Unduh'}</span>
             </button>
-          </div>
-        )}
-
-        {/* === SCAN KTP 2 SISI -> 1 HALAMAN A4 === */}
-        {tool === 'ktp' && (
-          <div className="kd-tool-body">
-            <input
-              ref={frontKtpRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) setKtpFront(f);
-                e.target.value = '';
-              }}
-            />
-            <input
-              ref={backKtpRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) setKtpBack(f);
-                e.target.value = '';
-              }}
-            />
-
-            <div className="kd-ktp-grid">
-              <button
-                type="button"
-                className={`kd-ktp-slot ${ktpFront ? 'filled' : ''}`}
-                onClick={() => frontKtpRef.current?.click()}
-              >
-                <CreditCard size={24} />
-                <strong>{ktpFront ? '✓ Sisi Depan Siap' : 'Foto / Pilih Depan'}</strong>
-                <span>{ktpFront ? ktpFront.name : 'Wajib diisi'}</span>
-              </button>
-
-              <button
-                type="button"
-                className={`kd-ktp-slot ${ktpBack ? 'filled' : ''}`}
-                onClick={() => backKtpRef.current?.click()}
-              >
-                <CreditCard size={24} />
-                <strong>{ktpBack ? '✓ Sisi Belakang Siap' : 'Foto / Pilih Belakang'}</strong>
-                <span>{ktpBack ? ktpBack.name : 'Opsional'}</span>
-              </button>
-            </div>
-
-            <label className="cs-field">
-              <span>Watermark Pelindung (Opsional)</span>
-              <input
-                type="text"
-                value={ktpWatermark}
-                onChange={(e) => setKtpWatermark(e.target.value)}
-                placeholder="Contoh: HANYA UNTUK VERIFIKASI BANK"
-              />
-            </label>
-
-            <div className="cs-conv-actions">
-              <button
-                type="button"
-                className="cs-btn cs-btn-secondary"
-                disabled={!ktpFront || busy}
-                onClick={() => void handleRunKtp('jpg')}
-              >
-                <Download size={15} />
-                <span>{busy ? '...' : 'Unduh A4 JPG'}</span>
-              </button>
-              <button
-                type="button"
-                className="cs-btn cs-btn-primary"
-                disabled={!ktpFront || busy}
-                onClick={() => void handleRunKtp('pdf')}
-              >
-                <Download size={15} />
-                <span>{busy ? 'Menyusun...' : 'Unduh A4 PDF'}</span>
-              </button>
-            </div>
           </div>
         )}
       </div>

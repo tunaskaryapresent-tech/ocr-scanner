@@ -26,7 +26,11 @@ export function countWords(text: string): number {
 export function cleanOcrText(raw: string): string {
   return raw
     .replace(/\r\n/g, '\n')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
     .replace(/-\n(?=[a-zA-Z\u00C0-\u024F])/g, '')
+    .replace(/^[|\u00A6]\s+/gm, '')
+    .replace(/\s+[|\u00A6]$/gm, '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/[ \t]{2,}/g, ' ')
@@ -49,14 +53,15 @@ export async function cancelActiveOcr(): Promise<void> {
 }
 
 /**
- * Prepares an OCR-optimized canvas:
- * - Upscales small photos so character height reaches ~30px+ (dramatically improves Tesseract accuracy)
- * - Adds a crisp 24px white quiet-zone border around the page so edge letters never get clipped
+ * Prepares a high-accuracy OCR canvas:
+ * - Upscales small photos so character height reaches ~30-38px (300 DPI equivalent)
+ * - Boosts faint text legibility via gentle luminance normalization (keeps pure white paper & crisp dark strokes)
+ * - Adds a 32px white quiet-zone border so edge lines & Kop Surat never get clipped
  */
 function prepareOcrCanvas(sourceCanvas: HTMLCanvasElement): { canvas: HTMLCanvasElement; pad: number } {
-  const pad = 24;
+  const pad = 32;
   const maxDim = Math.max(sourceCanvas.width, sourceCanvas.height);
-  const scale = maxDim < 1400 ? Math.min(2.0, 1650 / Math.max(1, maxDim)) : 1;
+  const scale = maxDim < 1800 ? Math.min(2.2, 2000 / Math.max(1, maxDim)) : 1;
   const targetW = Math.round(sourceCanvas.width * scale);
   const targetH = Math.round(sourceCanvas.height * scale);
 
@@ -71,6 +76,47 @@ function prepareOcrCanvas(sourceCanvas: HTMLCanvasElement): { canvas: HTMLCanvas
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(sourceCanvas, pad, pad, targetW, targetH);
+
+  // Adaptive contrast stretch on content area to lift faint ink without destroying logos/stamps
+  const imgData = ctx.getImageData(pad, pad, targetW, targetH);
+  const d = imgData.data;
+  const hist = new Uint32Array(256);
+  const totalPx = targetW * targetH;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+    hist[lum]++;
+  }
+  let lo = 0;
+  let hi = 255;
+  let acc = 0;
+  const loTarget = totalPx * 0.015;
+  const hiTarget = totalPx * 0.94;
+  for (let b = 0; b < 256; b++) {
+    acc += hist[b];
+    if (acc >= loTarget) {
+      lo = b;
+      break;
+    }
+  }
+  acc = 0;
+  for (let b = 0; b < 256; b++) {
+    acc += hist[b];
+    if (acc >= hiTarget) {
+      hi = b;
+      break;
+    }
+  }
+
+  const span = hi - lo;
+  if (span > 25 && (lo > 18 || hi < 242)) {
+    const invSpan = 255 / span;
+    for (let i = 0; i < d.length; i += 4) {
+      d[i] = Math.max(0, Math.min(255, Math.round((d[i] - lo) * invSpan)));
+      d[i + 1] = Math.max(0, Math.min(255, Math.round((d[i + 1] - lo) * invSpan)));
+      d[i + 2] = Math.max(0, Math.min(255, Math.round((d[i + 2] - lo) * invSpan)));
+    }
+    ctx.putImageData(imgData, pad, pad);
+  }
 
   return { canvas: out, pad };
 }
@@ -168,7 +214,8 @@ export async function runOcrOnCanvas(
 
   onProgress({ status: 'Menyusun kop surat, garis & tata letak...', progress: 98 });
 
-  const text = (data.text || '').trim();
+  const rawText = (data.text || '').trim();
+  const text = cleanOcrText(rawText);
   const structured = await buildStructuredDocumentFromOcr(ocrCanvas, data.blocks, text, pad);
   const durationMs = Math.round(performance.now() - startedAt);
   onProgress({ status: 'Selesai', progress: 100 });

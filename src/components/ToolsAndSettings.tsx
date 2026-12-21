@@ -1,20 +1,24 @@
 import {
-  CheckCircle2,
+  Bell,
+  BellOff,
   ChevronRight,
-  CreditCard,
   Crown,
   FilePlus2,
   FileSpreadsheet,
+  Infinity as InfinityIcon,
   KeyRound,
   Layers,
   Minimize2,
   Moon,
+  RotateCw,
+  Scissors,
   Shield,
-  Sparkles,
+  Smartphone,
   Sun,
   Trash2,
   Wifi,
   WifiOff,
+  Wrench,
 } from 'lucide-react';
 import {
   FILTER_OPTIONS,
@@ -22,6 +26,7 @@ import {
   type FilterMode,
   type OcrLanguage,
 } from '../types/ocr';
+import type { DeviceInfo } from '../utils/deviceNotifier';
 import {
   FREE_MONTHLY_LIMIT,
   formatIndonesianDate,
@@ -37,11 +42,10 @@ interface ToolsViewProps {
   onOpenPdfConverter: () => void;
   onOpenSmartTool: (tool: SmartPdfToolType) => void;
   onOpenBatchCamera: () => void;
-  onLoadSample: () => void;
 }
 
 /**
- * Tab 3 — KlikDo Pintar & Pro: Free vs Pro PDF toolkit + PDF->Word/Excel converter.
+ * Tab 3 — KlikDo Pro & Alat PDF Lengkap (Clean, Airy, Launch-Ready).
  */
 export function ToolsView({
   license,
@@ -50,35 +54,39 @@ export function ToolsView({
   onOpenPdfConverter,
   onOpenSmartTool,
   onOpenBatchCamera,
-  onLoadSample,
 }: ToolsViewProps) {
   const isPro = license.isPro;
 
   return (
     <div className="kd-pro-view">
-      <div className="kd-pro-hero">
-        <div className="kd-pro-crown">
-          <Crown size={30} />
+      <div className="kd-pro-hero compact">
+        <div className="kd-pro-hero-head">
+          <div className="kd-pro-crown sm">
+            <Crown size={26} />
+          </div>
+          <div className="kd-pro-hero-copy">
+            <h2>{isPro ? 'KlikDo Pro Aktif' : 'KlikDo Pro'}</h2>
+            <p>
+              {isPro
+                ? license.plan === 'lifetime'
+                  ? 'Aktif Selamanya • Semua fitur & Offline terbuka'
+                  : `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
+                : `Kuota gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini`}
+            </p>
+          </div>
         </div>
-        <h2>{isPro ? 'KlikDo Pro Aktif' : 'KlikDo Pro'}</h2>
-        <p>
-          {isPro
-            ? license.plan === 'lifetime'
-              ? 'Lisensi Selamanya aktif — semua alat PDF, OCR Kop Surat & Mode Offline terbuka!'
-              : `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'} — bebas batas, HD & bisa offline!`
-            : `Gratis ${FREE_MONTHLY_LIMIT} dok/bln (${usage.count}/${FREE_MONTHLY_LIMIT} terpakai). Upgrade Pro mulai Rp 5.000/bln atau Rp 100.000 selamanya!`}
-        </p>
 
-        <ul className="kd-pro-perks">
-          <li>
-            <CheckCircle2 size={17} />
-            <span>Tanpa batas 20 dok/bln — PDF HD jernih & bebas watermark selamanya</span>
-          </li>
-          <li>
-            <CheckCircle2 size={17} />
-            <span>PDF → Word/Excel, OCR Kop Surat, Kompres, KTP A4 & 100% Offline</span>
-          </li>
-        </ul>
+        <div className="kd-pro-pill-row">
+          <span>
+            <InfinityIcon size={13} /> Tanpa Batas
+          </span>
+          <span>
+            <Wrench size={13} /> Alat PDF Pro
+          </span>
+          <span>
+            <WifiOff size={13} /> Mode Offline
+          </span>
+        </div>
 
         {isPro ? (
           <button type="button" className="kd-gold-cta" onClick={onOpenPdfConverter}>
@@ -93,52 +101,66 @@ export function ToolsView({
             onClick={() => onOpenUpgradeModal('plans')}
           >
             <Crown size={18} />
-            <span>Upgrade Pro • Rp 5.000/bln</span>
+            <span>Upgrade • Mulai Rp 5.000/bln</span>
             <ChevronRight size={18} />
           </button>
         )}
 
         <div className="kd-pro-sub-btns">
           {!isPro ? (
-            <>
-              <button
-                type="button"
-                className="kd-pro-glass-btn"
-                onClick={() => onOpenUpgradeModal('activate')}
-              >
-                <KeyRound size={15} />
-                <span>Masukkan Kode Pro</span>
-              </button>
-              <button type="button" className="kd-pro-glass-btn" onClick={onOpenPdfConverter}>
-                <FileSpreadsheet size={15} />
-                <span>PDF → Word/Excel</span>
-              </button>
-            </>
+            <button
+              type="button"
+              className="kd-pro-glass-btn"
+              onClick={() => onOpenUpgradeModal('activate')}
+            >
+              <KeyRound size={15} />
+              <span>Sudah Punya Kode? Aktivasi</span>
+            </button>
           ) : (
-            <>
-              <button type="button" className="kd-pro-glass-btn" onClick={onOpenBatchCamera}>
-                <Layers size={15} />
-                <span>Banyak Halaman</span>
-              </button>
-              <button type="button" className="kd-pro-glass-btn" onClick={onLoadSample}>
-                <Sparkles size={15} />
-                <span>Demo Surat</span>
-              </button>
-            </>
+            <button type="button" className="kd-pro-glass-btn" onClick={onOpenBatchCamera}>
+              <Layers size={15} />
+              <span>Scan Banyak Halaman</span>
+            </button>
           )}
         </div>
       </div>
 
+      <div className="kd-section-heading">
+        <h3>Alat PDF Lengkap</h3>
+        <span>{isPro ? 'Semua terbuka' : 'Gabung PDF gratis'}</span>
+      </div>
+
       <section className="kd-smart-grid" aria-label="Alat PDF Pintar">
         <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('merge')}>
+          <span className="kd-card-corner-badge free">GRATIS</span>
           <span className="kd-f-icon icon-blue">
             <FilePlus2 size={20} />
           </span>
           <div className="kd-f-text">
-            <strong>
-              Gabung PDF <em className="kd-free-pill">GRATIS</em>
-            </strong>
-            <span>Satukan banyak PDF</span>
+            <strong>Gabung PDF</strong>
+            <span>Satukan banyak file</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenPdfConverter}>
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
+          <span className="kd-f-icon icon-teal">
+            <FileSpreadsheet size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>PDF → Office</strong>
+            <span>Ke Word & Excel</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('split')}>
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
+          <span className="kd-f-icon icon-amber">
+            <Scissors size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Pisah PDF</strong>
+            <span>Ambil halaman</span>
           </div>
         </button>
 
@@ -147,26 +169,28 @@ export function ToolsView({
           className="kd-feature-card"
           onClick={() => onOpenSmartTool('compress')}
         >
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-red">
             <Minimize2 size={20} />
           </span>
           <div className="kd-f-text">
-            <strong>
-              Kompres PDF {!isPro && <em className="kd-pro-pill">PRO</em>}
-            </strong>
+            <strong>Kompres PDF</strong>
             <span>Perkecil ukuran</span>
           </div>
         </button>
 
-        <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('ktp')}>
+        <button
+          type="button"
+          className="kd-feature-card"
+          onClick={() => onOpenSmartTool('organize')}
+        >
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-mint">
-            <CreditCard size={20} />
+            <RotateCw size={20} />
           </span>
           <div className="kd-f-text">
-            <strong>
-              KTP 2 Sisi A4 {!isPro && <em className="kd-pro-pill">PRO</em>}
-            </strong>
-            <span>Depan & belakang</span>
+            <strong>Atur Halaman</strong>
+            <span>Putar & hapus</span>
           </div>
         </button>
 
@@ -175,14 +199,13 @@ export function ToolsView({
           className="kd-feature-card"
           onClick={() => onOpenSmartTool('watermark')}
         >
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-purple">
             <Shield size={20} />
           </span>
           <div className="kd-f-text">
-            <strong>
-              Watermark PDF {!isPro && <em className="kd-pro-pill">PRO</em>}
-            </strong>
-            <span>Pelindung dokumen</span>
+            <strong>Watermark</strong>
+            <span>Stempel pelindung</span>
           </div>
         </button>
       </section>
@@ -198,7 +221,11 @@ interface SettingsViewProps {
   license: LicenseStatus;
   usage: MonthlyUsage;
   deviceId: string;
+  deviceInfo: DeviceInfo;
   isOnline: boolean;
+  notifEnabled: boolean;
+  onToggleNotifications: () => void;
+  onTestNotification: () => void;
   onOpenUpgradeModal: (tab?: 'plans' | 'activate') => void;
   onClearLicense: () => void;
   onToggleTheme: () => void;
@@ -215,7 +242,11 @@ export function SettingsView({
   license,
   usage,
   deviceId,
+  deviceInfo,
   isOnline,
+  notifEnabled,
+  onToggleNotifications,
+  onTestNotification,
   onOpenUpgradeModal,
   onClearLicense,
   onToggleTheme,
@@ -229,7 +260,7 @@ export function SettingsView({
         <h2>Pengaturan</h2>
       </div>
 
-      {/* License & Quota Card */}
+      {/* Account & Detected Device Card */}
       <div className={`kd-license-card ${license.isPro ? 'is-pro' : ''}`}>
         <div className="kd-license-top">
           <div className="kd-license-title">
@@ -247,9 +278,9 @@ export function SettingsView({
               <span>
                 {license.isPro
                   ? license.plan === 'lifetime'
-                    ? 'Semua fitur & Mode Offline aktif permanen'
+                    ? 'Semua fitur & Mode Offline aktif'
                     : `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
-                  : `Kuota bulan ini: ${usage.count} / ${usage.limit} dokumen HD tanpa watermark`}
+                  : `Kuota bulan ini: ${usage.count} / ${usage.limit} dok`}
               </span>
             </div>
           </div>
@@ -260,13 +291,31 @@ export function SettingsView({
           </span>
         </div>
 
-        <div className="kd-license-meta">
-          <span>
-            ID Perangkat: <strong>{deviceId}</strong>
-          </span>
-          <span>
-            Mode Offline: <strong>{license.isPro ? 'Aktif (Pro)' : 'Khusus Pro'}</strong>
-          </span>
+        <div className="kd-device-detect-box">
+          <div className="kd-device-detect-head">
+            <Smartphone size={15} />
+            <strong>Perangkat Terdeteksi</strong>
+          </div>
+          <div className="kd-device-detect-grid">
+            <div>
+              <small>Perangkat</small>
+              <span>{deviceInfo.modelHint}</span>
+            </div>
+            <div>
+              <small>Mode</small>
+              <span>
+                {deviceInfo.runtime} ({deviceInfo.browser})
+              </span>
+            </div>
+            <div>
+              <small>ID Perangkat</small>
+              <span>{deviceId}</span>
+            </div>
+            <div>
+              <small>Mode Offline</small>
+              <span>{license.isPro ? 'Aktif (Pro)' : 'Khusus Pro'}</span>
+            </div>
+          </div>
         </div>
 
         <div className="kd-license-actions">
@@ -276,7 +325,7 @@ export function SettingsView({
             onClick={() => onOpenUpgradeModal('plans')}
           >
             <Crown size={14} />
-            <span>{license.isPro ? 'Detail / Perpanjang' : 'Upgrade Pro (Rp 5rb)'}</span>
+            <span>{license.isPro ? 'Detail Paket' : 'Upgrade Pro'}</span>
           </button>
           <button
             type="button"
@@ -284,7 +333,7 @@ export function SettingsView({
             onClick={() => onOpenUpgradeModal('activate')}
           >
             <KeyRound size={14} />
-            <span>{license.isPro ? 'Ganti Kode' : 'Masukkan Kode'}</span>
+            <span>{license.isPro ? 'Ganti Kode' : 'Aktivasi Kode'}</span>
           </button>
           {license.isPro && (
             <button
@@ -301,8 +350,34 @@ export function SettingsView({
       <div className="kd-settings-card">
         <div className="kd-setting-row">
           <div>
+            <strong>Notifikasi ke HP</strong>
+            <span>Kirim notifikasi saat scan, OCR & ekspor PDF selesai</span>
+          </div>
+          <div className="kd-setting-btn-group">
+            {notifEnabled && (
+              <button
+                type="button"
+                className="kd-setting-pill subtle"
+                onClick={onTestNotification}
+              >
+                <span>Tes</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className={`kd-setting-pill ${notifEnabled ? 'active' : ''}`}
+              onClick={onToggleNotifications}
+            >
+              {notifEnabled ? <Bell size={15} /> : <BellOff size={15} />}
+              <span>{notifEnabled ? 'Aktif' : 'Aktifkan'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="kd-setting-row">
+          <div>
             <strong>Tampilan Aplikasi</strong>
-            <span>Pilih tema terang biru bersih atau mode gelap</span>
+            <span>Pilih tema terang atau mode gelap</span>
           </div>
           <button type="button" className="kd-setting-pill" onClick={onToggleTheme}>
             {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
@@ -313,7 +388,7 @@ export function SettingsView({
         <div className="kd-setting-row">
           <div>
             <strong>Filter Bawaan Saat Scan</strong>
-            <span>Pilih Putih Bersih atau Tanpa Filter otomatis</span>
+            <span>Otomatis diterapkan setelah dokumen difoto</span>
           </div>
           <select
             className="kd-setting-select"
@@ -331,7 +406,7 @@ export function SettingsView({
         <div className="kd-setting-row">
           <div>
             <strong>Bahasa OCR Utama</strong>
-            <span>Digunakan saat ekstrak teks & konversi PDF scan</span>
+            <span>Bahasa pengenalan teks & struktur surat</span>
           </div>
           <select
             className="kd-setting-select"
@@ -349,7 +424,7 @@ export function SettingsView({
         <div className="kd-setting-row">
           <div>
             <strong>Riwayat Lokal ({historyCount} item)</strong>
-            <span>Semua hasil scan hanya tersimpan di browser ini</span>
+            <span>Tersimpan privat di perangkat ini saja</span>
           </div>
           <button
             type="button"
@@ -358,7 +433,7 @@ export function SettingsView({
             onClick={onClearHistory}
           >
             <Trash2 size={15} />
-            <span>Hapus Semua</span>
+            <span>Hapus</span>
           </button>
         </div>
       </div>

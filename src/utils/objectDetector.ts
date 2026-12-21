@@ -129,13 +129,92 @@ function fitBestQuadFromHull(hull: Point2D[]): DocumentQuad | null {
   return orderCornersClockwise(poly);
 }
 
-function insetQuadSlightly(quad: DocumentQuad, amount = 0.004): DocumentQuad {
+function insetQuadSlightly(quad: DocumentQuad, amount = 0.007): DocumentQuad {
   const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25;
   const cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25;
   return quad.map((p) => ({
     x: clamp01(p.x + (cx - p.x) * amount * 2),
     y: clamp01(p.y + (cy - p.y) * amount * 2),
   })) as DocumentQuad;
+}
+
+/**
+ * Refines each of the 4 quad edges by searching along its outward/inward normal
+ * in the Sobel edge map so corners align tightly with the real paper perimeter.
+ */
+function refineQuadWithEdges(
+  quad: DocumentQuad,
+  edgeMag: Uint16Array,
+  w: number,
+  h: number,
+): DocumentQuad {
+  const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25;
+  const cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25;
+
+  const sampleEdge = (nx: number, ny: number): number => {
+    const px = Math.max(1, Math.min(w - 2, Math.round(nx * (w - 1))));
+    const py = Math.max(1, Math.min(h - 2, Math.round(ny * (h - 1))));
+    return edgeMag[py * w + px];
+  };
+
+  // Evaluate subtle shifts along each side's normal (-0.014 .. +0.014)
+  const sideShifts = [0, 0, 0, 0];
+  const normals: { x: number; y: number }[] = [];
+
+  for (let s = 0; s < 4; s++) {
+    const a = quad[s];
+    const b = quad[(s + 1) % 4];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    let nx = -dy / len;
+    let ny = dx / len;
+    // Point normal outward from center
+    const midX = (a.x + b.x) * 0.5;
+    const midY = (a.y + b.y) * 0.5;
+    if (nx * (midX - cx) + ny * (midY - cy) < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    normals.push({ x: nx, y: ny });
+
+    let bestShift = 0;
+    let bestScore = -1;
+    for (let step = -5; step <= 4; step++) {
+      const shift = step * 0.0028;
+      let score = 0;
+      const samples = 14;
+      for (let k = 2; k <= samples - 2; k++) {
+        const t = k / samples;
+        const px = a.x + dx * t + nx * shift;
+        const py = a.y + dy * t + ny * shift;
+        score += sampleEdge(px, py);
+      }
+      // Slight preference toward tiny inward cleanliness if tied
+      const bias = 1 - Math.abs(step) * 0.02;
+      if (score * bias > bestScore) {
+        bestScore = score * bias;
+        bestShift = shift;
+      }
+    }
+    sideShifts[s] = bestScore > 220 ? bestShift : 0;
+  }
+
+  // Shift each vertex by the average of its two adjacent sides' normal offsets
+  const refined = quad.map((pt, i) => {
+    const prevSide = (i + 3) % 4;
+    const nextSide = i;
+    const ox =
+      normals[prevSide].x * sideShifts[prevSide] + normals[nextSide].x * sideShifts[nextSide];
+    const oy =
+      normals[prevSide].y * sideShifts[prevSide] + normals[nextSide].y * sideShifts[nextSide];
+    return {
+      x: clamp01(pt.x + ox * 0.65),
+      y: clamp01(pt.y + oy * 0.65),
+    };
+  }) as DocumentQuad;
+
+  return hasValidQuadGeometry(refined) ? insetQuadSlightly(refined, 0.006) : quad;
 }
 
 function morphBinary(mask: Uint8Array, w: number, h: number, mode: 'erode' | 'dilate'): Uint8Array {
@@ -542,15 +621,26 @@ export function detectDocumentQuadFromRgba(
     }
   }
 
-  // Pick the higher-confidence valid candidate between Pass 1 (Color ΔE) and Pass 2 (Edge Contour)
+  // Pick the higher-confidence valid candidate between Pass 1 (Color ΔE) and Pass 2 (Edge Contour),
+  // then snap corners tightly onto the true paper border for straight, clean alignment!
+  let chosen: DocumentQuad | null = null;
   if (colorCandidate && edgeCandidate) {
+    chosen =
+      colorCandidate.score >= edgeCandidate.score * 0.92
+        ? colorCandidate.quad
+        : edgeCandidate.quad;
+  } else if (colorCandidate) {
+    chosen = colorCandidate.quad;
+  } else if (edgeCandidate) {
+    chosen = edgeCandidate.quad;
+  }
+
+  if (chosen) {
     return {
-      quad: colorCandidate.score >= edgeCandidate.score * 0.92 ? colorCandidate.quad : edgeCandidate.quad,
+      quad: refineQuadWithEdges(chosen, edgeMag, w, h),
       detected: true,
     };
   }
-  if (colorCandidate) return { quad: colorCandidate.quad, detected: true };
-  if (edgeCandidate) return { quad: edgeCandidate.quad, detected: true };
 
   return { quad: FULL_QUAD, detected: false };
 }

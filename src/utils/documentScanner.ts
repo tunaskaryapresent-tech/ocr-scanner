@@ -70,7 +70,7 @@ export function detectDocumentQuad(
   img: HTMLImageElement,
   rotation: 0 | 90 | 180 | 270 = 0,
 ): { quad: DocumentQuad; detected: boolean } {
-  const workCanvas = renderRotatedCanvas(img, rotation, 280);
+  const workCanvas = renderRotatedCanvas(img, rotation, 380);
   const w = workCanvas.width;
   const h = workCanvas.height;
   const ctx = workCanvas.getContext('2d', { willReadFrequently: true });
@@ -185,8 +185,21 @@ function warpPerspectiveQuad(sourceCanvas: HTMLCanvasElement, quad: DocumentQuad
   ];
 
   const dist = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y);
-  const outW = Math.max(40, Math.round(Math.max(dist(pxQuad[0], pxQuad[1]), dist(pxQuad[3], pxQuad[2]))));
-  const outH = Math.max(40, Math.round(Math.max(dist(pxQuad[0], pxQuad[3]), dist(pxQuad[1], pxQuad[2]))));
+  const topW = dist(pxQuad[0], pxQuad[1]);
+  const botW = dist(pxQuad[3], pxQuad[2]);
+  const leftH = dist(pxQuad[0], pxQuad[3]);
+  const rightH = dist(pxQuad[1], pxQuad[2]);
+
+  // Compensate mild perspective foreshortening when a sheet is photographed at an angle
+  const maxW = Math.max(topW, botW);
+  const minW = Math.min(topW, botW);
+  const maxH = Math.max(leftH, rightH);
+  const minH = Math.min(leftH, rightH);
+  const tiltFactorY = maxW > 1 ? Math.min(1.22, Math.max(1, 1 + ((maxW - minW) / maxW) * 0.45)) : 1;
+  const tiltFactorX = maxH > 1 ? Math.min(1.22, Math.max(1, 1 + ((maxH - minH) / maxH) * 0.45)) : 1;
+
+  const outW = Math.max(40, Math.round(maxW * tiltFactorX));
+  const outH = Math.max(40, Math.round(maxH * tiltFactorY));
 
   const H = solveHomography(pxQuad, outW - 1, outH - 1);
 
@@ -492,7 +505,8 @@ export function renderDocumentCanvas(
       }
       applyCleanEdgeSharpen(data, w, h, 0.32);
     } else {
-      // CamScanner-grade "Putih Bersih" for white/cream paper: pure #FFFFFF paper, zero shadows, crisp ink & color stamps
+      // Pro Studio "Putih Bersih" for white/cream paper:
+      // Pure #FFFFFF shadow-free background, deep crisp black ink, vivid preserved colored stamps/logos
       for (let y = 0; y < h; y++) {
         const v = y * invH;
         const row = y * w * 4;
@@ -500,9 +514,9 @@ export function renderDocumentCanvas(
           const u = x * invW;
           const i = row + x * 4;
 
-          const lr = Math.max(60, sampleBilinear(bgR, sw, sh, u, v));
-          const lg = Math.max(60, sampleBilinear(bgG, sw, sh, u, v));
-          const lb = Math.max(60, sampleBilinear(bgB, sw, sh, u, v));
+          const lr = Math.max(55, sampleBilinear(bgR, sw, sh, u, v));
+          const lg = Math.max(55, sampleBilinear(bgG, sw, sh, u, v));
+          const lb = Math.max(55, sampleBilinear(bgB, sw, sh, u, v));
 
           let r = Math.min(255, (data[i] / lr) * 255);
           let g = Math.min(255, (data[i + 1] / lg) * 255);
@@ -513,24 +527,26 @@ export function renderDocumentCanvas(
           const chroma = mx - mn;
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-          if (lum > 212 && chroma < 38) {
-            const whiteMix = smoothstep(212, 238, lum);
+          if (lum > 206 && chroma < 42) {
+            // Pull near-white paper & faint creases cleanly to spotless #FFFFFF
+            const whiteMix = smoothstep(206, 232, lum);
             r = r + (255 - r) * whiteMix;
             g = g + (255 - g) * whiteMix;
             b = b + (255 - b) * whiteMix;
-          } else if (lum < 210) {
+          } else if (lum < 208) {
+            // Deepen dark ink & fine lines for high-contrast readability
             const norm = lum / 255;
-            const targetLum = Math.pow(norm, 1.38) * 255;
+            const targetLum = Math.pow(norm, 1.48) * 255;
             const scale = lum > 1 ? targetLum / lum : 0;
             r = r * scale;
             g = g * scale;
             b = b * scale;
 
-            if (chroma > 22) {
+            if (chroma > 20) {
               const avg = (r + g + b) / 3;
-              r = avg + (r - avg) * 1.18;
-              g = avg + (g - avg) * 1.18;
-              b = avg + (b - avg) * 1.18;
+              r = avg + (r - avg) * 1.24;
+              g = avg + (g - avg) * 1.24;
+              b = avg + (b - avg) * 1.24;
             }
           }
 
@@ -539,10 +555,10 @@ export function renderDocumentCanvas(
           data[i + 2] = clampByte(b);
         }
       }
-      applyCleanEdgeSharpen(data, w, h, 0.35);
+      applyCleanEdgeSharpen(data, w, h, 0.42);
     }
   } else if (filter === 'color') {
-    // Gentle clean document lighting lift preserving natural photo appearance
+    // Daylight Studio Enhance: balanced shadow lift + crisp contrast + natural vivid colors
     for (let y = 0; y < h; y++) {
       const v = y * invH;
       const row = y * w * 4;
@@ -550,20 +566,29 @@ export function renderDocumentCanvas(
         const u = x * invW;
         const i = row + x * 4;
 
-        const lr = Math.max(70, sampleBilinear(bgR, sw, sh, u, v));
-        const lg = Math.max(70, sampleBilinear(bgG, sw, sh, u, v));
-        const lb = Math.max(70, sampleBilinear(bgB, sw, sh, u, v));
+        const lr = Math.max(65, sampleBilinear(bgR, sw, sh, u, v));
+        const lg = Math.max(65, sampleBilinear(bgG, sw, sh, u, v));
+        const lb = Math.max(65, sampleBilinear(bgB, sw, sh, u, v));
 
-        const r = data[i] * (1 + (250 / lr - 1) * 0.58);
-        const g = data[i + 1] * (1 + (250 / lg - 1) * 0.58);
-        const b = data[i + 2] * (1 + (250 / lb - 1) * 0.58);
+        let r = data[i] * (1 + (252 / lr - 1) * 0.68);
+        let g = data[i + 1] * (1 + (252 / lg - 1) * 0.68);
+        let b = data[i + 2] * (1 + (252 / lb - 1) * 0.68);
+
+        // Gentle S-curve clarity & subtle saturation boost
+        const avg = (r + g + b) / 3;
+        r = (r - 128) * 1.07 + 128;
+        g = (g - 128) * 1.07 + 128;
+        b = (b - 128) * 1.07 + 128;
+        r = avg + (r - avg) * 1.12;
+        g = avg + (g - avg) * 1.12;
+        b = avg + (b - avg) * 1.12;
 
         data[i] = clampByte(r);
         data[i + 1] = clampByte(g);
         data[i + 2] = clampByte(b);
       }
     }
-    applyCleanEdgeSharpen(data, w, h, 0.22);
+    applyCleanEdgeSharpen(data, w, h, 0.28);
   } else if (filter === 'grayscale') {
     // Spotless pure white paper + smooth high-clarity grayscale ink
     for (let y = 0; y < h; y++) {
@@ -573,19 +598,19 @@ export function renderDocumentCanvas(
         const u = x * invW;
         const i = row + x * 4;
 
-        const lr = Math.max(60, sampleBilinear(bgR, sw, sh, u, v));
-        const lg = Math.max(60, sampleBilinear(bgG, sw, sh, u, v));
-        const lb = Math.max(60, sampleBilinear(bgB, sw, sh, u, v));
+        const lr = Math.max(55, sampleBilinear(bgR, sw, sh, u, v));
+        const lg = Math.max(55, sampleBilinear(bgG, sw, sh, u, v));
+        const lb = Math.max(55, sampleBilinear(bgB, sw, sh, u, v));
 
         const r = Math.min(255, (data[i] / lr) * 255);
         const g = Math.min(255, (data[i + 1] / lg) * 255);
         const b = Math.min(255, (data[i + 2] / lb) * 255);
         let lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-        if (lum > 214) {
-          lum = lum + (255 - lum) * smoothstep(214, 238, lum);
+        if (lum > 208) {
+          lum = lum + (255 - lum) * smoothstep(208, 232, lum);
         } else {
-          lum = Math.pow(lum / 255, 1.32) * 255;
+          lum = Math.pow(lum / 255, 1.42) * 255;
         }
 
         const byte = clampByte(lum);
@@ -594,9 +619,9 @@ export function renderDocumentCanvas(
         data[i + 2] = byte;
       }
     }
-    applyCleanEdgeSharpen(data, w, h, 0.28);
+    applyCleanEdgeSharpen(data, w, h, 0.36);
   } else if (filter === 'bw') {
-    // Anti-aliased laser-print Black & White (crisp pure white paper + smooth sharp black text, zero fax speckles!)
+    // Laser-Scan Black & White (pure snow-white paper + razor-sharp smooth dark ink, zero fax speckles)
     for (let y = 0; y < h; y++) {
       const v = y * invH;
       const row = y * w * 4;
@@ -604,23 +629,23 @@ export function renderDocumentCanvas(
         const u = x * invW;
         const i = row + x * 4;
 
-        const lr = Math.max(60, sampleBilinear(bgR, sw, sh, u, v));
-        const lg = Math.max(60, sampleBilinear(bgG, sw, sh, u, v));
-        const lb = Math.max(60, sampleBilinear(bgB, sw, sh, u, v));
+        const lr = Math.max(55, sampleBilinear(bgR, sw, sh, u, v));
+        const lg = Math.max(55, sampleBilinear(bgG, sw, sh, u, v));
+        const lb = Math.max(55, sampleBilinear(bgB, sw, sh, u, v));
 
         const r = Math.min(255, (data[i] / lr) * 255);
         const g = Math.min(255, (data[i + 1] / lg) * 255);
         const b = Math.min(255, (data[i + 2] / lb) * 255);
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-        // Smooth anti-aliased ramp from dark ink (<=145 -> 12) to spotless paper (>=208 -> 255)
-        const t = smoothstep(142, 208, lum);
-        const val = clampByte(12 + t * 243);
+        const t = smoothstep(148, 206, lum);
+        const val = clampByte(8 + t * 247);
         data[i] = val;
         data[i + 1] = val;
         data[i + 2] = val;
       }
     }
+    applyCleanEdgeSharpen(data, w, h, 0.24);
   }
 
   ctx.putImageData(imageData, 0, 0);

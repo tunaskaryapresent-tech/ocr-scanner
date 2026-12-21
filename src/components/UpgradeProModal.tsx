@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
-  CheckCircle2,
+  ChevronRight,
   Copy,
   Crown,
+  FileSpreadsheet,
+  Infinity as InfinityIcon,
   KeyRound,
   Landmark,
   MessageCircle,
   ShieldCheck,
   Sparkles,
   WifiOff,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -33,7 +36,7 @@ interface UpgradeProModalProps {
   deviceId: string;
   onLicenseActivated: (next: LicenseStatus) => void;
   onClose: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, systemTitle?: string) => void;
 }
 
 export function UpgradeProModal({
@@ -67,7 +70,7 @@ export function UpgradeProModal({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedField(field);
-      onNotify(`${label} berhasil disalin`);
+      onNotify(`${label} disalin`);
       window.setTimeout(() => setCopiedField(null), 1800);
     } catch {
       onNotify(`Salin manual: ${text}`);
@@ -82,11 +85,11 @@ export function UpgradeProModal({
       if (next.isPro) {
         onLicenseActivated(next);
         setKeyInput('');
-        onNotify(
+        const msg =
           next.plan === 'lifetime'
-            ? 'KlikDo Pro Selamanya aktif! Terima kasih!'
-            : `KlikDo Pro Bulanan aktif s/d ${next.expiresAt ? formatIndonesianDate(next.expiresAt) : ''}!`,
-        );
+            ? 'KlikDo Pro Selamanya aktif di perangkat Anda!'
+            : `KlikDo Pro aktif s/d ${next.expiresAt ? formatIndonesianDate(next.expiresAt) : ''}`;
+        onNotify(msg, 'KlikDo Pro Aktif');
         onClose();
       } else {
         setKeyError(next.error || 'Kode lisensi tidak valid.');
@@ -121,9 +124,9 @@ export function UpgradeProModal({
               <p>
                 {license.isPro
                   ? license.plan === 'lifetime'
-                    ? 'Status: Pro Selamanya Aktif'
-                    : `Status: Pro Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : ''}`
-                  : `Gratis: ${usage.count}/${FREE_MONTHLY_LIMIT} dokumen bulan ini`}
+                    ? 'Pro Selamanya Aktif'
+                    : `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : ''}`
+                  : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini`}
               </p>
             </div>
           </div>
@@ -149,7 +152,7 @@ export function UpgradeProModal({
             onClick={() => setTab('plans')}
           >
             <Crown size={15} />
-            <span>Upgrade Pro</span>
+            <span>Paket Pro</span>
           </button>
           <button
             type="button"
@@ -171,13 +174,13 @@ export function UpgradeProModal({
                 <div>
                   <strong>
                     {license.plan === 'lifetime'
-                      ? 'KlikDo Pro Selamanya Aktif!'
-                      : 'KlikDo Pro Bulanan Aktif!'}
+                      ? 'KlikDo Pro Selamanya Aktif'
+                      : 'KlikDo Pro Bulanan Aktif'}
                   </strong>
                   <span>
                     {license.plan === 'lifetime'
-                      ? 'Semua fitur PDF, OCR Kop Surat & Mode Offline terbuka selamanya.'
-                      : `Aktif sampai ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}. Anda bisa perpanjang kapan saja.`}
+                      ? 'Semua fitur PDF, OCR Rapi & Mode Offline aktif permanen.'
+                      : `Berlaku sampai ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}.`}
                   </span>
                 </div>
               </div>
@@ -190,14 +193,13 @@ export function UpgradeProModal({
                 onClick={() => setSelectedPlan('monthly')}
               >
                 <div className="kd-plan-head">
-                  <strong>Pro Bulanan</strong>
+                  <strong>Bulanan</strong>
                   <span className="kd-plan-tag">30 Hari</span>
                 </div>
                 <div className="kd-plan-price">
                   {formatRupiah(PAYMENT_CONFIG.monthlyPrice)}
-                  <small>/bulan</small>
                 </div>
-                <span className="kd-plan-desc">Ringan & bebas perpanjang kapan saja</span>
+                <span className="kd-plan-desc">Bebas perpanjang</span>
               </button>
 
               <button
@@ -206,40 +208,40 @@ export function UpgradeProModal({
                 onClick={() => setSelectedPlan('lifetime')}
               >
                 <div className="kd-plan-head">
-                  <strong>Pro Selamanya</strong>
+                  <strong>Selamanya</strong>
                   <span className="kd-plan-tag best">HEMAT</span>
                 </div>
                 <div className="kd-plan-price">
                   {formatRupiah(PAYMENT_CONFIG.lifetimePrice)}
-                  <small> sekali</small>
                 </div>
-                <span className="kd-plan-desc">Bayar sekali, aktif terus tanpa bulanan</span>
+                <span className="kd-plan-desc">Bayar 1x aktif terus</span>
               </button>
             </div>
 
-            <ul className="kd-pro-checklist">
-              <li>
-                <CheckCircle2 size={15} />
-                <span>Tanpa batas 20 dokumen/bln — bebas watermark & PDF HD selamanya</span>
-              </li>
-              <li>
-                <CheckCircle2 size={15} />
-                <span>Buka PDF → Word & Excel + OCR Tata Letak Kop Surat, Garis & Tabel</span>
-              </li>
-              <li>
-                <CheckCircle2 size={15} />
-                <span>Buka Kompres PDF, KTP 2 Sisi A4 & Watermark Dokumen</span>
-              </li>
-              <li>
+            <div className="kd-pro-benefit-grid">
+              <div className="kd-pro-benefit-chip">
+                <InfinityIcon size={15} />
+                <span>Tanpa Batas & HD</span>
+              </div>
+              <div className="kd-pro-benefit-chip">
+                <FileSpreadsheet size={15} />
+                <span>PDF → Word & Excel</span>
+              </div>
+              <div className="kd-pro-benefit-chip">
+                <Wrench size={15} />
+                <span>Semua Alat PDF</span>
+              </div>
+              <div className="kd-pro-benefit-chip">
                 <WifiOff size={15} />
-                <span>Mode 100% Offline (scan, edit & OCR tanpa internet di HP/APK)</span>
-              </li>
-            </ul>
+                <span>100% Mode Offline</span>
+              </div>
+            </div>
 
             <div className="kd-pay-card">
               <div className="kd-pay-header">
-                <Landmark size={16} />
-                <strong>Cara Pembayaran via Transfer {PAYMENT_CONFIG.bankName}</strong>
+                <Landmark size={15} />
+                <strong>Transfer {PAYMENT_CONFIG.bankName}</strong>
+                <span className="kd-pay-nominal">{formatRupiah(selectedPrice)}</span>
               </div>
 
               <div className="kd-pay-row">
@@ -259,13 +261,13 @@ export function UpgradeProModal({
                   }
                 >
                   {copiedField === 'rek' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedField === 'rek' ? 'Tersalin' : 'Salin'}</span>
+                  <span>{copiedField === 'rek' ? 'Disalin' : 'Salin'}</span>
                 </button>
               </div>
 
               <div className="kd-pay-row">
                 <div>
-                  <small>ID Perangkat Anda (otomatis terisi di WA)</small>
+                  <small>ID Perangkat Anda</small>
                   <strong>{deviceId}</strong>
                 </div>
                 <button
@@ -274,20 +276,9 @@ export function UpgradeProModal({
                   onClick={() => void copyText(deviceId, 'device', 'ID Perangkat')}
                 >
                   {copiedField === 'device' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedField === 'device' ? 'Tersalin' : 'Salin'}</span>
+                  <span>{copiedField === 'device' ? 'Disalin' : 'Salin'}</span>
                 </button>
               </div>
-
-              <p className="kd-pay-steps">
-                1. Transfer <strong>{formatRupiah(selectedPrice)}</strong> ke{' '}
-                <strong>
-                  {PAYMENT_CONFIG.bankName} {PAYMENT_CONFIG.accountNumber}
-                </strong>
-                .<br />
-                2. Klik tombol WhatsApp di bawah untuk kirim bukti transfer.<br />
-                3. Anda langsung menerima <strong>Kode Aktivasi Pro</strong> lalu masukkan di tab{' '}
-                <strong>Aktivasi Kode</strong>.
-              </p>
 
               <a
                 href={waUrl}
@@ -295,8 +286,11 @@ export function UpgradeProModal({
                 rel="noopener noreferrer"
                 className="kd-wa-cta"
               >
-                <MessageCircle size={18} />
-                <span>Konfirmasi Bayar via WhatsApp ({PAYMENT_CONFIG.whatsappDisplay})</span>
+                <span className="kd-wa-cta-icon">
+                  <MessageCircle size={18} />
+                </span>
+                <span className="kd-wa-cta-text">Konfirmasi via WhatsApp</span>
+                <ChevronRight size={18} />
               </a>
             </div>
           </div>
@@ -313,12 +307,12 @@ export function UpgradeProModal({
                 onClick={() => void copyText(deviceId, 'device', 'ID Perangkat')}
               >
                 {copiedField === 'device' ? <Check size={14} /> : <Copy size={14} />}
-                <span>{copiedField === 'device' ? 'Tersalin' : 'Salin'}</span>
+                <span>{copiedField === 'device' ? 'Disalin' : 'Salin'}</span>
               </button>
             </div>
 
             <label className="cs-field">
-              <span>Tempel Kode Aktivasi KlikDo Pro (berfungsi 100% offline)</span>
+              <span>Kode Aktivasi Pro (Bisa Offline)</span>
               <textarea
                 className="kd-key-textarea"
                 rows={4}
@@ -327,7 +321,7 @@ export function UpgradeProModal({
                   setKeyInput(e.target.value);
                   setKeyError(null);
                 }}
-                placeholder="KD1.eyJwIjoibCIsImUiOm51bGx9...."
+                placeholder="Tempel kode KD1.... di sini"
                 spellCheck={false}
               />
             </label>
@@ -341,13 +335,8 @@ export function UpgradeProModal({
               onClick={() => void handleActivate()}
             >
               <KeyRound size={17} />
-              <span>{activating ? 'Memverifikasi...' : 'Aktifkan KlikDo Pro Sekarang'}</span>
+              <span>{activating ? 'Memverifikasi...' : 'Aktifkan KlikDo Pro'}</span>
             </button>
-
-            <p className="kd-pay-steps" style={{ textAlign: 'center' }}>
-              Belum punya kode? Pindah ke tab <strong>Upgrade Pro</strong> untuk transfer via{' '}
-              {PAYMENT_CONFIG.bankName} mulai {formatRupiah(PAYMENT_CONFIG.monthlyPrice)}/bulan.
-            </p>
           </div>
         )}
       </div>

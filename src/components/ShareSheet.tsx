@@ -39,7 +39,7 @@ interface ShareSheetProps {
   onOpenOcr: () => void;
   onDocumentExported: () => void;
   onRequirePro: (reason: string) => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, systemTitle?: string) => void;
 }
 
 export function ShareSheet({
@@ -91,8 +91,9 @@ export function ShareSheet({
       onDocumentExported();
       onNotify(
         freeLimitDegraded
-          ? `Tersimpan ${safeTitle}.pdf (mode kuota gratis habis — ber-watermark)`
+          ? `Tersimpan ${safeTitle}.pdf (kuota gratis habis — ber-watermark)`
           : `Berhasil simpan ${safeTitle}.pdf (${pages.length} hal)`,
+        'Dokumen PDF Tersimpan',
       );
       onClose();
     } catch (err) {
