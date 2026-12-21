@@ -1,24 +1,31 @@
 import {
   Bell,
   BellOff,
+  BookOpen,
   ChevronRight,
-  Crown,
+  Clock,
+  Download,
+  FileCheck,
   FilePlus2,
   FileSpreadsheet,
   Infinity as InfinityIcon,
   KeyRound,
   Layers,
+  MessageCircle,
   Minimize2,
   Moon,
   RotateCw,
   Scissors,
   Shield,
+  ShieldCheck,
   Smartphone,
+  Sparkles,
   Sun,
   Trash2,
   Wifi,
   WifiOff,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import {
   FILTER_OPTIONS,
@@ -29,15 +36,21 @@ import {
 import type { DeviceInfo } from '../utils/deviceNotifier';
 import {
   FREE_MONTHLY_LIMIT,
+  PAYMENT_CONFIG,
+  TRIAL_DURATION_DAYS,
+  buildWhatsAppSupportUrl,
   formatIndonesianDate,
+  formatTrialRemaining,
   type LicenseStatus,
   type MonthlyUsage,
 } from '../utils/licenseManager';
+import type { LegalDocKind } from './LegalHelpModal';
 import type { SmartPdfToolType } from './SmartPdfToolsModal';
 
 interface ToolsViewProps {
   license: LicenseStatus;
   usage: MonthlyUsage;
+  onStartFreeTrial: () => void;
   onOpenUpgradeModal: (tab?: 'plans' | 'activate', reason?: string) => void;
   onOpenPdfConverter: () => void;
   onOpenSmartTool: (tool: SmartPdfToolType) => void;
@@ -45,33 +58,43 @@ interface ToolsViewProps {
 }
 
 /**
- * Tab 3 — KlikDo Pro & Alat PDF Lengkap (Clean, Airy, Launch-Ready).
+ * Tab 3 — KlikDo Pintar & Pro (Clean, Modern, No Crown Icon).
  */
 export function ToolsView({
   license,
   usage,
+  onStartFreeTrial,
   onOpenUpgradeModal,
   onOpenPdfConverter,
   onOpenSmartTool,
   onOpenBatchCamera,
 }: ToolsViewProps) {
   const isPro = license.isPro;
+  const canTrial = !isPro && !license.trialUsed;
 
   return (
     <div className="kd-pro-view">
       <div className="kd-pro-hero compact">
         <div className="kd-pro-hero-head">
-          <div className="kd-pro-crown sm">
-            <Crown size={26} />
+          <div className="kd-pro-emblem">
+            {isPro ? <ShieldCheck size={24} /> : <Sparkles size={24} />}
           </div>
           <div className="kd-pro-hero-copy">
-            <h2>{isPro ? 'KlikDo Pro Aktif' : 'KlikDo Pro'}</h2>
+            <h2>
+              {license.plan === 'trial'
+                ? 'Trial Pro 3 Hari'
+                : isPro
+                  ? 'KlikDo Pro Aktif'
+                  : 'KlikDo Pro'}
+            </h2>
             <p>
-              {isPro
-                ? license.plan === 'lifetime'
-                  ? 'Aktif Selamanya • Semua fitur & Offline terbuka'
-                  : `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
-                : `Kuota gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini`}
+              {license.plan === 'lifetime'
+                ? 'Aktif Selamanya • Semua fitur & Offline terbuka'
+                : license.plan === 'trial' && license.expiresAt
+                  ? `Sisa waktu: ${formatTrialRemaining(license.expiresAt)}`
+                  : isPro
+                    ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
+                    : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini`}
             </p>
           </div>
         </div>
@@ -81,7 +104,7 @@ export function ToolsView({
             <InfinityIcon size={13} /> Tanpa Batas
           </span>
           <span>
-            <Wrench size={13} /> Alat PDF Pro
+            <Wrench size={13} /> 6 Alat PDF
           </span>
           <span>
             <WifiOff size={13} /> Mode Offline
@@ -89,33 +112,49 @@ export function ToolsView({
         </div>
 
         {isPro ? (
-          <button type="button" className="kd-gold-cta" onClick={onOpenPdfConverter}>
+          <button type="button" className="kd-hero-white-cta" onClick={onOpenPdfConverter}>
             <FileSpreadsheet size={18} />
             <span>Konversi PDF → Word & Excel</span>
+            <ChevronRight size={18} />
+          </button>
+        ) : canTrial ? (
+          <button type="button" className="kd-hero-white-cta" onClick={onStartFreeTrial}>
+            <Clock size={18} />
+            <span>Coba Pro Gratis {TRIAL_DURATION_DAYS} Hari</span>
             <ChevronRight size={18} />
           </button>
         ) : (
           <button
             type="button"
-            className="kd-gold-cta"
+            className="kd-hero-white-cta"
             onClick={() => onOpenUpgradeModal('plans')}
           >
-            <Crown size={18} />
-            <span>Upgrade • Mulai Rp 5.000/bln</span>
+            <Zap size={18} />
+            <span>Upgrade Pro • Rp 5.000/bln</span>
             <ChevronRight size={18} />
           </button>
         )}
 
         <div className="kd-pro-sub-btns">
           {!isPro ? (
-            <button
-              type="button"
-              className="kd-pro-glass-btn"
-              onClick={() => onOpenUpgradeModal('activate')}
-            >
-              <KeyRound size={15} />
-              <span>Sudah Punya Kode? Aktivasi</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="kd-pro-glass-btn"
+                onClick={() => onOpenUpgradeModal('plans')}
+              >
+                <Zap size={14} />
+                <span>Lihat Paket</span>
+              </button>
+              <button
+                type="button"
+                className="kd-pro-glass-btn"
+                onClick={() => onOpenUpgradeModal('activate')}
+              >
+                <KeyRound size={14} />
+                <span>Aktivasi Kode</span>
+              </button>
+            </>
           ) : (
             <button type="button" className="kd-pro-glass-btn" onClick={onOpenBatchCamera}>
               <Layers size={15} />
@@ -224,6 +263,9 @@ interface SettingsViewProps {
   deviceInfo: DeviceInfo;
   isOnline: boolean;
   notifEnabled: boolean;
+  canInstallPwa: boolean;
+  onInstallPwa: () => void;
+  onOpenLegalDoc: (kind: LegalDocKind) => void;
   onToggleNotifications: () => void;
   onTestNotification: () => void;
   onOpenUpgradeModal: (tab?: 'plans' | 'activate') => void;
@@ -245,6 +287,9 @@ export function SettingsView({
   deviceInfo,
   isOnline,
   notifEnabled,
+  canInstallPwa,
+  onInstallPwa,
+  onOpenLegalDoc,
   onToggleNotifications,
   onTestNotification,
   onOpenUpgradeModal,
@@ -254,6 +299,8 @@ export function SettingsView({
   onDefaultLanguageChange,
   onClearHistory,
 }: SettingsViewProps) {
+  const supportUrl = buildWhatsAppSupportUrl(deviceId);
+
   return (
     <div className="kd-settings-view">
       <div className="kd-files-header">
@@ -264,23 +311,27 @@ export function SettingsView({
       <div className={`kd-license-card ${license.isPro ? 'is-pro' : ''}`}>
         <div className="kd-license-top">
           <div className="kd-license-title">
-            <span className="kd-pro-crown-mini">
-              <Crown size={18} />
+            <span className="kd-pro-icon-badge">
+              {license.isPro ? <ShieldCheck size={18} /> : <Sparkles size={18} />}
             </span>
             <div>
               <strong>
-                {license.isPro
-                  ? license.plan === 'lifetime'
-                    ? 'KlikDo Pro Selamanya'
-                    : 'KlikDo Pro Bulanan'
-                  : 'KlikDo Gratis'}
+                {license.plan === 'lifetime'
+                  ? 'KlikDo Pro Selamanya'
+                  : license.plan === 'trial'
+                    ? 'Trial KlikDo Pro (3 Hari)'
+                    : license.isPro
+                      ? 'KlikDo Pro Bulanan'
+                      : 'KlikDo Gratis'}
               </strong>
               <span>
-                {license.isPro
-                  ? license.plan === 'lifetime'
-                    ? 'Semua fitur & Mode Offline aktif'
-                    : `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
-                  : `Kuota bulan ini: ${usage.count} / ${usage.limit} dok`}
+                {license.plan === 'lifetime'
+                  ? 'Semua fitur & Mode Offline aktif permanen'
+                  : license.plan === 'trial' && license.expiresAt
+                    ? `Sisa uji coba: ${formatTrialRemaining(license.expiresAt)}`
+                    : license.isPro
+                      ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
+                      : `Kuota bulan ini: ${usage.count} / ${usage.limit} dok`}
               </span>
             </div>
           </div>
@@ -324,7 +375,7 @@ export function SettingsView({
             className="kd-btn kd-btn-primary cs-btn-sm"
             onClick={() => onOpenUpgradeModal('plans')}
           >
-            <Crown size={14} />
+            <Zap size={14} />
             <span>{license.isPro ? 'Detail Paket' : 'Upgrade Pro'}</span>
           </button>
           <button
@@ -335,7 +386,7 @@ export function SettingsView({
             <KeyRound size={14} />
             <span>{license.isPro ? 'Ganti Kode' : 'Aktivasi Kode'}</span>
           </button>
-          {license.isPro && (
+          {license.isPro && license.plan !== 'trial' && (
             <button
               type="button"
               className="cs-btn cs-btn-ghost cs-btn-sm"
@@ -347,6 +398,7 @@ export function SettingsView({
         </div>
       </div>
 
+      {/* App Preferences */}
       <div className="kd-settings-card">
         <div className="kd-setting-row">
           <div>
@@ -436,6 +488,70 @@ export function SettingsView({
             <span>Hapus</span>
           </button>
         </div>
+      </div>
+
+      {/* Official Install PWA & Download Android APK */}
+      {deviceInfo.runtime !== 'APK Android' && (
+        <div className="kd-settings-card" style={{ marginTop: '0.85rem' }}>
+          {canInstallPwa && (
+            <div className="kd-setting-row">
+              <div>
+                <strong>Pasang ke Layar Utama</strong>
+                <span>Buka KlikDo cepat seperti aplikasi asli di HP</span>
+              </div>
+              <button type="button" className="kd-btn kd-btn-primary cs-btn-sm" onClick={onInstallPwa}>
+                <Smartphone size={14} />
+                <span>Pasang</span>
+              </button>
+            </div>
+          )}
+
+          <div className="kd-setting-row">
+            <div>
+              <strong>Aplikasi Android (APK Offline)</strong>
+              <span>Unduh KlikDo-Offline.apk resmi untuk Android</span>
+            </div>
+            <a
+              href={PAYMENT_CONFIG.apkReleaseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="kd-setting-pill"
+              style={{ textDecoration: 'none' }}
+            >
+              <Download size={14} />
+              <span>Unduh APK</span>
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* Official Legal & Support Links */}
+      <div className="kd-settings-card" style={{ marginTop: '0.85rem' }}>
+        <button type="button" className="kd-link-row" onClick={() => onOpenLegalDoc('privacy')}>
+          <ShieldCheck size={17} />
+          <span>Kebijakan Privasi (100% Lokal)</span>
+          <ChevronRight size={16} />
+        </button>
+        <button type="button" className="kd-link-row" onClick={() => onOpenLegalDoc('terms')}>
+          <FileCheck size={17} />
+          <span>Syarat & Ketentuan</span>
+          <ChevronRight size={16} />
+        </button>
+        <button type="button" className="kd-link-row" onClick={() => onOpenLegalDoc('guide')}>
+          <BookOpen size={17} />
+          <span>Panduan Singkat</span>
+          <ChevronRight size={16} />
+        </button>
+        <a
+          href={supportUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="kd-link-row"
+        >
+          <MessageCircle size={17} />
+          <span>Hubungi Bantuan KlikDo</span>
+          <ChevronRight size={16} />
+        </a>
       </div>
     </div>
   );

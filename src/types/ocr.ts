@@ -1,4 +1,4 @@
-export type FilterMode = 'none' | 'magic' | 'color' | 'grayscale' | 'bw';
+export type FilterMode = 'ai_clean' | 'magic' | 'color' | 'grayscale' | 'bw' | 'none';
 
 export type OcrLanguage = 'ind+eng' | 'ind' | 'eng' | 'jpn' | 'ara';
 
@@ -117,11 +117,12 @@ export const LANGUAGE_OPTIONS: { value: OcrLanguage; label: string }[] = [
   { value: 'ara', label: 'Arab (العربية)' },
 ];
 
-/** 5 clean scanner modes including pure "Tanpa Filter" and snow-white "Putih Bersih" */
+/** 6 scanner filter modes led by CamScanner-grade "AI Bersih" snow-white reconstruction */
 export const FILTER_OPTIONS: { value: FilterMode; label: string; desc: string }[] = [
-  { value: 'none', label: 'Tanpa Filter', desc: 'Foto asli hasil auto-crop tanpa ubah warna' },
+  { value: 'ai_clean', label: 'AI Bersih', desc: 'Putih murni #FFFFFF ala CamScanner — hapus total bayangan, lipatan & noda' },
   { value: 'magic', label: 'Putih Bersih', desc: 'Kertas putih jernih bebas bayangan, tinta & stempel tajam' },
   { value: 'color', label: 'Cerahkan', desc: 'Warna foto alami lebih cerah & bersih' },
   { value: 'grayscale', label: 'Abu-abu', desc: 'Grayscale bersih dengan latar kertas putih' },
   { value: 'bw', label: 'Hitam Putih', desc: 'Teks hitam halus anti-gerigi di atas putih bersih' },
+  { value: 'none', label: 'Tanpa Filter', desc: 'Foto asli hasil crop tanpa ubah warna' },
 ];

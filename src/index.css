@@ -3627,6 +3627,346 @@ textarea {
   flex-shrink: 0;
 }
 
+/* === OFFICIAL LAUNCH: CLEAN NO-CROWN PRO BADGES, 3-DAY TRIAL, CROP EDITOR & LEGAL === */
+.kd-header-plan-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  height: 32px;
+  padding: 0 0.72rem;
+  border-radius: 999px;
+  border: 1px solid rgba(25, 103, 255, 0.24);
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.kd-header-plan-pill.pro {
+  border-color: transparent;
+  background: linear-gradient(135deg, #2b86ff, #1967ff);
+  color: #ffffff;
+  box-shadow: 0 6px 14px -4px rgba(25, 103, 255, 0.48);
+}
+
+.kd-pro-icon-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2b86ff, #1967ff);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.kd-pro-emblem {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.kd-hero-white-cta {
+  width: 100%;
+  height: 48px;
+  border-radius: 14px;
+  border: none;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.9rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.48rem;
+  cursor: pointer;
+  box-shadow: 0 12px 24px -10px rgba(8, 25, 85, 0.45);
+}
+
+.kd-hero-white-cta svg {
+  color: #1967ff;
+}
+
+.kd-pro-hero.compact .kd-pro-sub-btns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.5rem;
+}
+
+.kd-card-corner-badge.pro {
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  color: #ffffff;
+}
+
+.kd-pro-pill {
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  color: #ffffff;
+}
+
+.kd-quota-chip.pro {
+  border-color: rgba(25, 103, 255, 0.35);
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
+.kd-sidebar-pro-card {
+  border-color: rgba(25, 103, 255, 0.25);
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
+.kd-license-card.is-pro {
+  border-color: rgba(25, 103, 255, 0.45);
+  background: linear-gradient(160deg, var(--surface) 0%, var(--kd-blue-soft) 100%);
+}
+
+.kd-trial-banner-btn {
+  width: 100%;
+  border: 1.5px solid rgba(25, 103, 255, 0.35);
+  background: linear-gradient(135deg, rgba(25, 103, 255, 0.12), rgba(79, 70, 229, 0.1));
+  color: var(--text);
+  border-radius: 15px;
+  padding: 0.72rem 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kd-trial-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #2b86ff, #1967ff);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.kd-trial-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kd-trial-copy strong {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--kd-blue);
+}
+
+.kd-trial-copy small {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+/* Official Legal & Support List */
+.kd-link-row {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  padding: 0.85rem 0.15rem;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.kd-link-row:last-child {
+  border-bottom: none;
+}
+
+.kd-link-row svg:first-child {
+  color: var(--kd-blue);
+  flex-shrink: 0;
+}
+
+.kd-link-row span {
+  flex: 1;
+}
+
+.kd-link-row svg:last-child {
+  color: var(--text-faint);
+}
+
+.kd-legal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  font-size: 0.83rem;
+  line-height: 1.62;
+  color: var(--text-muted);
+}
+
+.kd-legal-body p {
+  margin: 0;
+}
+
+.kd-legal-body strong {
+  color: var(--text);
+}
+
+/* === INTERACTIVE 4-CORNER CROP EDITOR === */
+.kd-crop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: #070b14;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+
+.kd-crop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: max(0.85rem, env(safe-area-inset-top)) 1rem 0.75rem;
+  background: rgba(7, 11, 20, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.kd-crop-head-title {
+  flex: 1;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+}
+
+.kd-crop-head-title strong {
+  font-size: 0.94rem;
+  font-weight: 800;
+}
+
+.kd-crop-head-title span {
+  font-size: 0.71rem;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.kd-crop-apply-top {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: none;
+  background: #1967ff;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.kd-crop-stage-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.3rem 1.1rem;
+  overflow: hidden;
+}
+
+.kd-crop-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  max-height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+.kd-crop-canvas {
+  display: block;
+  max-width: calc(100vw - 2.4rem);
+  max-height: calc(100dvh - 210px);
+  width: auto;
+  height: auto;
+  border-radius: 6px;
+}
+
+.kd-crop-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.kd-crop-handle {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  margin-left: -20px;
+  margin-top: -20px;
+  border: none;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+  padding: 0;
+}
+
+.kd-crop-handle.dragging {
+  cursor: grabbing;
+  transform: scale(1.22);
+}
+
+.kd-crop-handle-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #1967ff;
+  border: 3px solid #ffffff;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
+}
+
+.kd-crop-footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.35fr;
+  gap: 0.55rem;
+  padding: 0.8rem 1rem max(1rem, env(safe-area-inset-bottom));
+  background: rgba(11, 17, 32, 0.96);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.kd-crop-foot-btn {
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  cursor: pointer;
+}
+
+.kd-crop-foot-btn.primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, #2b86ff, #1967ff);
+}
+
+
 
 
 

@@ -2,23 +2,24 @@ import { useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import {
   ChevronRight,
-  Crown,
   FileSpreadsheet,
   History,
   Image as ImageIcon,
   Layers,
   Menu,
+  ShieldCheck,
   Type,
+  Zap,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
-import type { MonthlyUsage } from '../utils/licenseManager';
+import type { LicenseStatus, MonthlyUsage } from '../utils/licenseManager';
 import { BrandLogo } from './BrandLogo';
 
 interface HomeViewProps {
   docTitle: string;
   pages: ScannedPage[];
   historyCount: number;
-  isPro: boolean;
+  license: LicenseStatus;
   usage: MonthlyUsage;
   onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
@@ -33,7 +34,7 @@ export function HomeView({
   docTitle,
   pages,
   historyCount,
-  isPro,
+  license,
   usage,
   onOpenCamera,
   onAddFiles,
@@ -46,6 +47,8 @@ export function HomeView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const ocrFileRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const isPro = license.isPro;
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -90,7 +93,7 @@ export function HomeView({
         }}
       />
 
-      {/* Clean Mobile Header */}
+      {/* Clean Mobile Header — Modern KlikDo Logo + Sleek Status Pill (No Crown!) */}
       <div className="kd-mobile-top">
         <button
           type="button"
@@ -102,24 +105,22 @@ export function HomeView({
         </button>
 
         <div className="kd-wordmark-mini">
-          <BrandLogo size={28} />
-          <span className="kd-wordmark-text">
-            Klik<strong>Do</strong>
-          </span>
+          <BrandLogo size={32} />
         </div>
 
         <button
           type="button"
-          className={`kd-crown-btn ${isPro ? 'is-pro' : ''}`}
+          className={`kd-header-plan-pill ${isPro ? 'pro' : ''}`}
           onClick={onOpenUpgradeModal}
-          aria-label={isPro ? 'KlikDo Pro Aktif' : 'Upgrade ke KlikDo Pro'}
-          title={isPro ? 'KlikDo Pro Aktif' : 'Upgrade ke KlikDo Pro'}
         >
-          <Crown size={20} />
+          {isPro ? <ShieldCheck size={13} /> : <Zap size={13} />}
+          <span>
+            {license.plan === 'trial' ? 'Trial' : isPro ? 'PRO' : 'Pro'}
+          </span>
         </button>
       </div>
 
-      {/* Greeting + Status Pill */}
+      {/* Greeting + Clean Quota Counter */}
       <div className="kd-greeting-row">
         <div className="kd-greeting">
           <h2>Halo!</h2>
@@ -131,12 +132,18 @@ export function HomeView({
           className={`kd-quota-chip ${isPro ? 'pro' : usage.isExceeded ? 'warn' : ''}`}
           onClick={onOpenUpgradeModal}
         >
-          <Crown size={13} />
-          <span>{isPro ? 'Pro Aktif' : `${usage.count}/${usage.limit} Dok`}</span>
+          {isPro ? <ShieldCheck size={13} /> : null}
+          <span>
+            {license.plan === 'trial'
+              ? 'Trial 3 Hari'
+              : isPro
+                ? 'Pro Aktif'
+                : `Gratis ${usage.count}/${usage.limit}`}
+          </span>
         </button>
       </div>
 
-      {/* Signature Vivid Royal-Blue Hero Scan Card (Launch-Ready, Zero Demo) */}
+      {/* Signature Vivid Royal-Blue Hero Scan Card */}
       <section className="kd-hero-card">
         <div
           className="kd-hero-lens"
@@ -145,7 +152,7 @@ export function HomeView({
           tabIndex={0}
           onKeyDown={(e) => e.key === 'Enter' && onOpenCamera(false)}
         >
-          <BrandLogo size={74} variant="ghost" />
+          <BrandLogo size={72} variant="ghost" />
         </div>
 
         <button
@@ -191,7 +198,7 @@ export function HomeView({
         </button>
       )}
 
-      {/* 2x2 Feature Tile Grid with Perfectly Aligned Corner Badges */}
+      {/* 2x2 Feature Tile Grid */}
       <section className="kd-feature-grid" aria-label="Fitur utama KlikDo">
         <button
           type="button"
@@ -249,7 +256,7 @@ export function HomeView({
       {isDragging && (
         <div className="kd-drop-overlay" aria-hidden="true">
           <ImageIcon size={40} />
-          <span>Lepas gambar untuk Auto-Crop & Putih Bersih</span>
+          <span>Lepas gambar untuk Auto-Crop & AI Bersih</span>
         </div>
       )}
     </div>

@@ -20,11 +20,13 @@ import {
 } from 'lucide-react';
 import {
   FILTER_OPTIONS,
+  type DocumentQuad,
   type FilterMode,
   type PdfAnnotation,
   type ScannedPage,
 } from '../types/ocr';
 import { generateFilterPreviews } from '../utils/documentScanner';
+import { CropEditorOverlay } from './CropEditorOverlay';
 import { PdfAnnotationCanvas, type EditorTool } from './PdfAnnotationCanvas';
 
 interface DocumentStudioProps {
@@ -39,7 +41,7 @@ interface DocumentStudioProps {
   onDeletePage: (id: string) => void;
   onFilterChange: (filter: FilterMode) => void;
   onRotatePage: () => void;
-  onToggleAutoCrop: () => void;
+  onApplyCropQuad: (quad: DocumentQuad) => void;
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
   onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
@@ -59,7 +61,7 @@ export function DocumentStudio({
   onDeletePage,
   onFilterChange,
   onRotatePage,
-  onToggleAutoCrop,
+  onApplyCropQuad,
   onAnnotationsChange,
   onOpenCamera,
   onAddFiles,
@@ -69,6 +71,7 @@ export function DocumentStudio({
   const addFileRef = useRef<HTMLInputElement | null>(null);
   const [showFilters, setShowFilters] = useState(true);
   const [isEditingPdf, setIsEditingPdf] = useState(false);
+  const [isCropping, setIsCropping] = useState(false);
   const [editorTool, setEditorTool] = useState<EditorTool>('select');
   const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -303,11 +306,11 @@ export function DocumentStudio({
                 className={`kd-insp-tool ${isCropped ? 'active' : ''}`}
                 onClick={() => {
                   setShowOriginal(false);
-                  onToggleAutoCrop();
+                  setIsCropping(true);
                 }}
               >
                 <Crop size={17} />
-                <span>{isCropped ? 'Auto-Crop' : 'Foto Penuh'}</span>
+                <span>Edit Crop</span>
               </button>
               <button
                 type="button"
@@ -394,11 +397,11 @@ export function DocumentStudio({
             className={`kd-edit-tool-btn ${isCropped ? 'active' : ''}`}
             onClick={() => {
               setShowOriginal(false);
-              onToggleAutoCrop();
+              setIsCropping(true);
             }}
           >
             <Crop size={20} />
-            <span>{isCropped ? 'Auto-Crop' : 'Penuh'}</span>
+            <span>Crop</span>
           </button>
 
           <button
@@ -450,6 +453,17 @@ export function DocumentStudio({
           <span>Simpan</span>
         </button>
       </div>
+
+      {isCropping && (
+        <CropEditorOverlay
+          page={activePage}
+          onCancel={() => setIsCropping(false)}
+          onApply={(nextQuad) => {
+            onApplyCropQuad(nextQuad);
+            setIsCropping(false);
+          }}
+        />
+      )}
     </div>
   );
 }

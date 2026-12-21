@@ -4,30 +4,59 @@ interface BrandLogoProps {
 }
 
 /**
- * Custom KlikDo Aperture / Focus Viewfinder Logo (explicitly NOT a document icon).
+ * Official KlikDo Typography Wordmark Logo (bold "KlikDo" lettering inside modern rounded emblem).
  */
 export function BrandLogo({ size = 44, variant = 'card' }: BrandLogoProps) {
   if (variant === 'ghost') {
     return (
       <svg
-        width={size}
+        width={Math.round(size * 1.45)}
         height={size}
-        viewBox="0 0 64 64"
+        viewBox="0 0 116 80"
         fill="none"
         aria-hidden="true"
         className="kd-logo-svg"
       >
-        <path d="M12 23V16.5C12 14.015 14.015 12 16.5 12H23" stroke="currentColor" strokeWidth="3.8" strokeLinecap="round" />
-        <path d="M41 12H47.5C49.985 12 52 14.015 52 16.5V23" stroke="currentColor" strokeWidth="3.8" strokeLinecap="round" />
-        <path d="M52 41V47.5C52 49.985 49.985 52 47.5 52H41" stroke="currentColor" strokeWidth="3.8" strokeLinecap="round" />
-        <path d="M23 52H16.5C14.015 52 12 49.985 12 47.5V41" stroke="currentColor" strokeWidth="3.8" strokeLinecap="round" />
-        <circle cx="32" cy="32" r="11" stroke="currentColor" strokeWidth="3.6" />
-        <circle cx="32" cy="32" r="4.5" fill="currentColor" />
         <path
-          d="M44 17.5L45.3 20.7L48.5 22L45.3 23.3L44 26.5L42.7 23.3L39.5 22L42.7 20.7L44 17.5Z"
-          fill="currentColor"
-          opacity="0.88"
+          d="M12 24V16C12 12.686 14.686 10 18 10H28"
+          stroke="currentColor"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          opacity="0.78"
         />
+        <path
+          d="M88 10H98C101.314 10 104 12.686 104 16V24"
+          stroke="currentColor"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          opacity="0.78"
+        />
+        <path
+          d="M104 56V64C104 67.314 101.314 70 98 70H88"
+          stroke="currentColor"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          opacity="0.78"
+        />
+        <path
+          d="M28 70H18C14.686 70 12 67.314 12 64V56"
+          stroke="currentColor"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          opacity="0.78"
+        />
+        <text
+          x="58"
+          y="48"
+          textAnchor="middle"
+          fill="currentColor"
+          fontFamily="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif"
+          fontWeight="800"
+          fontSize="26"
+          letterSpacing="-0.9"
+        >
+          Klik<tspan fill="#BAE6FD">Do</tspan>
+        </text>
       </svg>
     );
   }
@@ -42,23 +71,35 @@ export function BrandLogo({ size = 44, variant = 'card' }: BrandLogoProps) {
       className="kd-logo-svg"
     >
       <defs>
-        <linearGradient id="kdLogoGrad" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient id="kdLogoGrad" x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#3B96FF" />
           <stop offset="55%" stopColor="#1967FF" />
           <stop offset="100%" stopColor="#0E44D9" />
         </linearGradient>
       </defs>
       <rect width="64" height="64" rx="16" fill="url(#kdLogoGrad)" />
-      <path d="M15 24V18.5C15 16.567 16.567 15 18.5 15H24" stroke="#FFFFFF" strokeWidth="3.6" strokeLinecap="round" />
-      <path d="M40 15H45.5C47.433 15 49 16.567 49 18.5V24" stroke="#FFFFFF" strokeWidth="3.6" strokeLinecap="round" />
-      <path d="M49 40V45.5C49 47.433 47.433 49 45.5 49H40" stroke="#FFFFFF" strokeWidth="3.6" strokeLinecap="round" />
-      <path d="M24 49H18.5C16.567 49 15 47.433 15 45.5V40" stroke="#FFFFFF" strokeWidth="3.6" strokeLinecap="round" />
-      <circle cx="32" cy="32" r="10.5" stroke="#FFFFFF" strokeWidth="3.4" />
-      <circle cx="32" cy="32" r="4.2" fill="#FFFFFF" />
-      <path
-        d="M42.5 19.5L43.6 22.4L46.5 23.5L43.6 24.6L42.5 27.5L41.4 24.6L38.5 23.5L41.4 22.4L42.5 19.5Z"
-        fill="#BAE6FD"
+      <rect
+        x="1.5"
+        y="1.5"
+        width="61"
+        height="61"
+        rx="14.5"
+        stroke="rgba(255,255,255,0.22)"
+        strokeWidth="1.5"
       />
+      <text
+        x="32"
+        y="37.5"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontFamily="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif"
+        fontWeight="800"
+        fontSize="16.5"
+        letterSpacing="-0.6"
+      >
+        Klik<tspan fill="#BAE6FD">Do</tspan>
+      </text>
+      <rect x="20" y="44" width="24" height="3" rx="1.5" fill="rgba(255,255,255,0.65)" />
     </svg>
   );
 }

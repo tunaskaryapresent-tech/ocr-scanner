@@ -460,7 +460,94 @@ export function renderDocumentCanvas(
   const invW = 1 / Math.max(1, w - 1);
   const invH = 1 / Math.max(1, h - 1);
 
-  if (filter === 'magic') {
+  if (filter === 'ai_clean') {
+    // CamScanner-grade "AI Bersih" Document Reconstruction:
+    // Removes 100% of shadows, folds, creases, yellow lamp cast, and paper grain so the sheet
+    // looks freshly printed on pure #FFFFFF white paper while keeping crisp dark text & vivid color stamps!
+    const fineBgR = boxBlur(bgR, sw, sh, Math.max(2, Math.round(Math.min(sw, sh) * 0.025)));
+    const fineBgG = boxBlur(bgG, sw, sh, Math.max(2, Math.round(Math.min(sw, sh) * 0.025)));
+    const fineBgB = boxBlur(bgB, sw, sh, Math.max(2, Math.round(Math.min(sw, sh) * 0.025)));
+
+    for (let y = 0; y < h; y++) {
+      const v = y * invH;
+      const row = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        const u = x * invW;
+        const i = row + x * 4;
+
+        // Dual-scale local paper white reference kills both broad lamp gradients & tight fold shadows
+        const lr = Math.max(48, Math.min(sampleBilinear(bgR, sw, sh, u, v), sampleBilinear(fineBgR, sw, sh, u, v) * 1.04));
+        const lg = Math.max(48, Math.min(sampleBilinear(bgG, sw, sh, u, v), sampleBilinear(fineBgG, sw, sh, u, v) * 1.04));
+        const lb = Math.max(48, Math.min(sampleBilinear(bgB, sw, sh, u, v), sampleBilinear(fineBgB, sw, sh, u, v) * 1.04));
+
+        let r = Math.min(255, (data[i] / lr) * 255);
+        let g = Math.min(255, (data[i + 1] / lg) * 255);
+        let b = Math.min(255, (data[i + 2] / lb) * 255);
+
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        const chroma = mx - mn;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+        if (lum >= 186 && chroma < 46) {
+          // Aggressive clean-paper floor: eliminate gray cast, paper grain, & bleed-through completely to #FFFFFF
+          const whiteMix = smoothstep(186, 214, lum);
+          r = r + (255 - r) * whiteMix;
+          g = g + (255 - g) * whiteMix;
+          b = b + (255 - b) * whiteMix;
+        } else {
+          // Deepen ink & lines cleanly while keeping smooth anti-aliased edges (never jagged!)
+          const norm = Math.max(0, Math.min(1, lum / 255));
+          const targetLum = Math.pow(norm, 1.82) * 242;
+          const scale = lum > 1 ? targetLum / lum : 0;
+          r = r * scale;
+          g = g * scale;
+          b = b * scale;
+
+          // Preserve vivid stamps, signatures, logos & colored headers
+          if (chroma >= 24) {
+            const avg = (r + g + b) / 3;
+            r = avg + (r - avg) * 1.32;
+            g = avg + (g - avg) * 1.32;
+            b = avg + (b - avg) * 1.32;
+          } else {
+            // Pull neutral gray ink cleanly toward crisp charcoal/black
+            const mono = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = r * 0.35 + mono * 0.65;
+            g = g * 0.35 + mono * 0.65;
+            b = b * 0.35 + mono * 0.65;
+          }
+        }
+
+        data[i] = clampByte(r);
+        data[i + 1] = clampByte(g);
+        data[i + 2] = clampByte(b);
+      }
+    }
+
+    // Isolated 1px dark speckle cleanup on spotless white paper
+    const snap = new Uint8ClampedArray(data);
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const i = (row + x) * 4;
+        if (snap[i] < 235) {
+          const whiteNeighbors =
+            (snap[i - 4] > 246 ? 1 : 0) +
+            (snap[i + 4] > 246 ? 1 : 0) +
+            (snap[i - w * 4] > 246 ? 1 : 0) +
+            (snap[i + w * 4] > 246 ? 1 : 0);
+          if (whiteNeighbors === 4) {
+            data[i] = 255;
+            data[i + 1] = 255;
+            data[i + 2] = 255;
+          }
+        }
+      }
+    }
+
+    applyCleanEdgeSharpen(data, w, h, 0.52);
+  } else if (filter === 'magic') {
     // Check whether the document background is colored (e.g. blue e-KTP / SIM / colorful card)
     // or neutral white/cream paper so e-KTP keeps crisp authentic blue while white paper turns spotless #FFFFFF!
     let chromaSum = 0;
@@ -673,7 +760,7 @@ export function generateFilterPreviews(
   img: HTMLImageElement,
   options: PreprocessOptions,
 ): Record<FilterMode, string> {
-  const modes: FilterMode[] = ['none', 'magic', 'color', 'grayscale', 'bw'];
+  const modes: FilterMode[] = ['ai_clean', 'magic', 'color', 'grayscale', 'bw', 'none'];
   const result = {} as Record<FilterMode, string>;
 
   for (const mode of modes) {

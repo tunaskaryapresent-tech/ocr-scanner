@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   Check,
   ChevronRight,
+  Clock,
   Copy,
-  Crown,
   FileSpreadsheet,
   Infinity as InfinityIcon,
   KeyRound,
@@ -14,14 +14,17 @@ import {
   WifiOff,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   FREE_MONTHLY_LIMIT,
   PAYMENT_CONFIG,
+  TRIAL_DURATION_DAYS,
   activateLicenseKey,
   buildWhatsAppOrderUrl,
   formatIndonesianDate,
   formatRupiah,
+  formatTrialRemaining,
   type LicenseStatus,
   type MonthlyUsage,
   type ProPlanType,
@@ -34,6 +37,7 @@ interface UpgradeProModalProps {
   license: LicenseStatus;
   usage: MonthlyUsage;
   deviceId: string;
+  onStartFreeTrial: () => void;
   onLicenseActivated: (next: LicenseStatus) => void;
   onClose: () => void;
   onNotify: (msg: string, systemTitle?: string) => void;
@@ -46,6 +50,7 @@ export function UpgradeProModal({
   license,
   usage,
   deviceId,
+  onStartFreeTrial,
   onLicenseActivated,
   onClose,
   onNotify,
@@ -103,6 +108,7 @@ export function UpgradeProModal({
     selectedPlan === 'lifetime' ? PAYMENT_CONFIG.lifetimePrice : PAYMENT_CONFIG.monthlyPrice;
 
   const waUrl = buildWhatsAppOrderUrl(selectedPlan, deviceId);
+  const canStartTrial = !license.isPro && !license.trialUsed;
 
   return (
     <div
@@ -116,17 +122,19 @@ export function UpgradeProModal({
 
         <div className="kd-pro-modal-top">
           <div className="kd-pro-modal-title">
-            <span className="kd-pro-crown-mini">
-              <Crown size={20} />
+            <span className="kd-pro-icon-badge">
+              {license.isPro ? <ShieldCheck size={20} /> : <Zap size={20} />}
             </span>
             <div>
               <h3>KlikDo Pro</h3>
               <p>
-                {license.isPro
-                  ? license.plan === 'lifetime'
-                    ? 'Pro Selamanya Aktif'
-                    : `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : ''}`
-                  : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini`}
+                {license.plan === 'lifetime'
+                  ? 'Pro Selamanya Aktif'
+                  : license.plan === 'trial' && license.expiresAt
+                    ? `Trial Pro • ${formatTrialRemaining(license.expiresAt)}`
+                    : license.isPro
+                      ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : ''}`
+                      : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini`}
               </p>
             </div>
           </div>
@@ -151,7 +159,7 @@ export function UpgradeProModal({
             className={`cs-conv-tab ${tab === 'plans' ? 'active' : ''}`}
             onClick={() => setTab('plans')}
           >
-            <Crown size={15} />
+            <Zap size={15} />
             <span>Paket Pro</span>
           </button>
           <button
@@ -175,15 +183,40 @@ export function UpgradeProModal({
                   <strong>
                     {license.plan === 'lifetime'
                       ? 'KlikDo Pro Selamanya Aktif'
-                      : 'KlikDo Pro Bulanan Aktif'}
+                      : license.plan === 'trial'
+                        ? 'Masa Coba Pro 3 Hari Aktif'
+                        : 'KlikDo Pro Bulanan Aktif'}
                   </strong>
                   <span>
                     {license.plan === 'lifetime'
                       ? 'Semua fitur PDF, OCR Rapi & Mode Offline aktif permanen.'
-                      : `Berlaku sampai ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}.`}
+                      : license.plan === 'trial' && license.expiresAt
+                        ? `Sisa waktu: ${formatTrialRemaining(license.expiresAt)}. Upgrade kapan saja agar tidak terputus.`
+                        : `Berlaku sampai ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}.`}
                   </span>
                 </div>
               </div>
+            )}
+
+            {/* 3-Day Free Trial Banner (1x per device) */}
+            {canStartTrial && (
+              <button
+                type="button"
+                className="kd-trial-banner-btn"
+                onClick={() => {
+                  onStartFreeTrial();
+                  onClose();
+                }}
+              >
+                <span className="kd-trial-icon">
+                  <Clock size={18} />
+                </span>
+                <span className="kd-trial-copy">
+                  <strong>Coba Pro Gratis {TRIAL_DURATION_DAYS} Hari</strong>
+                  <small>Buka semua alat PDF, Word/Excel & Offline tanpa bayar</small>
+                </span>
+                <ChevronRight size={18} />
+              </button>
             )}
 
             <div className="kd-plan-cards">

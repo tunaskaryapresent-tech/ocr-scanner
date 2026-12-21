@@ -2,19 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
-  Crown,
   Folder,
   Home,
   KeyRound,
   RefreshCw,
   Settings,
+  ShieldCheck,
+  Sparkles,
   WifiOff,
+  Zap,
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { CameraModal, type CameraCaptureMode } from './components/CameraModal';
 import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
+import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
 import { OcrSheet } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
 import { ShareSheet } from './components/ShareSheet';
@@ -23,7 +26,7 @@ import { SettingsView, ToolsView } from './components/ToolsAndSettings';
 import { UpgradeProModal } from './components/UpgradeProModal';
 import { AdminQuickKeyModal } from './components/AdminQuickKeyModal';
 import {
-  FULL_QUAD,
+  type DocumentQuad,
   type FilterMode,
   type OcrLanguage,
   type OcrProgress,
@@ -48,6 +51,7 @@ import {
 } from './utils/deviceNotifier';
 import {
   FREE_LICENSE_STATUS,
+  activateFreeTrial,
   clearStoredLicense,
   getMonthlyUsage,
   getOrCreateDeviceId,
@@ -75,7 +79,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [screen, setScreen] = useState<AppScreen>('main');
 
-  const [defaultFilter, setDefaultFilter] = useState<FilterMode>('magic');
+  const [defaultFilter, setDefaultFilter] = useState<FilterMode>('ai_clean');
   const [docTitle, setDocTitle] = useState<string>(() => makeDefaultTitle());
   const [pages, setPages] = useState<ScannedPage[]>([]);
   const [activePageId, setActivePageId] = useState<string | null>(null);
@@ -87,6 +91,11 @@ export default function App() {
   const [activeSmartTool, setActiveSmartTool] = useState<SmartPdfToolType | null>(null);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDocKind>(null);
+  const [installPromptEvent, setInstallPromptEvent] = useState<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
 
   const [isScanning, setIsScanning] = useState(false);
   const [progress, setProgress] = useState<OcrProgress | null>(null);
@@ -160,11 +169,22 @@ export default function App() {
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(
+        e as unknown as {
+          prompt: () => Promise<void>;
+          userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+        },
+      );
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
     };
   }, []);
 
@@ -232,6 +252,30 @@ export default function App() {
       void sendDeviceNotification(systemTitle, message);
     }
   }, []);
+
+  const handleStartFreeTrial = useCallback(() => {
+    const res = activateFreeTrial();
+    if (res.isPro) {
+      setLicense(res);
+      notify('Trial KlikDo Pro 3 Hari aktif! Nikmati semua fitur tanpa batas.', 'Trial Pro 3 Hari Aktif');
+    } else if (res.error) {
+      notify(res.error);
+    }
+  }, [notify]);
+
+  const handleInstallPwa = useCallback(async () => {
+    if (!installPromptEvent) return;
+    try {
+      await installPromptEvent.prompt();
+      const choice = await installPromptEvent.userChoice;
+      if (choice.outcome === 'accepted') {
+        notify('KlikDo berhasil dipasang ke layar utama!');
+        setInstallPromptEvent(null);
+      }
+    } catch {
+      // ignore
+    }
+  }, [installPromptEvent, notify]);
 
   const handleToggleNotifications = useCallback(async () => {
     if (notifEnabled) {
@@ -406,19 +450,8 @@ export default function App() {
     );
   };
 
-  const handleToggleAutoCrop = () => {
+  const handleApplyCropQuad = (nextQuad: DocumentQuad) => {
     if (!activePage) return;
-    const currentlyFull =
-      !activePage.options.quad ||
-      (activePage.options.quad[0].x <= 0.004 &&
-        activePage.options.quad[0].y <= 0.004 &&
-        activePage.options.quad[2].x >= 0.996 &&
-        activePage.options.quad[2].y >= 0.996);
-
-    const nextQuad = currentlyFull
-      ? detectDocumentQuad(activePage.image, activePage.options.rotation).quad
-      : FULL_QUAD;
-
     const nextOptions: PreprocessOptions = { ...activePage.options, quad: nextQuad };
     const preview = renderDocumentCanvas(activePage.image, nextOptions, 460);
     const thumbnailUrl = createThumbnailDataUrl(preview, 150);
@@ -427,7 +460,7 @@ export default function App() {
         p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
       ),
     );
-    notify(currentlyFull ? 'Auto-Crop aktif' : 'Menampilkan foto penuh');
+    notify('Crop dokumen berhasil diterapkan');
   };
 
   const handleAnnotationsChange = (annotations: PdfAnnotation[]) => {
@@ -646,7 +679,7 @@ export default function App() {
   const navItems: { id: MainTab; label: string; icon: typeof Home }[] = [
     { id: 'home', label: 'Beranda', icon: Home },
     { id: 'files', label: 'File', icon: Folder },
-    { id: 'tools', label: 'Pintar', icon: Crown },
+    { id: 'tools', label: 'Pintar', icon: Sparkles },
     { id: 'settings', label: 'Pengaturan', icon: Settings },
   ];
 
@@ -723,15 +756,21 @@ export default function App() {
               className={`kd-sidebar-pro-card ${license.isPro ? 'is-pro' : ''}`}
               onClick={() => openUpgradeModal('plans')}
             >
-              <Crown size={18} />
+              {license.isPro ? <ShieldCheck size={18} /> : <Zap size={18} />}
               <div>
-                <strong>{license.isPro ? 'KlikDo Pro Aktif' : 'Upgrade KlikDo Pro'}</strong>
+                <strong>
+                  {license.plan === 'trial'
+                    ? 'Trial Pro 3 Hari'
+                    : license.isPro
+                      ? 'KlikDo Pro Aktif'
+                      : 'Upgrade KlikDo Pro'}
+                </strong>
                 <span>
-                  {license.isPro
-                    ? license.plan === 'lifetime'
-                      ? 'Selamanya • Offline OK'
-                      : 'Aktif • Tanpa batas'
-                    : `Gratis ${usage.count}/${usage.limit} dok • Rp 5rb/bln`}
+                  {license.plan === 'lifetime'
+                    ? 'Selamanya • Offline OK'
+                    : license.isPro
+                      ? 'Aktif • Tanpa batas'
+                      : `Gratis ${usage.count}/${usage.limit} dok • Coba 3 hari`}
                 </span>
               </div>
             </button>
@@ -754,7 +793,7 @@ export default function App() {
                 docTitle={docTitle}
                 pages={pages}
                 historyCount={history.length}
-                isPro={license.isPro}
+                license={license}
                 usage={usage}
                 onOpenCamera={openCamera}
                 onAddFiles={(files) => void handleAddFiles(files)}
@@ -783,6 +822,7 @@ export default function App() {
               <ToolsView
                 license={license}
                 usage={usage}
+                onStartFreeTrial={handleStartFreeTrial}
                 onOpenUpgradeModal={(tab, reason) => openUpgradeModal(tab, reason ?? null)}
                 onOpenPdfConverter={handleOpenPdfConverter}
                 onOpenSmartTool={handleOpenSmartTool}
@@ -802,6 +842,9 @@ export default function App() {
                 deviceInfo={deviceInfo}
                 isOnline={isOnline}
                 notifEnabled={notifEnabled}
+                canInstallPwa={Boolean(installPromptEvent)}
+                onInstallPwa={() => void handleInstallPwa()}
+                onOpenLegalDoc={setLegalDoc}
                 onToggleNotifications={() => void handleToggleNotifications()}
                 onTestNotification={handleTestNotification}
                 onOpenUpgradeModal={(tab) => openUpgradeModal(tab)}
@@ -851,7 +894,7 @@ export default function App() {
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
           onRotatePage={handleRotatePage}
-          onToggleAutoCrop={handleToggleAutoCrop}
+          onApplyCropQuad={handleApplyCropQuad}
           onAnnotationsChange={handleAnnotationsChange}
           onOpenCamera={openCamera}
           onAddFiles={(files) => void handleAddFiles(files)}
@@ -973,10 +1016,13 @@ export default function App() {
         license={license}
         usage={usage}
         deviceId={deviceId}
+        onStartFreeTrial={handleStartFreeTrial}
         onLicenseActivated={(next) => setLicense(next)}
         onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
         onNotify={notify}
       />
+
+      <LegalHelpModal kind={legalDoc} onClose={() => setLegalDoc(null)} />
 
       <AdminQuickKeyModal
         isOpen={adminQuickModal.isOpen}

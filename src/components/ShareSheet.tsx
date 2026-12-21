@@ -7,7 +7,7 @@ import {
   FileText,
   FileSpreadsheet,
   Download,
-  Crown,
+  ShieldCheck,
   AlertTriangle,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
@@ -219,7 +219,7 @@ export function ShareSheet({
 
         {isPro ? (
           <div className="kd-quota-strip pro">
-            <Crown size={14} />
+            <ShieldCheck size={14} />
             <span>KlikDo Pro Aktif — Ekspor HD tanpa batas & tanpa watermark</span>
           </div>
         ) : freeLimitDegraded ? (

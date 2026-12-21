@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
+  <defs>
+    <linearGradient id="ogBg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2B86FF"/>
+      <stop offset="55%" stop-color="#1967FF"/>
+      <stop offset="100%" stop-color="#0C3AC0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#ogBg)"/>
+  <circle cx="1020" cy="110" r="240" fill="rgba(186,230,253,0.14)"/>
+  <circle cx="160" cy="540" r="210" fill="rgba(255,255,255,0.08)"/>
+  <rect x="110" y="135" width="160" height="160" rx="38" fill="rgba(255,255,255,0.16)" stroke="rgba(255,255,255,0.34)" stroke-width="3"/>
+  <text x="190" y="228" text-anchor="middle" fill="#FFFFFF" font-family="'Segoe UI', Arial, sans-serif" font-weight="800" font-size="40">Klik<tspan fill="#BAE6FD">Do</tspan></text>
+  <text x="310" y="210" fill="#FFFFFF" font-family="'Segoe UI', Arial, sans-serif" font-weight="800" font-size="78" letter-spacing="-2">KlikDo</text>
+  <text x="310" y="275" fill="#DBEAFE" font-family="'Segoe UI', Arial, sans-serif" font-weight="600" font-size="34">Scan. Save. Organize.</text>
+  <text x="110" y="400" fill="#FFFFFF" font-family="'Segoe UI', Arial, sans-serif" font-weight="700" font-size="38">Scanner Dokumen HD, AI Putih Bersih &amp; OCR Rapi</text>
+  <text x="110" y="458" fill="#BFDBFE" font-family="'Segoe UI', Arial, sans-serif" font-weight="500" font-size="28">Auto-Crop • Edit PDF • PDF ke Word &amp; Excel • 100% Privat di Perangkat</text>
+</svg>

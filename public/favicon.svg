@@ -1,20 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="klikdoBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3894FF"/>
+    <linearGradient id="klikdoBg" x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B96FF"/>
       <stop offset="55%" stop-color="#1967FF"/>
       <stop offset="100%" stop-color="#0E44D9"/>
     </linearGradient>
   </defs>
   <rect width="64" height="64" rx="16" fill="url(#klikdoBg)"/>
-  <!-- Viewfinder corners (no document icon) -->
-  <path d="M15 24V18.5C15 16.567 16.567 15 18.5 15H24" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
-  <path d="M40 15H45.5C47.433 15 49 16.567 49 18.5V24" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
-  <path d="M49 40V45.5C49 47.433 47.433 49 45.5 49H40" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
-  <path d="M24 49H18.5C16.567 49 15 47.433 15 45.5V40" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
-  <!-- Smart Aperture Focus Lens -->
-  <circle cx="32" cy="32" r="10.5" stroke="#FFFFFF" stroke-width="3.4"/>
-  <circle cx="32" cy="32" r="4.2" fill="#FFFFFF"/>
-  <!-- Sparkle Glint -->
-  <path d="M42.5 19.5L43.6 22.4L46.5 23.5L43.6 24.6L42.5 27.5L41.4 24.6L38.5 23.5L41.4 22.4L42.5 19.5Z" fill="#BAE6FD"/>
+  <text x="32" y="37.5" text-anchor="middle" fill="#FFFFFF" font-family="'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif" font-weight="800" font-size="16.5" letter-spacing="-0.6">Klik<tspan fill="#BAE6FD">Do</tspan></text>
+  <rect x="20" y="44" width="24" height="3" rx="1.5" fill="rgba(255,255,255,0.72)"/>
 </svg>

@@ -13,10 +13,11 @@ export interface LicensePayload {
 
 export interface LicenseStatus {
   isPro: boolean;
-  plan: 'free' | ProPlanType;
+  plan: 'free' | 'trial' | ProPlanType;
   expiresAt: number | null;
   boundDeviceId: string | null;
   rawKey: string | null;
+  trialUsed?: boolean;
   error?: string;
 }
 
@@ -29,6 +30,7 @@ export interface MonthlyUsage {
 }
 
 export const FREE_MONTHLY_LIMIT = 20;
+export const TRIAL_DURATION_DAYS = 3;
 
 export const PAYMENT_CONFIG = {
   bankName: 'SeaBank',
@@ -40,6 +42,7 @@ export const PAYMENT_CONFIG = {
   monthlyDays: 30,
   lifetimePrice: 100000,
   appBaseUrl: 'https://ocr-scanner-rho.vercel.app',
+  apkReleaseUrl: 'https://github.com/tunaskaryapresent-tech/ocr-scanner/releases/latest',
 } as const;
 
 /**
@@ -56,6 +59,7 @@ export const LICENSE_PUBLIC_JWK: JsonWebKey = {
 const STORAGE_DEVICE_ID = 'klikdo_device_id_v1';
 const STORAGE_LICENSE_KEY = 'klikdo_license_key_v1';
 const STORAGE_USAGE_KEY = 'klikdo_monthly_usage_v1';
+const STORAGE_TRIAL_KEY = 'klikdo_trial_v1';
 const STORAGE_ADMIN_MASTER = 'klikdo_admin_master_v1';
 
 const DEVICE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -278,6 +282,50 @@ export async function activateLicenseKey(rawInput: string): Promise<LicenseStatu
   return status;
 }
 
+export function hasUsedTrial(): boolean {
+  try {
+    return Boolean(localStorage.getItem(STORAGE_TRIAL_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export function activateFreeTrial(): LicenseStatus {
+  if (hasUsedTrial()) {
+    return {
+      ...FREE_LICENSE_STATUS,
+      trialUsed: true,
+      error: 'Masa uji coba 3 hari sudah pernah digunakan di perangkat ini.',
+    };
+  }
+  const startedAt = Date.now();
+  const expiresAt = startedAt + TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000;
+  try {
+    localStorage.setItem(STORAGE_TRIAL_KEY, JSON.stringify({ startedAt, expiresAt }));
+  } catch {
+    // ignore
+  }
+  return {
+    isPro: true,
+    plan: 'trial',
+    expiresAt,
+    boundDeviceId: null,
+    rawKey: null,
+    trialUsed: true,
+  };
+}
+
+export function formatTrialRemaining(expiresAt: number): string {
+  const diffMs = Math.max(0, expiresAt - Date.now());
+  const totalHours = Math.floor(diffMs / (1000 * 60 * 60));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  if (days > 0) return `${days} hari ${hours} jam lagi`;
+  const mins = Math.max(1, Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60)));
+  if (hours > 0) return `${hours} jam ${mins} mnt lagi`;
+  return `${mins} menit lagi`;
+}
+
 export async function loadVerifiedLicense(): Promise<LicenseStatus> {
   let stored = '';
   try {
@@ -285,8 +333,41 @@ export async function loadVerifiedLicense(): Promise<LicenseStatus> {
   } catch {
     stored = '';
   }
-  if (!stored) return FREE_LICENSE_STATUS;
-  return verifyLicenseKey(stored);
+  const trialUsed = hasUsedTrial();
+
+  if (stored) {
+    const verified = await verifyLicenseKey(stored);
+    if (verified.isPro) {
+      return { ...verified, trialUsed };
+    }
+  }
+
+  // Fall back to active 3-day free trial if not expired
+  try {
+    const rawTrial = localStorage.getItem(STORAGE_TRIAL_KEY);
+    if (rawTrial) {
+      const parsed = JSON.parse(rawTrial) as { expiresAt?: number };
+      if (typeof parsed.expiresAt === 'number' && Date.now() < parsed.expiresAt) {
+        return {
+          isPro: true,
+          plan: 'trial',
+          expiresAt: parsed.expiresAt,
+          boundDeviceId: null,
+          rawKey: null,
+          trialUsed: true,
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return { ...FREE_LICENSE_STATUS, trialUsed };
+}
+
+export function buildWhatsAppSupportUrl(deviceId: string): string {
+  const msg = `Halo Bantuan KlikDo, saya ingin bertanya terkait aplikasi KlikDo (ID Perangkat: ${deviceId}).`;
+  return `https://wa.me/${PAYMENT_CONFIG.whatsappIntl}?text=${encodeURIComponent(msg)}`;
 }
 
 export function clearStoredLicense(): void {
