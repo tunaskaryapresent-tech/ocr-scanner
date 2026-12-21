@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScanLine, Sun, Moon, AlertTriangle } from 'lucide-react';
+import {
+  ScanLine,
+  Sun,
+  Moon,
+  AlertTriangle,
+  Camera,
+  FolderOpen,
+  Layers,
+  ImagePlus,
+  FileSpreadsheet,
+  Sparkles,
+} from 'lucide-react';
 import { CameraModal } from './components/CameraModal';
 import { CropScreen } from './components/CropScreen';
 import { DocumentStudio } from './components/DocumentStudio';
@@ -393,59 +404,135 @@ export default function App() {
       />
 
       {screen === 'home' && (
-        <>
-          <header className="cs-topbar">
-            <div className="cs-topbar-inner">
-              <div className="cs-brand">
-                <div className="cs-brand-logo" aria-hidden="true">
-                  <ScanLine size={19} />
-                </div>
-                <div>
-                  <h1 className="cs-brand-name">CamScan Lite</h1>
-                  <span className="cs-brand-sub">Scanner Kertas • OCR • PDF / Word / Excel</span>
-                </div>
+        <div className="cs-shell-layout">
+          {/* Desktop Navigation Rail */}
+          <aside className="cs-sidebar" aria-label="Menu utama">
+            <div className="cs-sidebar-brand">
+              <div className="cs-brand-logo" aria-hidden="true">
+                <ScanLine size={20} />
               </div>
+              <div>
+                <h1 className="cs-brand-name">CamScan Lite</h1>
+                <span className="cs-brand-sub">Document Studio</span>
+              </div>
+            </div>
 
+            <button
+              type="button"
+              className="cs-btn cs-btn-primary cs-sidebar-cta"
+              onClick={() => openCamera(false)}
+            >
+              <Camera size={17} />
+              <span>Scan Baru</span>
+            </button>
+
+            <nav className="cs-sidebar-nav">
+              <button type="button" className="cs-nav-item active">
+                <FolderOpen size={17} />
+                <span>Dokumen Saya</span>
+                {history.length > 0 && <span className="cs-nav-count">{history.length}</span>}
+              </button>
               <button
                 type="button"
-                className="cs-icon-btn"
-                onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-                aria-label={theme === 'light' ? 'Mode gelap' : 'Mode terang'}
-                title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
+                className="cs-nav-item"
+                onClick={() => openCamera(true)}
               >
-                {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+                <Layers size={17} />
+                <span>Foto Banyak Hal</span>
+              </button>
+              <button
+                type="button"
+                className="cs-nav-item"
+                onClick={() => galleryInputRef.current?.click()}
+              >
+                <ImagePlus size={17} />
+                <span>Import Foto</span>
+              </button>
+              <button
+                type="button"
+                className="cs-nav-item"
+                onClick={() => setIsPdfConverterOpen(true)}
+              >
+                <FileSpreadsheet size={17} />
+                <span>PDF → Word / Excel</span>
+              </button>
+              <button
+                type="button"
+                className="cs-nav-item"
+                onClick={() => void handleLoadSample()}
+              >
+                <Sparkles size={17} />
+                <span>Coba Demo Kertas</span>
+              </button>
+            </nav>
+
+            <div className="cs-sidebar-foot">
+              <button
+                type="button"
+                className="cs-theme-pill"
+                onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+              >
+                {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+                <span>{theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}</span>
               </button>
             </div>
-          </header>
+          </aside>
 
-          <main className="cs-container">
-            {errorBanner && (
-              <div className="cs-error-banner" role="alert">
-                <AlertTriangle size={16} />
-                <span>{errorBanner}</span>
-                <button type="button" onClick={() => setErrorBanner(null)}>
-                  ×
+          <div className="cs-main-column">
+            {/* Mobile Compact Topbar */}
+            <header className="cs-topbar">
+              <div className="cs-topbar-inner">
+                <div className="cs-brand">
+                  <div className="cs-brand-logo" aria-hidden="true">
+                    <ScanLine size={19} />
+                  </div>
+                  <div>
+                    <h1 className="cs-brand-name">CamScan Lite</h1>
+                    <span className="cs-brand-sub">Scanner • OCR • PDF / Word / Excel</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="cs-icon-btn"
+                  onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                  aria-label={theme === 'light' ? 'Mode gelap' : 'Mode terang'}
+                  title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
+                >
+                  {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
                 </button>
               </div>
-            )}
+            </header>
 
-            <HomeView
-              docTitle={docTitle}
-              pages={pages}
-              history={history}
-              onOpenCamera={openCamera}
-              onAddFiles={(files) =>
-                void handleAddFiles(files, { openCropFirst: files.length === 1 })
-              }
-              onOpenPdfConverter={() => setIsPdfConverterOpen(true)}
-              onLoadSample={() => void handleLoadSample()}
-              onResumeDocument={() => setScreen('studio')}
-              onClearDocument={handleClearDocument}
-              onSelectHistory={handleSelectHistory}
-              onDeleteHistory={handleDeleteHistory}
-            />
-          </main>
-        </>
+            <main className="cs-container">
+              {errorBanner && (
+                <div className="cs-error-banner" role="alert">
+                  <AlertTriangle size={16} />
+                  <span>{errorBanner}</span>
+                  <button type="button" onClick={() => setErrorBanner(null)}>
+                    ×
+                  </button>
+                </div>
+              )}
+
+              <HomeView
+                docTitle={docTitle}
+                pages={pages}
+                history={history}
+                onOpenCamera={openCamera}
+                onAddFiles={(files) =>
+                  void handleAddFiles(files, { openCropFirst: files.length === 1 })
+                }
+                onOpenPdfConverter={() => setIsPdfConverterOpen(true)}
+                onLoadSample={() => void handleLoadSample()}
+                onResumeDocument={() => setScreen('studio')}
+                onClearDocument={handleClearDocument}
+                onSelectHistory={handleSelectHistory}
+                onDeleteHistory={handleDeleteHistory}
+              />
+            </main>
+          </div>
+        </div>
       )}
 
       {screen === 'crop' && activePage && (

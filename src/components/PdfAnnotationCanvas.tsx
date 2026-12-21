@@ -19,6 +19,8 @@ interface PdfAnnotationCanvasProps {
   page: ScannedPage;
   isScanning: boolean;
   showToolbar: boolean;
+  showOriginal?: boolean;
+  zoom?: number;
   activeTool: EditorTool;
   onToolChange: (tool: EditorTool) => void;
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
@@ -30,6 +32,8 @@ export function PdfAnnotationCanvas({
   page,
   isScanning,
   showToolbar,
+  showOriginal = false,
+  zoom = 1,
   activeTool,
   onToolChange,
   onAnnotationsChange,
@@ -51,14 +55,17 @@ export function PdfAnnotationCanvas({
   const [dragStart, setDragStart] = useState<Point2D | null>(null);
   const [movingOffset, setMovingOffset] = useState<{ dx: number; dy: number } | null>(null);
 
-  // Re-render flattened + enhanced base scan only when image or preprocess options change
+  // Re-render flattened + enhanced base scan only when image, preprocess options, or compare toggle change
   useEffect(() => {
     try {
-      baseCanvasRef.current = renderDocumentCanvas(page.image, page.options, 1500);
+      const renderOpts = showOriginal
+        ? { ...page.options, filter: 'original' as const, contrast: 0, sharpness: 0, quad: null }
+        : page.options;
+      baseCanvasRef.current = renderDocumentCanvas(page.image, renderOpts, 1500);
     } catch {
       baseCanvasRef.current = null;
     }
-  }, [page.image, page.options]);
+  }, [page.image, page.options, showOriginal]);
 
   // Composite base scan + annotations + active draft onto visible canvas
   useEffect(() => {
@@ -74,8 +81,10 @@ export function PdfAnnotationCanvas({
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(base, 0, 0);
 
-    // Draw saved annotations
-    drawAnnotationsOnCanvas(ctx, page.annotations, canvas.width, canvas.height);
+    // Draw saved annotations (hidden while comparing original raw photo)
+    if (!showOriginal) {
+      drawAnnotationsOnCanvas(ctx, page.annotations, canvas.width, canvas.height);
+    }
 
     // Draw live draft shape if user is currently dragging
     if (draftRect) {
@@ -124,7 +133,7 @@ export function PdfAnnotationCanvas({
       ctx.stroke();
       ctx.restore();
     }
-  }, [page.image, page.options, page.annotations, draftRect, draftPoints, activeTool, inkColor]);
+  }, [page.image, page.options, page.annotations, draftRect, draftPoints, activeTool, inkColor, showOriginal]);
 
   const selectedAnnotation = page.annotations.find((a) => a.id === selectedId) || null;
 
@@ -383,7 +392,8 @@ export function PdfAnnotationCanvas({
 
       <div
         ref={stageRef}
-        className={`cs-paper-stage ${showToolbar ? `tool-${activeTool}` : ''}`}
+        className={`cs-paper-stage ${showToolbar && !showOriginal ? `tool-${activeTool}` : ''}`}
+        style={{ transform: zoom !== 1 ? `scale(${zoom})` : undefined }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

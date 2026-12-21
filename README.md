@@ -1,19 +1,24 @@
 # CamScan Lite
 
-Aplikasi **scanner dokumen & OCR** ringan bergaya **CamScanner** yang berjalan **100% di browser** (tanpa server, tanpa API key, privasi terjaga). Fokus hanya pada fungsi utama yang paling sering dipakai.
+Aplikasi **scanner dokumen & OCR** modern dan ringan bergaya **CamScanner Pro** yang berjalan **100% di browser** (tanpa server, tanpa API key, privasi terjaga). Adaptif penuh untuk **Desktop** (Sidebar + Studio Inspector) maupun **HP** (tampilan CamScanner native).
 
 ## Fitur Utama
 
-- **Tampilan & Alur Khas CamScanner**:
-  - **Beranda**: 4 pintasan cepat (*Smart Scan*, *Import Foto*, *Foto ke Teks*, *Coba Demo*), pencarian dokumen, riwayat lokal, dan tombol kamera melayang (*FAB*).
-  - **Layar Crop Gelap**: Auto-crop 4 sudut tepi kertas (*perspective homography warp*), putar kiri/kanan, dan tombol *Auto/Penuh*.
-  - **Studio Dokumen**: 5 filter khas CamScanner (**Asli**, **Cerahkan**, **Magic Color**, **Abu-abu**, **Hitam Putih**) + dukungan multi-halaman.
-- **Edit PDF Langsung**: Tambah **Teks**, **Whiteout** (tutup teks lama), **Stabilo**, dan **TTD / Tanda Tangan** di atas hasil scan.
-- **OCR Multi-Bahasa**: Ekstrak tulisan dari gambar (Indonesia + Inggris, Jepang, Arab), rapikan teks, salin 1 klik, atau jadikan **PDF Teks Editable**.
-- **Ekspor Lengkap**:
+- **Tampilan Adaptif Desktop & Mobile**:
+  - **Desktop**: Sidebar navigasi kiri, Hero Scan Banner, galeri kartu dokumen visual, kanvas kertas dot-grid dengan **Zoom (`75%–150%`)**, tombol **Bandingkan Asli**, dan panel Inspector kanan.
+  - **Mobile**: Beranda CamScanner bersih, 4 pintasan utama, tombol kamera melayang (FAB), strip pratinjau filter visual, dan dock bawah 5 aksi.
+- **Kamera Mode Tunggal & Banyak Halaman (Batch Mode)**:
+  - Jepret banyak halaman beruntun tanpa keluar kamera, pratinjau tumpukan foto, hapus foto buram, lalu ketuk **Selesai** untuk memproses semua halaman sekaligus.
+- **Auto-Crop 4 Sudut & 5 Filter Live Thumbnail**:
+  - Deteksi tepi kertas otomatis + pelurusan perspektif (*4-point homography warp*).
+  - 5 pratinjau filter visual langsung dari foto Anda: **Asli**, **Cerahkan**, **Magic Color**, **Abu-abu**, dan **Hitam Putih**.
+- **Edit PDF Visual & OCR Multi-Bahasa**:
+  - Tambah **Teks**, **Whiteout**, **Stabilo**, dan **TTD** langsung di atas kertas.
+  - OCR (`Indonesia + Inggris`, Jepang, Arab) dengan edit & salin 1 klik.
+- **Ekspor & Konverter Lengkap**:
   - **PDF Scan Multi-Halaman** (termasuk anotasi asli + lapisan teks OCR *searchable*)
-  - **PDF Teks Editable** (teks vektor murni untuk diedit ulang di Word / Google Docs / PDF Editor)
-  - **JPG Jernih** resolusi tinggi
+  - **PDF Teks Editable**, **JPG Jernih**, **Word (`.docx`)**, dan **Excel (`.xlsx`)**
+  - **Konverter PDF → Word & Excel**: unggah file `.pdf` digital maupun hasil scan (otomatis OCR) dengan pratinjau teks Word & tabel Excel sebelum diunduh.
 
 ## Menjalankan Lokal
 

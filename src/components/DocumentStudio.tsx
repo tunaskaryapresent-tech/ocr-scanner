@@ -1,17 +1,22 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Camera,
   ChevronLeft,
   ChevronRight,
   Crop,
+  Download,
+  Eye,
   FilePenLine,
   ImagePlus,
   Layers,
   Plus,
   ScanText,
   Share2,
+  Sparkles,
   Trash2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   FILTER_OPTIONS,
@@ -19,6 +24,7 @@ import {
   type PdfAnnotation,
   type ScannedPage,
 } from '../types/ocr';
+import { generateFilterPreviews } from '../utils/documentScanner';
 import { PdfAnnotationCanvas, type EditorTool } from './PdfAnnotationCanvas';
 
 interface DocumentStudioProps {
@@ -62,11 +68,24 @@ export function DocumentStudio({
   const [isEditingPdf, setIsEditingPdf] = useState(false);
   const [editorTool, setEditorTool] = useState<EditorTool>('select');
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [zoom, setZoom] = useState(1);
 
   const activeIdx = Math.max(
     0,
     pages.findIndex((p) => p.id === activePage.id),
   );
+
+  // Real miniature visual filter thumbnails for the active page
+  const filterThumbs = useMemo(
+    () => generateFilterPreviews(activePage.image, activePage.options),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activePage.id, activePage.options.quad, activePage.options.rotation],
+  );
+
+  const adjustZoom = (delta: number) => {
+    setZoom((z) => Math.max(0.75, Math.min(1.5, Math.round((z + delta) * 100) / 100)));
+  };
 
   return (
     <div className="cs-studio">
@@ -82,108 +101,271 @@ export function DocumentStudio({
         }}
       />
 
-      {/* CamScanner-style Top Document Bar */}
-      <div className="cs-studio-header">
-        <button
-          type="button"
-          className="cs-icon-btn"
-          onClick={onBackHome}
-          aria-label="Kembali ke beranda"
-          title="Dokumen Saya"
-        >
-          <ArrowLeft size={19} />
-        </button>
-
-        <div className="cs-title-edit-wrap">
-          <input
-            type="text"
-            className="cs-title-input"
-            value={docTitle}
-            onChange={(e) => onDocTitleChange(e.target.value)}
-            aria-label="Nama dokumen"
-          />
-          <span className="cs-page-counter">
-            Halaman {activeIdx + 1} dari {pages.length}
-            {activePage.autoDetected ? ' • Auto-Crop' : ''}
-          </span>
-        </div>
-
-        <button type="button" className="cs-pdf-pill-btn" onClick={onOpenShare}>
-          <span>PDF / JPG</span>
-        </button>
-      </div>
-
-      {/* Main Clean Paper Stage */}
-      <div className="cs-studio-stage">
-        <PdfAnnotationCanvas
-          page={activePage}
-          isScanning={isScanning}
-          showToolbar={isEditingPdf}
-          activeTool={editorTool}
-          onToolChange={setEditorTool}
-          onAnnotationsChange={onAnnotationsChange}
-        />
-      </div>
-
-      {/* Multi-Page Filmstrip with Quick Reorder */}
-      {pages.length > 1 && (
-        <div className="cs-filmstrip-wrap">
+      {/* Top Studio Header */}
+      <header className="cs-studio-header">
+        <div className="cs-studio-header-left">
           <button
             type="button"
-            className="cs-icon-btn cs-icon-sm"
-            onClick={() => onMovePage(activePage.id, -1)}
-            disabled={activeIdx === 0}
-            title="Geser halaman ke kiri"
-            aria-label="Geser halaman ke kiri"
+            className="cs-icon-btn"
+            onClick={onBackHome}
+            aria-label="Kembali ke beranda"
+            title="Dokumen Saya"
           >
-            <ChevronLeft size={16} />
+            <ArrowLeft size={19} />
           </button>
 
-          <div className="cs-filmstrip" aria-label="Halaman dokumen">
-            {pages.map((p, idx) => (
-              <div
-                key={p.id}
-                className={`cs-film-item ${p.id === activePage.id ? 'active' : ''}`}
+          <div className="cs-title-edit-wrap">
+            <input
+              type="text"
+              className="cs-title-input"
+              value={docTitle}
+              onChange={(e) => onDocTitleChange(e.target.value)}
+              aria-label="Nama dokumen"
+            />
+            <span className="cs-page-counter">
+              Hal {activeIdx + 1} / {pages.length}
+              {activePage.autoDetected ? ' • Auto-Crop Aktif' : ''}
+            </span>
+          </div>
+        </div>
+
+        <div className="cs-studio-header-right">
+          <button
+            type="button"
+            className="cs-btn cs-btn-secondary cs-btn-sm cs-desktop-only"
+            onClick={onOpenOcr}
+          >
+            <ScanText size={15} />
+            <span>Ekstrak OCR</span>
+          </button>
+          <button type="button" className="cs-pdf-pill-btn" onClick={onOpenShare}>
+            <Download size={14} />
+            <span>Simpan PDF / JPG</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Adaptive Studio Body: Canvas Left + Inspector Rail Right (Desktop) */}
+      <div className="cs-studio-body">
+        <div className="cs-canvas-column">
+          {/* Floating Stage Pill Bar (Compare Original + Zoom) */}
+          <div className="cs-stage-floating-bar">
+            <button
+              type="button"
+              className={`cs-float-pill ${showOriginal ? 'active' : ''}`}
+              onClick={() => setShowOriginal((v) => !v)}
+              title="Bandingkan foto mentah asli dengan hasil scan jernih"
+            >
+              <Eye size={14} />
+              <span>{showOriginal ? 'Menampilkan Asli' : 'Bandingkan Asli'}</span>
+            </button>
+
+            <div className="cs-zoom-group" aria-label="Zoom pratinjau">
+              <button
+                type="button"
+                className="cs-float-icon"
+                onClick={() => adjustZoom(-0.25)}
+                disabled={zoom <= 0.75}
+                aria-label="Perkecil"
               >
-                <button
-                  type="button"
-                  className="cs-film-btn"
-                  onClick={() => onSelectPage(p.id)}
-                >
-                  {p.thumbnailUrl ? (
-                    <img src={p.thumbnailUrl} alt={`Halaman ${idx + 1}`} />
-                  ) : (
-                    <span>{idx + 1}</span>
-                  )}
-                  <span className="cs-film-num">{idx + 1}</span>
-                </button>
-                <button
-                  type="button"
-                  className="cs-film-del"
-                  onClick={() => onDeletePage(p.id)}
-                  aria-label={`Hapus halaman ${idx + 1}`}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
+                <ZoomOut size={14} />
+              </button>
+              <button
+                type="button"
+                className="cs-zoom-val"
+                onClick={() => setZoom(1)}
+                title="Reset zoom 100%"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                className="cs-float-icon"
+                onClick={() => adjustZoom(0.25)}
+                disabled={zoom >= 1.5}
+                aria-label="Perbesar"
+              >
+                <ZoomIn size={14} />
+              </button>
+            </div>
           </div>
 
-          <button
-            type="button"
-            className="cs-icon-btn cs-icon-sm"
-            onClick={() => onMovePage(activePage.id, 1)}
-            disabled={activeIdx === pages.length - 1}
-            title="Geser halaman ke kanan"
-            aria-label="Geser halaman ke kanan"
-          >
-            <ChevronRight size={16} />
-          </button>
-        </div>
-      )}
+          <div className="cs-studio-stage">
+            <PdfAnnotationCanvas
+              page={activePage}
+              isScanning={isScanning}
+              showToolbar={isEditingPdf && !showOriginal}
+              showOriginal={showOriginal}
+              zoom={zoom}
+              activeTool={editorTool}
+              onToolChange={setEditorTool}
+              onAnnotationsChange={onAnnotationsChange}
+            />
+          </div>
 
-      {/* CamScanner Horizontal Filter Bar */}
-      <div className="cs-filter-strip" role="radiogroup" aria-label="Filter penjernih dokumen">
+          {/* Multi-Page Filmstrip with Quick Reorder */}
+          {pages.length > 1 && (
+            <div className="cs-filmstrip-wrap">
+              <button
+                type="button"
+                className="cs-icon-btn cs-icon-sm"
+                onClick={() => onMovePage(activePage.id, -1)}
+                disabled={activeIdx === 0}
+                title="Geser halaman ke kiri"
+                aria-label="Geser halaman ke kiri"
+              >
+                <ChevronLeft size={16} />
+              </button>
+
+              <div className="cs-filmstrip" aria-label="Halaman dokumen">
+                {pages.map((p, idx) => (
+                  <div
+                    key={p.id}
+                    className={`cs-film-item ${p.id === activePage.id ? 'active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="cs-film-btn"
+                      onClick={() => {
+                        setShowOriginal(false);
+                        onSelectPage(p.id);
+                      }}
+                    >
+                      {p.thumbnailUrl ? (
+                        <img src={p.thumbnailUrl} alt={`Halaman ${idx + 1}`} />
+                      ) : (
+                        <span>{idx + 1}</span>
+                      )}
+                      <span className="cs-film-num">{idx + 1}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="cs-film-del"
+                      onClick={() => onDeletePage(p.id)}
+                      aria-label={`Hapus halaman ${idx + 1}`}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="cs-icon-btn cs-icon-sm"
+                onClick={() => onMovePage(activePage.id, 1)}
+                disabled={activeIdx === pages.length - 1}
+                title="Geser halaman ke kanan"
+                aria-label="Geser halaman ke kanan"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Right Inspector Rail (CamScanner Pro Studio Controls) */}
+        <aside className="cs-studio-inspector" aria-label="Kontrol dokumen">
+          <div className="cs-inspector-section">
+            <div className="cs-inspector-head">
+              <Sparkles size={14} />
+              <span>Filter Penjernih</span>
+            </div>
+
+            <div className="cs-filter-thumb-grid" role="radiogroup" aria-label="Filter penjernih">
+              {FILTER_OPTIONS.map((f) => {
+                const active = activePage.options.filter === f.value;
+                return (
+                  <button
+                    key={f.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`cs-thumb-filter-card ${active ? 'active' : ''}`}
+                    onClick={() => {
+                      setShowOriginal(false);
+                      onFilterChange(f.value);
+                    }}
+                    title={f.desc}
+                  >
+                    <div className="cs-thumb-filter-img">
+                      {filterThumbs[f.value] ? (
+                        <img src={filterThumbs[f.value]} alt={f.label} />
+                      ) : (
+                        <span className={`cs-filter-dot filter-${f.value}`} />
+                      )}
+                    </div>
+                    <span>{f.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="cs-inspector-section">
+            <div className="cs-inspector-head">
+              <FilePenLine size={14} />
+              <span>Alat Dokumen</span>
+            </div>
+
+            <div className="cs-inspector-tool-grid">
+              <button type="button" className="cs-tool-tile" onClick={onOpenCrop}>
+                <Crop size={17} />
+                <span>Atur 4 Sudut</span>
+              </button>
+              <button
+                type="button"
+                className={`cs-tool-tile ${isEditingPdf ? 'active' : ''}`}
+                onClick={() => {
+                  setShowOriginal(false);
+                  setIsEditingPdf((v) => !v);
+                }}
+              >
+                <FilePenLine size={17} />
+                <span>{isEditingPdf ? 'Tutup Edit PDF' : 'Edit PDF / TTD'}</span>
+              </button>
+              <button type="button" className="cs-tool-tile" onClick={onOpenOcr}>
+                <ScanText size={17} />
+                <span>Ekstrak OCR</span>
+              </button>
+              <button
+                type="button"
+                className="cs-tool-tile"
+                onClick={() => onOpenCamera(true)}
+              >
+                <Layers size={17} />
+                <span>+ Foto Banyak</span>
+              </button>
+              <button
+                type="button"
+                className="cs-tool-tile"
+                onClick={() => addFileRef.current?.click()}
+              >
+                <ImagePlus size={17} />
+                <span>+ Dari Galeri</span>
+              </button>
+              <button
+                type="button"
+                className="cs-tool-tile danger"
+                onClick={() => onDeletePage(activePage.id)}
+              >
+                <Trash2 size={17} />
+                <span>Hapus Hal</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="cs-inspector-cta">
+            <button type="button" className="cs-btn cs-btn-primary cs-full-btn" onClick={onOpenShare}>
+              <Download size={16} />
+              <span>Simpan PDF, JPG, Word & Excel</span>
+            </button>
+          </div>
+        </aside>
+      </div>
+
+      {/* Mobile Visual Filter Thumbnail Strip */}
+      <div className="cs-mobile-filter-strip" role="radiogroup" aria-label="Filter penjernih dokumen">
         {FILTER_OPTIONS.map((f) => {
           const active = activePage.options.filter === f.value;
           return (
@@ -192,18 +374,26 @@ export function DocumentStudio({
               type="button"
               role="radio"
               aria-checked={active}
-              className={`cs-filter-chip ${active ? 'active' : ''}`}
-              onClick={() => onFilterChange(f.value)}
-              title={f.desc}
+              className={`cs-thumb-filter-card compact ${active ? 'active' : ''}`}
+              onClick={() => {
+                setShowOriginal(false);
+                onFilterChange(f.value);
+              }}
             >
-              <span className={`cs-filter-dot filter-${f.value}`} aria-hidden="true" />
+              <div className="cs-thumb-filter-img">
+                {filterThumbs[f.value] ? (
+                  <img src={filterThumbs[f.value]} alt={f.label} />
+                ) : (
+                  <span className={`cs-filter-dot filter-${f.value}`} />
+                )}
+              </div>
               <span>{f.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* Add Page Quick Popover */}
+      {/* Mobile Add Page Quick Popover */}
       {showAddMenu && (
         <div className="cs-add-popover">
           <button
@@ -255,7 +445,7 @@ export function DocumentStudio({
         </div>
       )}
 
-      {/* CamScanner Core 5-Action Bottom Dock */}
+      {/* Mobile Core 5-Action Bottom Dock */}
       <nav className="cs-bottom-dock" aria-label="Aksi dokumen">
         <button
           type="button"
@@ -283,6 +473,7 @@ export function DocumentStudio({
           className={`cs-dock-item ${isEditingPdf ? 'active' : ''}`}
           onClick={() => {
             setShowAddMenu(false);
+            setShowOriginal(false);
             setIsEditingPdf((v) => !v);
           }}
         >

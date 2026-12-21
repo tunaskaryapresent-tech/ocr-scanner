@@ -738,6 +738,28 @@ export function createThumbnailDataUrl(sourceCanvas: HTMLCanvasElement, maxSize 
   return thumb.toDataURL('image/jpeg', 0.72);
 }
 
+/**
+ * Generates real miniature preview thumbnails for all 5 CamScanner filters
+ * on a tiny 150px working canvas so users visually compare filters instantly.
+ */
+export function generateFilterPreviews(
+  img: HTMLImageElement,
+  options: PreprocessOptions,
+): Record<PreprocessOptions['filter'], string> {
+  const modes: PreprocessOptions['filter'][] = ['original', 'color', 'magic', 'grayscale', 'bw'];
+  const result = {} as Record<PreprocessOptions['filter'], string>;
+
+  for (const mode of modes) {
+    try {
+      const mini = renderDocumentCanvas(img, { ...options, filter: mode, sharpness: mode === 'original' ? 0 : 25 }, 160);
+      result[mode] = mini.toDataURL('image/jpeg', 0.74);
+    } catch {
+      result[mode] = '';
+    }
+  }
+  return result;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
