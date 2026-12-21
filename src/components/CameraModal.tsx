@@ -9,6 +9,8 @@ import {
   Layers,
   Trash2,
 } from 'lucide-react';
+import type { DocumentQuad } from '../types/ocr';
+import { detectDocumentQuadFromVideo } from '../utils/documentScanner';
 
 interface CapturedShot {
   id: string;
@@ -24,6 +26,33 @@ interface CameraModalProps {
   onPickGallery: () => void;
 }
 
+/**
+ * Maps normalized video-frame coordinates [0..1] to visible container coordinates [0..1]
+ * accounting for `object-fit: cover` cropping so the live teal polygon aligns accurately on HP & desktop.
+ */
+function mapVideoQuadToViewport(
+  quad: DocumentQuad,
+  video: HTMLVideoElement,
+  container: HTMLElement,
+): DocumentQuad {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const cw = container.clientWidth;
+  const ch = container.clientHeight;
+  if (!vw || !vh || !cw || !ch) return quad;
+
+  const scale = Math.max(cw / vw, ch / vh);
+  const renderedW = vw * scale;
+  const renderedH = vh * scale;
+  const offsetX = (cw - renderedW) * 0.5;
+  const offsetY = (ch - renderedH) * 0.5;
+
+  return quad.map((pt) => ({
+    x: (pt.x * renderedW + offsetX) / cw,
+    y: (pt.y * renderedH + offsetY) / ch,
+  })) as DocumentQuad;
+}
+
 export function CameraModal({
   isOpen,
   initialBatchMode = false,
@@ -32,12 +61,17 @@ export function CameraModal({
   onPickGallery,
 }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const smoothedQuadRef = useRef<DocumentQuad | null>(null);
+
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [batchMode, setBatchMode] = useState(initialBatchMode);
   const [shots, setShots] = useState<CapturedShot[]>([]);
   const [showQueue, setShowQueue] = useState(false);
   const [flashActive, setFlashActive] = useState(false);
+  const [liveQuad, setLiveQuad] = useState<DocumentQuad | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
 
@@ -45,8 +79,9 @@ export function CameraModal({
     if (isOpen) {
       setBatchMode(initialBatchMode);
       setShowQueue(false);
+      setLiveQuad(null);
+      smoothedQuadRef.current = null;
     } else {
-      // Clean up preview blob URLs when closed
       setShots((prev) => {
         prev.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
         return [];
@@ -60,6 +95,8 @@ export function CameraModal({
     let cancelled = false;
     setError(null);
     setIsReady(false);
+    setLiveQuad(null);
+    smoothedQuadRef.current = null;
 
     async function startCamera() {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -109,6 +146,50 @@ export function CameraModal({
     };
   }, [isOpen, facingMode]);
 
+  // Real-time live object detection (KTP, kertas, kartu, struk) at ~5 fps while camera is open
+  useEffect(() => {
+    if (!isOpen || !isReady || error) return;
+
+    if (!scratchCanvasRef.current) {
+      scratchCanvasRef.current = document.createElement('canvas');
+    }
+
+    let missStreak = 0;
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      const stage = stageRef.current;
+      const scratch = scratchCanvasRef.current;
+      if (!video || !stage || !scratch || video.readyState < 2) return;
+
+      const res = detectDocumentQuadFromVideo(video, scratch);
+      if (res.detected) {
+        missStreak = 0;
+        const mapped = mapVideoQuadToViewport(res.quad, video, stage);
+        const prev = smoothedQuadRef.current;
+        if (prev) {
+          const alpha = 0.42;
+          const next = mapped.map((p, i) => ({
+            x: prev[i].x + (p.x - prev[i].x) * alpha,
+            y: prev[i].y + (p.y - prev[i].y) * alpha,
+          })) as DocumentQuad;
+          smoothedQuadRef.current = next;
+          setLiveQuad(next);
+        } else {
+          smoothedQuadRef.current = mapped;
+          setLiveQuad(mapped);
+        }
+      } else {
+        missStreak++;
+        if (missStreak >= 3) {
+          smoothedQuadRef.current = null;
+          setLiveQuad(null);
+        }
+      }
+    }, 200);
+
+    return () => window.clearInterval(timer);
+  }, [isOpen, isReady, error]);
+
   if (!isOpen) return null;
 
   const handleCapture = () => {
@@ -123,7 +204,6 @@ export function CameraModal({
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    // Tactile shutter flash feedback
     setFlashActive(true);
     window.setTimeout(() => setFlashActive(false), 140);
 
@@ -174,6 +254,9 @@ export function CameraModal({
   };
 
   const latestShot = shots[shots.length - 1] || null;
+  const livePolyPoints = liveQuad
+    ? liveQuad.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')
+    : '';
 
   return (
     <div className="cs-camera-fullscreen" role="dialog" aria-modal="true" aria-label="Kamera Dokumen">
@@ -183,9 +266,15 @@ export function CameraModal({
           <span>Tutup</span>
         </button>
 
-        <span className="cs-auto-chip">
+        <span className={`cs-auto-chip ${liveQuad ? 'locked' : ''}`}>
           <Sparkles size={12} />
-          <span>{batchMode ? `Banyak Halaman (${shots.length})` : 'Auto-Crop Kertas'}</span>
+          <span>
+            {liveQuad
+              ? 'Objek Terdeteksi'
+              : batchMode
+                ? `Banyak Hal (${shots.length})`
+                : 'Mencari Kertas / KTP...'}
+          </span>
         </span>
 
         <button
@@ -199,7 +288,7 @@ export function CameraModal({
         </button>
       </div>
 
-      <div className="cs-camera-stage">
+      <div ref={stageRef} className="cs-camera-stage">
         {error ? (
           <div className="cs-camera-error">
             <AlertCircle size={36} />
@@ -219,26 +308,57 @@ export function CameraModal({
         ) : (
           <>
             <video ref={videoRef} playsInline muted className="cs-camera-video" />
-            <div className="cs-camera-frame" aria-hidden="true">
-              <span className="cs-corner tl" />
-              <span className="cs-corner tr" />
-              <span className="cs-corner bl" />
-              <span className="cs-corner br" />
-            </div>
+
+            {/* Live Detected Object Polygon (snaps onto paper, e-KTP, SIM, cards in real time!) */}
+            {liveQuad ? (
+              <svg
+                className="cs-live-quad-svg"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <polygon
+                  points={livePolyPoints}
+                  fill="rgba(16, 185, 129, 0.16)"
+                  stroke="#34d399"
+                  strokeWidth="0.9"
+                  vectorEffect="non-scaling-stroke"
+                />
+                {liveQuad.map((p, idx) => (
+                  <circle
+                    key={idx}
+                    cx={p.x * 100}
+                    cy={p.y * 100}
+                    r="1.4"
+                    fill="#34d399"
+                    stroke="#ffffff"
+                    strokeWidth="0.4"
+                  />
+                ))}
+              </svg>
+            ) : (
+              <div className="cs-camera-frame" aria-hidden="true">
+                <span className="cs-corner tl" />
+                <span className="cs-corner tr" />
+                <span className="cs-corner bl" />
+                <span className="cs-corner br" />
+              </div>
+            )}
 
             {flashActive && <div className="cs-shutter-flash" aria-hidden="true" />}
 
             <div className="cs-camera-hint">
-              {batchMode
-                ? shots.length === 0
-                  ? 'Mode Banyak Halaman — jepret semua halaman dulu, lalu ketuk Selesai'
-                  : `${shots.length} halaman tersimpan — lanjut jepret atau ketuk Selesai`
-                : 'Letakkan kertas di dalam bingkai — otomatis di-crop & dijernihkan'}
+              {liveQuad
+                ? 'Kertas / KTP terkunci — ketuk tombol untuk jepret & auto-crop!'
+                : batchMode
+                  ? shots.length === 0
+                    ? 'Arahkan ke kertas / KTP — jepret semua halaman lalu ketuk Selesai'
+                    : `${shots.length} halaman tersimpan — lanjut jepret atau ketuk Selesai`
+                  : 'Arahkan kamera ke kertas, e-KTP, SIM, atau struk'}
             </div>
 
             {!isReady && <div className="cs-camera-loading">Membuka kamera...</div>}
 
-            {/* Batch Queue Preview Strip (tap thumbnail stack to inspect/delete shots before finishing) */}
             {showQueue && shots.length > 0 && (
               <div className="cs-batch-tray">
                 <div className="cs-batch-tray-head">
@@ -273,7 +393,7 @@ export function CameraModal({
         )}
       </div>
 
-      {/* CamScanner Single vs Batch Mode Switcher */}
+      {/* Single vs Batch Mode Switcher */}
       <div className="cs-cam-mode-bar" role="tablist" aria-label="Mode jepret kamera">
         <button
           type="button"
