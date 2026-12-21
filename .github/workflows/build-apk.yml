@@ -45,10 +45,11 @@ jobs:
       - name: Build production web bundle
         run: npm run build
 
-      - name: Initialize Capacitor Android project
+      - name: Initialize Capacitor Android project & KlikDo App Icons
         run: |
-          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/assets@3
           npx cap add android
+          npx capacitor-assets generate --android --iconBackgroundColor '#1967FF' --iconBackgroundColorDark '#0E44D9' --splashBackgroundColor '#F8FAFF' --splashBackgroundColorDark '#0B1120'
           npx cap sync android
 
       - name: Configure Android Camera permissions and native Downloads bridge
