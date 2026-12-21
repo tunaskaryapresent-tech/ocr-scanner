@@ -3344,4 +3344,33 @@ textarea {
   margin-top: 0.25rem;
 }
 
+/* Admin 1-Click Key Box */
+.kd-admin-key-box {
+  background: #0f172a;
+  color: #93c5fd;
+  border-radius: 14px;
+  padding: 0.78rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.kd-admin-key-meta {
+  font-size: 0.74rem;
+  color: #cbd5e1;
+}
+
+.kd-admin-key-meta strong {
+  color: #fde68a;
+}
+
+.kd-admin-key-box code {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  word-break: break-all;
+  user-select: all;
+}
+
+
 

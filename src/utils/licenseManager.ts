@@ -39,6 +39,7 @@ export const PAYMENT_CONFIG = {
   monthlyPrice: 5000,
   monthlyDays: 30,
   lifetimePrice: 100000,
+  appBaseUrl: 'https://ocr-scanner-rho.vercel.app',
 } as const;
 
 /**
@@ -55,6 +56,7 @@ export const LICENSE_PUBLIC_JWK: JsonWebKey = {
 const STORAGE_DEVICE_ID = 'klikdo_device_id_v1';
 const STORAGE_LICENSE_KEY = 'klikdo_license_key_v1';
 const STORAGE_USAGE_KEY = 'klikdo_monthly_usage_v1';
+const STORAGE_ADMIN_MASTER = 'klikdo_admin_master_v1';
 
 const DEVICE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -313,6 +315,9 @@ export function buildWhatsAppOrderUrl(plan: ProPlanType, deviceId: string): stri
       ? `KlikDo Pro Selamanya (${formatRupiah(PAYMENT_CONFIG.lifetimePrice)})`
       : `KlikDo Pro Bulanan 30 Hari (${formatRupiah(PAYMENT_CONFIG.monthlyPrice)})`;
 
+  const pCode = plan === 'lifetime' ? 'l' : 'm';
+  const adminQuickLink = `${PAYMENT_CONFIG.appBaseUrl}/?admin=1&d=${encodeURIComponent(deviceId)}&p=${pCode}`;
+
   const message = [
     'Halo Admin KlikDo, saya mau aktivasi *KlikDo Pro*:',
     '',
@@ -321,7 +326,145 @@ export function buildWhatsAppOrderUrl(plan: ProPlanType, deviceId: string): stri
     `• ID Perangkat: *${deviceId}*`,
     '',
     'Berikut saya lampirkan bukti transfernya. Terima kasih!',
+    '',
+    '---',
+    `Admin 1-Klik: ${adminQuickLink}`,
   ].join('\n');
 
   return `https://wa.me/${PAYMENT_CONFIG.whatsappIntl}?text=${encodeURIComponent(message)}`;
+}
+
+function uint8ArrayToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function extractPrivateD(rawMasterKey: string): string {
+  const cleaned = rawMasterKey.replace(/\s+/g, '').trim();
+  return cleaned.startsWith('KDM-') ? cleaned.slice(4) : cleaned;
+}
+
+async function importPrivateKeyFromMaster(rawMasterKey: string): Promise<CryptoKey> {
+  const d = extractPrivateD(rawMasterKey);
+  if (!d || d.length < 32) {
+    throw new Error('Format Kunci Master tidak valid.');
+  }
+  const privJwk: JsonWebKey = {
+    ...LICENSE_PUBLIC_JWK,
+    d,
+  };
+  return crypto.subtle.importKey(
+    'jwk',
+    privJwk,
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign'],
+  );
+}
+
+/**
+ * Validates the owner's Master Key offline by signing a test message and verifying
+ * with LICENSE_PUBLIC_JWK. Never embeds any secret in source code.
+ */
+export async function validateAndSaveMasterKey(rawMasterKey: string): Promise<boolean> {
+  try {
+    const privKey = await importPrivateKeyFromMaster(rawMasterKey);
+    const pubKey = await getPublicCryptoKey();
+    const probe = new TextEncoder().encode('KLIKDO_ADMIN_VERIFY');
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privKey, probe);
+    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pubKey, sig, probe);
+    if (ok) {
+      const normalized = `KDM-${extractPrivateD(rawMasterKey)}`;
+      try {
+        localStorage.setItem(STORAGE_ADMIN_MASTER, normalized);
+      } catch {
+        // ignore
+      }
+    }
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function loadSavedMasterKey(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_ADMIN_MASTER);
+  } catch {
+    return null;
+  }
+}
+
+export function clearSavedMasterKey(): void {
+  try {
+    localStorage.removeItem(STORAGE_ADMIN_MASTER);
+  } catch {
+    // ignore
+  }
+}
+
+export async function signLicenseKeyWithMaster(
+  rawMasterKey: string,
+  opts: { plan: ProPlanType; days: number; deviceId: string },
+): Promise<{ key: string; expiresAt: number | null; replyText: string }> {
+  const privKey = await importPrivateKeyFromMaster(rawMasterKey);
+  const now = Date.now();
+  const cleanDevice = opts.deviceId.trim().toUpperCase() || '*';
+  const days = Math.max(1, Math.min(3650, Math.floor(opts.days || 30)));
+  const expiresAt = opts.plan === 'lifetime' ? null : now + days * 24 * 60 * 60 * 1000;
+
+  const payload: LicensePayload = {
+    p: opts.plan === 'lifetime' ? 'l' : 'm',
+    e: expiresAt,
+    d: cleanDevice,
+    i: now,
+  };
+
+  const payloadB64 = uint8ArrayToBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
+  const signingData = new TextEncoder().encode(`KD1.${payloadB64}`);
+  const sigBuf = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    privKey,
+    signingData,
+  );
+
+  const key = `KD1.${payloadB64}.${uint8ArrayToBase64Url(new Uint8Array(sigBuf))}`;
+
+  // Double-check against public key before returning
+  const pubKey = await getPublicCryptoKey();
+  const valid = await crypto.subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    pubKey,
+    sigBuf,
+    signingData,
+  );
+  if (!valid) {
+    throw new Error('Kunci Master tidak cocok dengan kunci aplikasi.');
+  }
+
+  const planLabel =
+    opts.plan === 'lifetime'
+      ? 'KlikDo Pro Selamanya'
+      : `KlikDo Pro Bulanan (${days} Hari)`;
+  const expText = expiresAt ? formatIndonesianDate(expiresAt) : 'Aktif Selamanya';
+
+  const replyText = [
+    `Terima kasih! Pembayaran *${planLabel}* sudah kami terima.`,
+    '',
+    'Berikut *Kode Aktivasi KlikDo Pro* Anda:',
+    key,
+    '',
+    `• Berlaku s/d: *${expText}*`,
+    `• ID Perangkat: *${cleanDevice === '*' ? 'Universal' : cleanDevice}*`,
+    '',
+    '*Cara Aktivasi:*',
+    '1. Buka aplikasi *KlikDo*',
+    '2. Ketuk ikon *Mahkota / Pro* → tab *Aktivasi Kode*',
+    '3. Tempel kode di atas lalu tekan *Aktifkan KlikDo Pro*',
+  ].join('\n');
+
+  return { key, expiresAt, replyText };
 }

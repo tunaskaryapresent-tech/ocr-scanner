@@ -21,6 +21,7 @@ import { ShareSheet } from './components/ShareSheet';
 import { SmartPdfToolsModal, type SmartPdfToolType } from './components/SmartPdfToolsModal';
 import { SettingsView, ToolsView } from './components/ToolsAndSettings';
 import { UpgradeProModal } from './components/UpgradeProModal';
+import { AdminQuickKeyModal } from './components/AdminQuickKeyModal';
 import {
   FULL_QUAD,
   type FilterMode,
@@ -46,6 +47,7 @@ import {
   loadVerifiedLicense,
   type LicenseStatus,
   type MonthlyUsage,
+  type ProPlanType,
 } from './utils/licenseManager';
 import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
 import { createSampleDocumentDataUrl } from './utils/sampleGenerator';
@@ -102,6 +104,25 @@ export default function App() {
     tab: 'plans' | 'activate';
     reason: string | null;
   }>({ isOpen: false, tab: 'plans', reason: null });
+
+  const [adminQuickModal, setAdminQuickModal] = useState<{
+    isOpen: boolean;
+    deviceId: string;
+    plan: ProPlanType;
+  }>(() => {
+    if (typeof window === 'undefined') {
+      return { isOpen: false, deviceId: '', plan: 'monthly' };
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('admin') === '1') {
+      return {
+        isOpen: true,
+        deviceId: (params.get('d') || '').toUpperCase(),
+        plan: params.get('p') === 'l' ? 'lifetime' : 'monthly',
+      };
+    }
+    return { isOpen: false, deviceId: '', plan: 'monthly' };
+  });
 
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -857,6 +878,19 @@ export default function App() {
         deviceId={deviceId}
         onLicenseActivated={(next) => setLicense(next)}
         onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
+        onNotify={notify}
+      />
+
+      <AdminQuickKeyModal
+        isOpen={adminQuickModal.isOpen}
+        initialDeviceId={adminQuickModal.deviceId}
+        initialPlan={adminQuickModal.plan}
+        onClose={() => {
+          setAdminQuickModal((prev) => ({ ...prev, isOpen: false }));
+          if (typeof window !== 'undefined' && window.location.search.includes('admin=1')) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+        }}
         onNotify={notify}
       />
 
