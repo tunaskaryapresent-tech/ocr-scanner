@@ -4,13 +4,14 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
-  Crop,
   Download,
   Eye,
   FilePenLine,
   ImagePlus,
   Layers,
+  Maximize2,
   Plus,
+  RotateCw,
   ScanText,
   Share2,
   Sparkles,
@@ -38,8 +39,9 @@ interface DocumentStudioProps {
   onMovePage: (id: string, dir: -1 | 1) => void;
   onDeletePage: (id: string) => void;
   onFilterChange: (filter: FilterMode) => void;
+  onRotatePage: () => void;
+  onToggleAutoCrop: () => void;
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
-  onOpenCrop: () => void;
   onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
   onOpenOcr: () => void;
@@ -57,8 +59,9 @@ export function DocumentStudio({
   onMovePage,
   onDeletePage,
   onFilterChange,
+  onRotatePage,
+  onToggleAutoCrop,
   onAnnotationsChange,
-  onOpenCrop,
   onOpenCamera,
   onAddFiles,
   onOpenOcr,
@@ -74,6 +77,16 @@ export function DocumentStudio({
   const activeIdx = Math.max(
     0,
     pages.findIndex((p) => p.id === activePage.id),
+  );
+
+  const isCropped = Boolean(
+    activePage.options.quad &&
+      !(
+        activePage.options.quad[0].x <= 0.004 &&
+        activePage.options.quad[0].y <= 0.004 &&
+        activePage.options.quad[2].x >= 0.996 &&
+        activePage.options.quad[2].y >= 0.996
+      ),
   );
 
   // Real miniature visual filter thumbnails for the active page
@@ -123,8 +136,8 @@ export function DocumentStudio({
               aria-label="Nama dokumen"
             />
             <span className="cs-page-counter">
-              Hal {activeIdx + 1} / {pages.length}
-              {activePage.autoDetected ? ' • Auto-Crop Aktif' : ''}
+              Hal {activeIdx + 1}/{pages.length}
+              {isCropped ? ' • Auto-Crop' : ' • Penuh'}
             </span>
           </div>
         </div>
@@ -140,7 +153,7 @@ export function DocumentStudio({
           </button>
           <button type="button" className="cs-pdf-pill-btn" onClick={onOpenShare}>
             <Download size={14} />
-            <span>Simpan PDF / JPG</span>
+            <span>Simpan</span>
           </button>
         </div>
       </header>
@@ -148,16 +161,29 @@ export function DocumentStudio({
       {/* Adaptive Studio Body: Canvas Left + Inspector Rail Right (Desktop) */}
       <div className="cs-studio-body">
         <div className="cs-canvas-column">
-          {/* Floating Stage Pill Bar (Compare Original + Zoom) */}
+          {/* Compact Floating Pill Bar (Auto-Crop Toggle + Compare + Zoom) */}
           <div className="cs-stage-floating-bar">
+            <button
+              type="button"
+              className={`cs-float-pill ${isCropped ? 'active' : ''}`}
+              onClick={() => {
+                setShowOriginal(false);
+                onToggleAutoCrop();
+              }}
+              title="Beralih antara Auto-Crop kertas otomatis dan foto penuh"
+            >
+              {isCropped ? <Sparkles size={13} /> : <Maximize2 size={13} />}
+              <span>{isCropped ? 'Auto-Crop' : 'Foto Penuh'}</span>
+            </button>
+
             <button
               type="button"
               className={`cs-float-pill ${showOriginal ? 'active' : ''}`}
               onClick={() => setShowOriginal((v) => !v)}
-              title="Bandingkan foto mentah asli dengan hasil scan jernih"
+              title="Bandingkan foto mentah asli dengan hasil scan"
             >
-              <Eye size={14} />
-              <span>{showOriginal ? 'Menampilkan Asli' : 'Bandingkan Asli'}</span>
+              <Eye size={13} />
+              <span>{showOriginal ? 'Foto Asli' : 'Bandingkan'}</span>
             </button>
 
             <div className="cs-zoom-group" aria-label="Zoom pratinjau">
@@ -168,7 +194,7 @@ export function DocumentStudio({
                 disabled={zoom <= 0.75}
                 aria-label="Perkecil"
               >
-                <ZoomOut size={14} />
+                <ZoomOut size={13} />
               </button>
               <button
                 type="button"
@@ -185,7 +211,7 @@ export function DocumentStudio({
                 disabled={zoom >= 1.5}
                 aria-label="Perbesar"
               >
-                <ZoomIn size={14} />
+                <ZoomIn size={13} />
               </button>
             </div>
           </div>
@@ -264,12 +290,12 @@ export function DocumentStudio({
           )}
         </div>
 
-        {/* Desktop Right Inspector Rail (CamScanner Pro Studio Controls) */}
+        {/* Desktop Right Inspector Rail */}
         <aside className="cs-studio-inspector" aria-label="Kontrol dokumen">
           <div className="cs-inspector-section">
             <div className="cs-inspector-head">
               <Sparkles size={14} />
-              <span>Filter Penjernih</span>
+              <span>Filter Kertas</span>
             </div>
 
             <div className="cs-filter-thumb-grid" role="radiogroup" aria-label="Filter penjernih">
@@ -291,9 +317,7 @@ export function DocumentStudio({
                     <div className="cs-thumb-filter-img">
                       {filterThumbs[f.value] ? (
                         <img src={filterThumbs[f.value]} alt={f.label} />
-                      ) : (
-                        <span className={`cs-filter-dot filter-${f.value}`} />
-                      )}
+                      ) : null}
                     </div>
                     <span>{f.label}</span>
                   </button>
@@ -309,9 +333,16 @@ export function DocumentStudio({
             </div>
 
             <div className="cs-inspector-tool-grid">
-              <button type="button" className="cs-tool-tile" onClick={onOpenCrop}>
-                <Crop size={17} />
-                <span>Atur 4 Sudut</span>
+              <button
+                type="button"
+                className="cs-tool-tile"
+                onClick={() => {
+                  setShowOriginal(false);
+                  onRotatePage();
+                }}
+              >
+                <RotateCw size={17} />
+                <span>Putar 90°</span>
               </button>
               <button
                 type="button"
@@ -322,7 +353,7 @@ export function DocumentStudio({
                 }}
               >
                 <FilePenLine size={17} />
-                <span>{isEditingPdf ? 'Tutup Edit PDF' : 'Edit PDF / TTD'}</span>
+                <span>{isEditingPdf ? 'Tutup Edit' : 'Edit PDF / TTD'}</span>
               </button>
               <button type="button" className="cs-tool-tile" onClick={onOpenOcr}>
                 <ScanText size={17} />
@@ -334,7 +365,7 @@ export function DocumentStudio({
                 onClick={() => onOpenCamera(true)}
               >
                 <Layers size={17} />
-                <span>+ Foto Banyak</span>
+                <span>+ Banyak Hal</span>
               </button>
               <button
                 type="button"
@@ -342,7 +373,7 @@ export function DocumentStudio({
                 onClick={() => addFileRef.current?.click()}
               >
                 <ImagePlus size={17} />
-                <span>+ Dari Galeri</span>
+                <span>+ Galeri</span>
               </button>
               <button
                 type="button"
@@ -356,7 +387,11 @@ export function DocumentStudio({
           </div>
 
           <div className="cs-inspector-cta">
-            <button type="button" className="cs-btn cs-btn-primary cs-full-btn" onClick={onOpenShare}>
+            <button
+              type="button"
+              className="cs-btn cs-btn-primary cs-full-btn"
+              onClick={onOpenShare}
+            >
               <Download size={16} />
               <span>Simpan PDF, JPG, Word & Excel</span>
             </button>
@@ -383,9 +418,7 @@ export function DocumentStudio({
               <div className="cs-thumb-filter-img">
                 {filterThumbs[f.value] ? (
                   <img src={filterThumbs[f.value]} alt={f.label} />
-                ) : (
-                  <span className={`cs-filter-dot filter-${f.value}`} />
-                )}
+                ) : null}
               </div>
               <span>{f.label}</span>
             </button>
@@ -461,11 +494,12 @@ export function DocumentStudio({
           className="cs-dock-item"
           onClick={() => {
             setShowAddMenu(false);
-            onOpenCrop();
+            setShowOriginal(false);
+            onRotatePage();
           }}
         >
-          <Crop size={20} />
-          <span>Crop</span>
+          <RotateCw size={20} />
+          <span>Putar</span>
         </button>
 
         <button

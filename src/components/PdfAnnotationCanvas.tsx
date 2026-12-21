@@ -59,7 +59,7 @@ export function PdfAnnotationCanvas({
   useEffect(() => {
     try {
       const renderOpts = showOriginal
-        ? { ...page.options, filter: 'original' as const, contrast: 0, sharpness: 0, quad: null }
+        ? { ...page.options, filter: 'none' as const, contrast: 0, sharpness: 0, quad: null }
         : page.options;
       baseCanvasRef.current = renderDocumentCanvas(page.image, renderOpts, 1500);
     } catch {

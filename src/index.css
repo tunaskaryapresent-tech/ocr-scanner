@@ -2837,17 +2837,232 @@ textarea {
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 959px) {
+  .cs-studio {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .cs-studio-header {
+    height: 54px;
+    padding: 0 0.7rem;
+  }
+
+  .cs-studio-body,
+  .cs-canvas-column {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .cs-stage-floating-bar {
+    padding: 0.45rem 0.6rem 0.1rem;
+    gap: 0.35rem;
+    flex-wrap: nowrap;
+  }
+
+  .cs-float-pill {
+    padding: 0.3rem 0.58rem;
+    font-size: 0.71rem;
+  }
+
+  .cs-zoom-val {
+    font-size: 0.7rem;
+    padding: 0 0.25rem;
+  }
+
+  .cs-studio-stage {
+    padding: 0.45rem 0.65rem 0.5rem;
+  }
+
+  .cs-paper-canvas {
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 285px);
+  }
+
+  .cs-mobile-filter-strip {
+    padding: 0.48rem 0.65rem;
+    gap: 0.45rem;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .cs-mobile-filter-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cs-thumb-filter-card.compact {
+    width: 68px;
+    padding: 0.24rem;
+  }
+
+  .cs-thumb-filter-card.compact .cs-thumb-filter-img {
+    max-height: 58px;
+  }
+
+  .cs-thumb-filter-card.compact span {
+    font-size: 0.66rem;
+  }
+
+  .cs-bottom-dock {
+    padding: 0.3rem 0.2rem max(0.35rem, env(safe-area-inset-bottom));
+  }
+
+  .cs-camera-dock {
+    height: auto;
+    padding: 0.7rem 1rem max(0.85rem, env(safe-area-inset-bottom));
+  }
+
+  .cs-sheet {
+    overflow-y: auto;
+    padding: 0.65rem 1rem max(1.2rem, env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 719px) {
+  .cs-topbar-inner {
+    padding: 0.58rem 0.85rem;
+  }
+
+  .cs-brand-logo {
+    width: 34px;
+    height: 34px;
+  }
+
+  .cs-brand-name {
+    font-size: 0.96rem;
+  }
+
+  .cs-container {
+    padding: 0.85rem 0.85rem calc(5.2rem + env(safe-area-inset-bottom));
+  }
+
+  .cs-home {
+    gap: 1rem;
+  }
+
+  .cs-search-wrap {
+    padding: 0.54rem 0.85rem;
+    border-radius: 12px;
+  }
+
+  .cs-hero-banner {
+    padding: 1.12rem 1.05rem;
+    border-radius: 18px;
+  }
+
+  .cs-hero-eyebrow {
+    font-size: 0.67rem;
+    padding: 0.2rem 0.55rem;
+  }
+
+  .cs-hero-copy h2 {
+    font-size: 1.18rem;
+  }
+
+  .cs-hero-copy p {
+    font-size: 0.8rem;
+  }
+
+  .cs-hero-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+    margin-top: 0.3rem;
+  }
+
+  .cs-btn-hero-primary {
+    grid-column: 1 / -1;
+    width: 100%;
+    padding: 0.68rem 1rem;
+  }
+
+  .cs-btn-hero-glass,
+  .cs-btn-hero-ghost {
+    width: 100%;
+    padding: 0.54rem 0.7rem;
+    font-size: 0.8rem;
+    background: rgba(255, 255, 255, 0.11);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+
+  /* Authentic CamScanner 4-column compact shortcut row on HP */
   .cs-shortcuts {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.45rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 0.7rem 0.4rem;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .cs-shortcut-card {
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    padding: 0.25rem 0.15rem;
+    gap: 0.38rem;
+    border-radius: 10px;
+  }
+
+  .cs-shortcut-card:hover {
+    transform: none;
+    box-shadow: none;
+    background: var(--surface-subtle);
+  }
+
+  .cs-shortcut-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+  }
+
+  .cs-shortcut-meta strong {
+    font-size: 0.71rem;
+  }
+
+  .cs-shortcut-meta span {
+    display: none;
+  }
+
+  .cs-doc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+
+  .cs-grid-card-preview {
+    height: 118px;
+  }
+
+  .cs-grid-card-body {
+    padding: 0.6rem 0.65rem;
+  }
+
+  .cs-grid-title-btn strong {
+    font-size: 0.8rem;
   }
 
   .cs-active-doc-banner {
+    padding: 0.75rem;
+    gap: 0.75rem;
     flex-wrap: wrap;
   }
 
   .cs-resume-pill {
     width: 100%;
     justify-content: center;
+  }
+
+  .cs-fab {
+    width: 56px;
+    height: 56px;
+    right: 1rem;
+    bottom: calc(1.1rem + env(safe-area-inset-bottom));
+  }
+
+  .cs-toast {
+    bottom: calc(4.7rem + env(safe-area-inset-bottom));
+    font-size: 0.77rem;
   }
 }

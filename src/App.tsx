@@ -12,7 +12,6 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { CameraModal } from './components/CameraModal';
-import { CropScreen } from './components/CropScreen';
 import { DocumentStudio } from './components/DocumentStudio';
 import { HomeView } from './components/HomeView';
 import { OcrSheet } from './components/OcrSheet';
@@ -20,7 +19,6 @@ import { PdfConverterSheet } from './components/PdfConverterSheet';
 import { ShareSheet } from './components/ShareSheet';
 import {
   FULL_QUAD,
-  type DocumentQuad,
   type FilterMode,
   type OcrLanguage,
   type OcrProgress,
@@ -39,7 +37,7 @@ import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine
 import { createSampleDocumentDataUrl } from './utils/sampleGenerator';
 import { loadHistory, loadTheme, saveHistory, saveTheme } from './utils/storage';
 
-type ScreenMode = 'home' | 'crop' | 'studio';
+type ScreenMode = 'home' | 'studio';
 
 function makeDefaultTitle(): string {
   const now = new Date();
@@ -80,7 +78,7 @@ export default function App() {
   const notify = useCallback((message: string) => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
   useEffect(() => {
@@ -108,8 +106,8 @@ export default function App() {
 
       const options: PreprocessOptions = {
         filter: 'magic',
-        contrast: 10,
-        sharpness: 42,
+        contrast: 0,
+        sharpness: 35,
         rotation: 0,
         quad: detected.quad,
       };
@@ -136,11 +134,9 @@ export default function App() {
     [language],
   );
 
+  // Fully automatic: auto-crops paper + whitens cleanly and goes STRAIGHT to Studio (no manual crop step!)
   const handleAddFiles = useCallback(
-    async (
-      incoming: FileList | File[],
-      opts?: { openCropFirst?: boolean },
-    ) => {
+    async (incoming: FileList | File[]) => {
       setErrorBanner(null);
       const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
       if (files.length === 0) return;
@@ -157,17 +153,15 @@ export default function App() {
         const target = created.length > 1 ? created[0] : created[created.length - 1];
         setActivePageId(target.id);
         if (wasEmpty) setDocTitle(makeDefaultTitle());
+        setScreen('studio');
 
-        if (opts?.openCropFirst && created.length === 1) {
-          setScreen('crop');
-        } else {
-          setScreen('studio');
-        }
-
+        const autoCount = created.filter((p) => p.autoDetected).length;
         if (created.length > 1) {
-          notify(`${created.length} halaman selesai di-auto-crop & dijernihkan! Siap simpan PDF.`);
-        } else if (target.autoDetected) {
-          notify('Tepi kertas terdeteksi otomatis');
+          notify(`${created.length} halaman selesai di-auto-crop & putih bersih!`);
+        } else if (autoCount > 0) {
+          notify('Tepi kertas ter-crop otomatis & putih bersih!');
+        } else {
+          notify('Dokumen siap! Pilih Putih Bersih atau Tanpa Filter.');
         }
       } catch (err) {
         setErrorBanner(err instanceof Error ? err.message : 'Gagal memuat gambar.');
@@ -188,7 +182,7 @@ export default function App() {
             e.preventDefault();
             const ext = item.type.split('/')[1] || 'png';
             const file = new File([blob], `clipboard-${Date.now()}.${ext}`, { type: item.type });
-            void handleAddFiles([file], { openCropFirst: false });
+            void handleAddFiles([file]);
             break;
           }
         }
@@ -207,26 +201,11 @@ export default function App() {
       setPages([page]);
       setActivePageId(page.id);
       setDocTitle('Nota Kopi Nusantara');
-      setScreen('crop');
-      notify('Kertas terdeteksi — ketuk "Lanjut" untuk meratakan & menjernihkan');
+      setScreen('studio');
+      notify('Kertas miring langsung ter-crop otomatis & putih bersih!');
     } catch {
       setErrorBanner('Gagal membuat contoh dokumen.');
     }
-  };
-
-  const handleConfirmCrop = (quad: DocumentQuad, rotation: 0 | 90 | 180 | 270) => {
-    if (!activePage) return;
-    const nextOptions: PreprocessOptions = { ...activePage.options, quad, rotation };
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 460);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 150);
-
-    setPages((prev) =>
-      prev.map((p) =>
-        p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
-      ),
-    );
-    setScreen('studio');
-    notify('Kertas diratakan & dijernihkan (Magic Color)');
   };
 
   const handleFilterChange = (filter: FilterMode) => {
@@ -239,6 +218,50 @@ export default function App() {
         p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
       ),
     );
+  };
+
+  const handleRotatePage = () => {
+    if (!activePage) return;
+    const nextRot = ((activePage.options.rotation + 90) % 360) as 0 | 90 | 180 | 270;
+    const detected = detectDocumentQuad(activePage.image, nextRot);
+    const nextOptions: PreprocessOptions = {
+      ...activePage.options,
+      rotation: nextRot,
+      quad: detected.quad,
+    };
+    const preview = renderDocumentCanvas(activePage.image, nextOptions, 460);
+    const thumbnailUrl = createThumbnailDataUrl(preview, 150);
+    setPages((prev) =>
+      prev.map((p) =>
+        p.id === activePage.id
+          ? { ...p, options: nextOptions, autoDetected: detected.detected, thumbnailUrl }
+          : p,
+      ),
+    );
+  };
+
+  const handleToggleAutoCrop = () => {
+    if (!activePage) return;
+    const currentlyFull =
+      !activePage.options.quad ||
+      (activePage.options.quad[0].x <= 0.004 &&
+        activePage.options.quad[0].y <= 0.004 &&
+        activePage.options.quad[2].x >= 0.996 &&
+        activePage.options.quad[2].y >= 0.996);
+
+    const nextQuad = currentlyFull
+      ? detectDocumentQuad(activePage.image, activePage.options.rotation).quad
+      : FULL_QUAD;
+
+    const nextOptions: PreprocessOptions = { ...activePage.options, quad: nextQuad };
+    const preview = renderDocumentCanvas(activePage.image, nextOptions, 460);
+    const thumbnailUrl = createThumbnailDataUrl(preview, 150);
+    setPages((prev) =>
+      prev.map((p) =>
+        p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
+      ),
+    );
+    notify(currentlyFull ? 'Auto-Crop kertas aktif' : 'Menampilkan foto penuh');
   };
 
   const handleAnnotationsChange = (annotations: PdfAnnotation[]) => {
@@ -331,7 +354,7 @@ export default function App() {
         });
         notify(`OCR selesai (${result.confidence}%)`);
       } else {
-        notify('Tidak ada teks terdeteksi. Coba filter Hitam Putih.');
+        notify('Tidak ada teks terdeteksi. Coba filter Putih Bersih atau Hitam Putih.');
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -397,7 +420,7 @@ export default function App() {
         className="sr-only"
         onChange={(e) => {
           if (e.target.files?.length) {
-            void handleAddFiles(e.target.files, { openCropFirst: e.target.files.length === 1 });
+            void handleAddFiles(e.target.files);
           }
           e.target.value = '';
         }}
@@ -484,11 +507,11 @@ export default function App() {
               <div className="cs-topbar-inner">
                 <div className="cs-brand">
                   <div className="cs-brand-logo" aria-hidden="true">
-                    <ScanLine size={19} />
+                    <ScanLine size={18} />
                   </div>
                   <div>
                     <h1 className="cs-brand-name">CamScan Lite</h1>
-                    <span className="cs-brand-sub">Scanner • OCR • PDF / Word / Excel</span>
+                    <span className="cs-brand-sub">Auto-Crop • Putih Bersih • PDF</span>
                   </div>
                 </div>
 
@@ -499,7 +522,7 @@ export default function App() {
                   aria-label={theme === 'light' ? 'Mode gelap' : 'Mode terang'}
                   title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
                 >
-                  {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+                  {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
                 </button>
               </div>
             </header>
@@ -520,9 +543,7 @@ export default function App() {
                 pages={pages}
                 history={history}
                 onOpenCamera={openCamera}
-                onAddFiles={(files) =>
-                  void handleAddFiles(files, { openCropFirst: files.length === 1 })
-                }
+                onAddFiles={(files) => void handleAddFiles(files)}
                 onOpenPdfConverter={() => setIsPdfConverterOpen(true)}
                 onLoadSample={() => void handleLoadSample()}
                 onResumeDocument={() => setScreen('studio')}
@@ -533,17 +554,6 @@ export default function App() {
             </main>
           </div>
         </div>
-      )}
-
-      {screen === 'crop' && activePage && (
-        <CropScreen
-          image={activePage.image}
-          initialRotation={activePage.options.rotation}
-          initialQuad={activePage.options.quad || FULL_QUAD}
-          autoDetected={activePage.autoDetected}
-          onCancel={() => setScreen(pages.length > 0 ? 'studio' : 'home')}
-          onConfirm={handleConfirmCrop}
-        />
       )}
 
       {screen === 'studio' && activePage && (
@@ -558,12 +568,11 @@ export default function App() {
           onMovePage={handleMovePage}
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
+          onRotatePage={handleRotatePage}
+          onToggleAutoCrop={handleToggleAutoCrop}
           onAnnotationsChange={handleAnnotationsChange}
-          onOpenCrop={() => setScreen('crop')}
           onOpenCamera={openCamera}
-          onAddFiles={(files) =>
-            void handleAddFiles(files, { openCropFirst: files.length === 1 })
-          }
+          onAddFiles={(files) => void handleAddFiles(files)}
           onOpenOcr={() => setIsOcrOpen(true)}
           onOpenShare={() => setIsShareOpen(true)}
         />
@@ -573,9 +582,7 @@ export default function App() {
         isOpen={isCameraOpen}
         initialBatchMode={cameraBatchMode}
         onClose={() => setIsCameraOpen(false)}
-        onCaptureBatch={(files, isBatch) =>
-          void handleAddFiles(files, { openCropFirst: !isBatch && files.length === 1 })
-        }
+        onCaptureBatch={(files) => void handleAddFiles(files)}
         onPickGallery={() => galleryInputRef.current?.click()}
       />
 

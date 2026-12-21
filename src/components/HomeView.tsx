@@ -111,12 +111,12 @@ export function HomeView({
         <div className="cs-hero-copy">
           <span className="cs-hero-eyebrow">
             <Sparkles size={12} />
-            <span>Auto-Crop Kertas • Magic Color • PDF / Word / Excel</span>
+            <span>Auto-Crop Otomatis • Putih Bersih • PDF / Word / Excel</span>
           </span>
-          <h2>Pindai dokumen kertas jadi jernih, lurus & siap edit.</h2>
+          <h2>Pindai kertas otomatis lurus, putih bersih & siap edit.</h2>
           <p>
-            Foto 1 atau banyak halaman sekaligus, rapikan tepi kertas otomatis, edit teks & tanda
-            tangan, lalu simpan ke PDF, JPG, Word, atau Excel.
+            Cukup foto — tepi kertas langsung ter-crop otomatis tanpa atur manual, hasil putih
+            jernih atau tanpa filter, siap simpan ke PDF, JPG, Word, dan Excel.
           </p>
 
           <div className="cs-hero-actions">
@@ -134,7 +134,7 @@ export function HomeView({
               onClick={() => onOpenCamera(true)}
             >
               <Layers size={16} />
-              <span>Banyak Halaman</span>
+              <span>Banyak Hal</span>
             </button>
             <button
               type="button"
@@ -142,7 +142,7 @@ export function HomeView({
               onClick={onLoadSample}
             >
               <Sparkles size={15} />
-              <span>Coba Demo</span>
+              <span>Demo</span>
             </button>
           </div>
         </div>
@@ -170,21 +170,21 @@ export function HomeView({
       <section className="cs-shortcuts" aria-label="Fitur utama">
         <button type="button" className="cs-shortcut-card" onClick={() => onOpenCamera(false)}>
           <span className="cs-shortcut-icon tone-teal">
-            <Camera size={22} />
+            <Camera size={21} />
           </span>
           <div className="cs-shortcut-meta">
-            <strong>Smart Scan</strong>
-            <span>Auto-crop 4 sudut</span>
+            <strong>Scan</strong>
+            <span>Auto-crop</span>
           </div>
         </button>
 
         <button type="button" className="cs-shortcut-card" onClick={() => onOpenCamera(true)}>
           <span className="cs-shortcut-icon tone-amber">
-            <Layers size={22} />
+            <Layers size={21} />
           </span>
           <div className="cs-shortcut-meta">
             <strong>Banyak Hal</strong>
-            <span>Jepret beruntun</span>
+            <span>Beruntun</span>
           </div>
         </button>
 
@@ -194,21 +194,21 @@ export function HomeView({
           onClick={() => fileInputRef.current?.click()}
         >
           <span className="cs-shortcut-icon tone-blue">
-            <ImagePlus size={22} />
+            <ImagePlus size={21} />
           </span>
           <div className="cs-shortcut-meta">
-            <strong>Import Foto</strong>
-            <span>Galeri / Ctrl+V</span>
+            <strong>Galeri</strong>
+            <span>Import foto</span>
           </div>
         </button>
 
         <button type="button" className="cs-shortcut-card" onClick={onOpenPdfConverter}>
           <span className="cs-shortcut-icon tone-violet">
-            <FileSpreadsheet size={22} />
+            <FileSpreadsheet size={21} />
           </span>
           <div className="cs-shortcut-meta">
-            <strong>PDF → Word/XLS</strong>
-            <span>Konversi instan</span>
+            <strong>PDF→Office</strong>
+            <span>Word / Excel</span>
           </div>
         </button>
       </section>

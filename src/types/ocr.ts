@@ -1,4 +1,4 @@
-export type FilterMode = 'original' | 'color' | 'magic' | 'grayscale' | 'bw';
+export type FilterMode = 'none' | 'magic' | 'color' | 'grayscale' | 'bw';
 
 export type OcrLanguage = 'ind+eng' | 'ind' | 'eng' | 'jpn' | 'ara';
 
@@ -93,11 +93,11 @@ export const LANGUAGE_OPTIONS: { value: OcrLanguage; label: string }[] = [
   { value: 'ara', label: 'Arab (العربية)' },
 ];
 
-/** CamScanner-style 5 core document filters */
+/** 5 clean scanner modes including pure "Tanpa Filter" and snow-white "Putih Bersih" */
 export const FILTER_OPTIONS: { value: FilterMode; label: string; desc: string }[] = [
-  { value: 'original', label: 'Asli', desc: 'Tanpa filter warna' },
-  { value: 'color', label: 'Cerahkan', desc: 'Warna alami lebih cerah & bersih' },
-  { value: 'magic', label: 'Magic Color', desc: 'Kertas putih jernih & teks tajam' },
-  { value: 'grayscale', label: 'Abu-abu', desc: 'Grayscale bersih bebas bayangan' },
-  { value: 'bw', label: 'Hitam Putih', desc: 'B&W kontras tinggi seperti fotokopi' },
+  { value: 'none', label: 'Tanpa Filter', desc: 'Foto asli hasil auto-crop tanpa ubah warna' },
+  { value: 'magic', label: 'Putih Bersih', desc: 'Kertas putih jernih bebas bayangan, tinta & stempel tajam' },
+  { value: 'color', label: 'Cerahkan', desc: 'Warna foto alami lebih cerah & bersih' },
+  { value: 'grayscale', label: 'Abu-abu', desc: 'Grayscale bersih dengan latar kertas putih' },
+  { value: 'bw', label: 'Hitam Putih', desc: 'Teks hitam halus anti-gerigi di atas putih bersih' },
 ];
