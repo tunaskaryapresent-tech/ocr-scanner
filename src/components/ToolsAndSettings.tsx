@@ -6,11 +6,14 @@ import {
   Clock,
   Download,
   FileCheck,
+  FileImage,
   FilePlus2,
   FileSpreadsheet,
+  Images,
   Infinity as InfinityIcon,
   KeyRound,
   Layers,
+  Lock,
   MessageCircle,
   Minimize2,
   Moon,
@@ -166,7 +169,7 @@ export function ToolsView({
 
       <div className="kd-section-heading">
         <h3>Alat PDF Lengkap</h3>
-        <span>{isPro ? 'Semua terbuka' : 'Gabung PDF gratis'}</span>
+        <span>{isPro ? 'Semua 9 alat terbuka' : 'Gabung & Foto→PDF gratis'}</span>
       </div>
 
       <section className="kd-smart-grid" aria-label="Alat PDF Pintar">
@@ -181,6 +184,17 @@ export function ToolsView({
           </div>
         </button>
 
+        <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('img2pdf')}>
+          <span className="kd-card-corner-badge free">GRATIS</span>
+          <span className="kd-f-icon icon-mint">
+            <Images size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Foto → PDF</strong>
+            <span>Galeri jadi 1 PDF</span>
+          </div>
+        </button>
+
         <button type="button" className="kd-feature-card" onClick={onOpenPdfConverter}>
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-teal">
@@ -192,14 +206,18 @@ export function ToolsView({
           </div>
         </button>
 
-        <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('split')}>
+        <button
+          type="button"
+          className="kd-feature-card"
+          onClick={() => onOpenSmartTool('protect')}
+        >
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
-          <span className="kd-f-icon icon-amber">
-            <Scissors size={20} />
+          <span className="kd-f-icon icon-slate">
+            <Lock size={20} />
           </span>
           <div className="kd-f-text">
-            <strong>Pisah PDF</strong>
-            <span>Ambil halaman</span>
+            <strong>Kunci PDF</strong>
+            <span>Proteksi password</span>
           </div>
         </button>
 
@@ -214,7 +232,33 @@ export function ToolsView({
           </span>
           <div className="kd-f-text">
             <strong>Kompres PDF</strong>
-            <span>Perkecil ukuran</span>
+            <span>Target &lt;200KB–1MB</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className="kd-feature-card"
+          onClick={() => onOpenSmartTool('pdf2jpg')}
+        >
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
+          <span className="kd-f-icon icon-blue">
+            <FileImage size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>PDF → JPG</strong>
+            <span>Simpan jadi gambar</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('split')}>
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
+          <span className="kd-f-icon icon-amber">
+            <Scissors size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Pisah PDF</strong>
+            <span>Ambil halaman</span>
           </div>
         </button>
 

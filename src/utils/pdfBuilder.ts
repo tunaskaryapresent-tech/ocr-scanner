@@ -1,14 +1,18 @@
 import type { PdfAnnotation, ScannedPage } from '../types/ocr';
 import { renderDocumentCanvas } from './documentScanner';
-import { saveDownloadedBlob } from './fileDownload';
+import { saveDownloadedBlob, shareFileBlob } from './fileDownload';
 
-export type PdfPageSize = 'a4' | 'letter' | 'fit';
+export type PdfPageSize = 'a4' | 'f4' | 'letter' | 'fit';
 
 export interface HybridPdfOptions {
   fileName: string;
   pageSize: PdfPageSize;
   jpgQuality: number;
   embedSearchableOcr: boolean;
+  /** Draws "Halaman X / N" footer on every PDF page */
+  addPageNumbers?: boolean;
+  /** Combines 2 scanned pages onto 1 A4 sheet (top & bottom) to save paper */
+  twoUpLayout?: boolean;
   /** Applied only when a Free user exceeds the 20 documents/month quota */
   freeLimitDegraded?: boolean;
 }
@@ -84,6 +88,9 @@ export function drawAnnotationsOnCanvas(
     ctx.save();
     if (ann.type === 'whiteout') {
       ctx.fillStyle = ann.color || '#ffffff';
+      ctx.fillRect(ann.x * w, ann.y * h, ann.width * w, ann.height * h);
+    } else if (ann.type === 'redact') {
+      ctx.fillStyle = '#0f172a';
       ctx.fillRect(ann.x * w, ann.y * h, ann.width * w, ann.height * h);
     } else if (ann.type === 'highlight') {
       ctx.fillStyle = ann.color || '#fde047';
@@ -173,10 +180,10 @@ export async function exportPageAsJpg(
  * Generates a PDF containing crystal-clear scanned pages + native vector/editable annotations
  * (whiteout boxes, highlights, text boxes, freehand signatures) + optional invisible searchable OCR layer.
  */
-export async function exportHybridEditablePdf(
+export async function buildHybridEditablePdfBlob(
   pages: ScannedPage[],
   options: HybridPdfOptions,
-): Promise<void> {
+): Promise<{ blob: Blob; filename: string }> {
   const { PDFDocument, StandardFonts, rgb, degrees } = await import('pdf-lib');
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(options.fileName || 'Dokumen KlikDo');
@@ -189,182 +196,290 @@ export async function exportHybridEditablePdf(
   const maxDim = degraded ? 1020 : 2100;
   const effectiveJpgQuality = degraded ? Math.min(0.42, options.jpgQuality) : options.jpgQuality;
 
-  for (const pageItem of pages) {
-    const cleanCanvas = renderDocumentCanvas(pageItem.image, pageItem.options, maxDim);
-    const imgBytes = await canvasToJpegBytes(cleanCanvas, effectiveJpgQuality);
-    const embeddedImg = await pdfDoc.embedJpg(imgBytes);
+  const drawFreeWmOnPage = (
+    pdfPage: ReturnType<typeof pdfDoc.addPage>,
+    pageW: number,
+    pageH: number,
+  ) => {
+    if (!degraded) return;
+    const wmText = 'KlikDo Free - Upgrade Pro';
+    const wmSize = Math.max(24, Math.min(40, pageW * 0.062));
+    pdfPage.drawText(wmText, {
+      x: pageW * 0.14,
+      y: pageH * 0.34,
+      size: wmSize,
+      font: helveticaBold,
+      color: rgb(0.1, 0.4, 0.95),
+      opacity: 0.22,
+      rotate: degrees(34),
+    });
+    pdfPage.drawText(wmText, {
+      x: pageW * 0.14,
+      y: pageH * 0.62,
+      size: wmSize,
+      font: helveticaBold,
+      color: rgb(0.1, 0.4, 0.95),
+      opacity: 0.22,
+      rotate: degrees(34),
+    });
+    pdfPage.drawText(
+      'KlikDo Gratis (>20 dok/bln) - Upgrade Pro Rp 5.000/bln untuk kualitas HD tanpa watermark',
+      {
+        x: 24,
+        y: 12,
+        size: 8.5,
+        font: helveticaBold,
+        color: rgb(0.25, 0.35, 0.55),
+        opacity: 0.85,
+      },
+    );
+  };
 
-    const imgW = cleanCanvas.width;
-    const imgH = cleanCanvas.height;
+  if (options.twoUpLayout && pages.length >= 2) {
+    // 2-in-1 A4 Paper-Saver Mode (2 scanned pages stacked cleanly per A4 sheet)
+    const pageW = 595.28;
+    const pageH = 841.89;
+    const marginX = 24;
+    const marginTop = 22;
+    const marginBottom = options.addPageNumbers || degraded ? 34 : 22;
+    const gap = 14;
+    const slotW = pageW - marginX * 2;
+    const slotH = (pageH - marginTop - marginBottom - gap) / 2;
 
-    let pageW = 595.28; // A4 pt
-    let pageH = 841.89;
-    let drawX = 0;
-    let drawY = 0;
-    let drawW = pageW;
-    let drawH = pageH;
+    for (let i = 0; i < pages.length; i += 2) {
+      const pdfPage = pdfDoc.addPage([pageW, pageH]);
+      const pair = [pages[i], pages[i + 1]].filter(Boolean);
 
-    if (options.pageSize === 'fit') {
-      const targetW = 595.28;
-      pageW = targetW;
-      pageH = Math.max(200, (imgH / imgW) * targetW);
-      drawW = pageW;
-      drawH = pageH;
-    } else {
-      const isLandscape = imgW > imgH * 1.15;
-      const baseW = options.pageSize === 'letter' ? 612 : 595.28;
-      const baseH = options.pageSize === 'letter' ? 792 : 841.89;
-      pageW = isLandscape ? baseH : baseW;
-      pageH = isLandscape ? baseW : baseH;
+      for (let slot = 0; slot < pair.length; slot++) {
+        const item = pair[slot];
+        const annotated = renderAnnotatedPageCanvas(item, maxDim);
+        const imgBytes = await canvasToJpegBytes(annotated, effectiveJpgQuality);
+        const embeddedImg = await pdfDoc.embedJpg(imgBytes);
+        const scale = Math.min(slotW / annotated.width, slotH / annotated.height);
+        const drawW = annotated.width * scale;
+        const drawH = annotated.height * scale;
+        const drawX = marginX + (slotW - drawW) / 2;
+        const slotTopY = slot === 0 ? pageH - marginTop : pageH - marginTop - slotH - gap;
+        const drawY = slotTopY - slotH + (slotH - drawH) / 2;
 
-      const margin = 16;
-      const availW = pageW - margin * 2;
-      const availH = pageH - margin * 2;
-      const scale = Math.min(availW / imgW, availH / imgH);
-      drawW = imgW * scale;
-      drawH = imgH * scale;
-      drawX = (pageW - drawW) / 2;
-      drawY = (pageH - drawH) / 2;
-    }
-
-    const pdfPage = pdfDoc.addPage([pageW, pageH]);
-
-    // 1. Optional invisible OCR text layer behind the scan so PDF is searchable & copyable
-    if (options.embedSearchableOcr && pageItem.ocrText.trim()) {
-      const safeText = sanitizeWinAnsi(pageItem.ocrText.trim());
-      const lines = safeText.split('\n').filter((l) => l.trim().length > 0);
-      if (lines.length > 0) {
-        const stepY = Math.min(18, (drawH - 24) / Math.max(1, lines.length));
-        const fontSize = Math.max(6, Math.min(11, stepY * 0.78));
-        lines.forEach((line, idx) => {
-          const yPos = drawY + drawH - 16 - idx * stepY;
-          if (yPos > drawY + 4) {
-            pdfPage.drawText(line.slice(0, 140), {
-              x: drawX + 12,
-              y: yPos,
-              size: fontSize,
-              font: helvetica,
-              color: rgb(0, 0, 0),
-              opacity: 0,
-            });
-          }
+        pdfPage.drawImage(embeddedImg, {
+          x: drawX,
+          y: drawY,
+          width: drawW,
+          height: drawH,
         });
       }
+
+      if (pair.length === 2) {
+        const midY = pageH - marginTop - slotH - gap / 2;
+        pdfPage.drawLine({
+          start: { x: marginX + 12, y: midY },
+          end: { x: pageW - marginX - 12, y: midY },
+          thickness: 0.6,
+          color: rgb(0.82, 0.85, 0.9),
+          dashArray: [4, 4],
+        });
+      }
+
+      drawFreeWmOnPage(pdfPage, pageW, pageH);
     }
+  } else {
+    for (const pageItem of pages) {
+      const cleanCanvas = renderDocumentCanvas(pageItem.image, pageItem.options, maxDim);
+      const imgBytes = await canvasToJpegBytes(cleanCanvas, effectiveJpgQuality);
+      const embeddedImg = await pdfDoc.embedJpg(imgBytes);
 
-    // 2. Draw crisp scanned document image
-    pdfPage.drawImage(embeddedImg, {
-      x: drawX,
-      y: drawY,
-      width: drawW,
-      height: drawH,
-    });
+      const imgW = cleanCanvas.width;
+      const imgH = cleanCanvas.height;
 
-    // 3. Draw native editable PDF annotations on top
-    for (const ann of pageItem.annotations) {
-      const c = hexToRgb01(ann.color || '#0f172a');
-      if (ann.type === 'whiteout') {
-        const rw = ann.width * drawW;
-        const rh = ann.height * drawH;
-        const rx = drawX + ann.x * drawW;
-        const ry = drawY + drawH - (ann.y * drawH + rh);
-        pdfPage.drawRectangle({
-          x: rx,
-          y: ry,
-          width: rw,
-          height: rh,
-          color: rgb(1, 1, 1),
-        });
-      } else if (ann.type === 'highlight') {
-        const rw = ann.width * drawW;
-        const rh = ann.height * drawH;
-        const rx = drawX + ann.x * drawW;
-        const ry = drawY + drawH - (ann.y * drawH + rh);
-        pdfPage.drawRectangle({
-          x: rx,
-          y: ry,
-          width: rw,
-          height: rh,
-          color: rgb(c.r, c.g, c.b),
-          opacity: 0.36,
-        });
-      } else if (ann.type === 'draw' && ann.points && ann.points.length > 1) {
-        for (let i = 1; i < ann.points.length; i++) {
-          const p0 = ann.points[i - 1];
-          const p1 = ann.points[i];
-          pdfPage.drawLine({
-            start: {
-              x: drawX + p0.x * drawW,
-              y: drawY + drawH - p0.y * drawH,
-            },
-            end: {
-              x: drawX + p1.x * drawW,
-              y: drawY + drawH - p1.y * drawH,
-            },
-            thickness: 1.8,
-            color: rgb(c.r, c.g, c.b),
+      let pageW = 595.28; // A4 pt
+      let pageH = 841.89;
+      let drawX = 0;
+      let drawY = 0;
+      let drawW = pageW;
+      let drawH = pageH;
+
+      if (options.pageSize === 'fit') {
+        const targetW = 595.28;
+        pageW = targetW;
+        pageH = Math.max(200, (imgH / imgW) * targetW);
+        drawW = pageW;
+        drawH = pageH;
+      } else {
+        const isLandscape = imgW > imgH * 1.15;
+        // F4 / Folio Indonesian standard: 215mm x 330mm = 609.45 x 935.43 pt
+        const baseW =
+          options.pageSize === 'letter' ? 612 : options.pageSize === 'f4' ? 609.45 : 595.28;
+        const baseH =
+          options.pageSize === 'letter' ? 792 : options.pageSize === 'f4' ? 935.43 : 841.89;
+        pageW = isLandscape ? baseH : baseW;
+        pageH = isLandscape ? baseW : baseH;
+
+        const marginX = 16;
+        const marginTop = 16;
+        const marginBottom = options.addPageNumbers || degraded ? 28 : 16;
+        const availW = pageW - marginX * 2;
+        const availH = pageH - marginTop - marginBottom;
+        const scale = Math.min(availW / imgW, availH / imgH);
+        drawW = imgW * scale;
+        drawH = imgH * scale;
+        drawX = (pageW - drawW) / 2;
+        drawY = marginBottom + (availH - drawH) / 2;
+      }
+
+      const pdfPage = pdfDoc.addPage([pageW, pageH]);
+
+      // 1. Optional invisible OCR text layer behind the scan so PDF is searchable & copyable
+      if (options.embedSearchableOcr && pageItem.ocrText.trim()) {
+        const safeText = sanitizeWinAnsi(pageItem.ocrText.trim());
+        const lines = safeText.split('\n').filter((l) => l.trim().length > 0);
+        if (lines.length > 0) {
+          const stepY = Math.min(18, (drawH - 24) / Math.max(1, lines.length));
+          const fontSize = Math.max(6, Math.min(11, stepY * 0.78));
+          lines.forEach((line, idx) => {
+            const yPos = drawY + drawH - 16 - idx * stepY;
+            if (yPos > drawY + 4) {
+              pdfPage.drawText(line.slice(0, 140), {
+                x: drawX + 12,
+                y: yPos,
+                size: fontSize,
+                font: helvetica,
+                color: rgb(0, 0, 0),
+                opacity: 0,
+              });
+            }
           });
         }
-      } else if (ann.type === 'text' && ann.text) {
-        const fontSize = Math.max(8, (ann.fontSize || 14) * (drawW / 595));
-        const lines = sanitizeWinAnsi(ann.text).split('\n');
-        const lineHeight = fontSize * 1.3;
-        lines.forEach((line, idx) => {
-          const tx = drawX + ann.x * drawW;
-          const ty = drawY + drawH - ann.y * drawH - fontSize - idx * lineHeight;
-          pdfPage.drawText(line, {
-            x: tx,
-            y: ty,
-            size: fontSize,
-            font: helveticaBold,
-            color: rgb(c.r, c.g, c.b),
-          });
-        });
       }
-    }
 
-    // 4. Watermark ONLY when Free user exceeds 20 documents/month
-    if (degraded) {
-      const wmText = 'KlikDo Free - Upgrade Pro';
-      const wmSize = Math.max(24, Math.min(40, pageW * 0.062));
-      pdfPage.drawText(wmText, {
-        x: pageW * 0.14,
-        y: pageH * 0.34,
-        size: wmSize,
-        font: helveticaBold,
-        color: rgb(0.1, 0.4, 0.95),
-        opacity: 0.22,
-        rotate: degrees(34),
+      // 2. Draw crisp scanned document image
+      pdfPage.drawImage(embeddedImg, {
+        x: drawX,
+        y: drawY,
+        width: drawW,
+        height: drawH,
       });
-      pdfPage.drawText(wmText, {
-        x: pageW * 0.14,
-        y: pageH * 0.62,
-        size: wmSize,
-        font: helveticaBold,
-        color: rgb(0.1, 0.4, 0.95),
-        opacity: 0.22,
-        rotate: degrees(34),
-      });
-      pdfPage.drawText(
-        'KlikDo Gratis (>20 dok/bln) - Upgrade Pro Rp 5.000/bln untuk kualitas HD tanpa watermark',
-        {
-          x: 24,
-          y: 12,
-          size: 8.5,
-          font: helveticaBold,
-          color: rgb(0.25, 0.35, 0.55),
-          opacity: 0.85,
-        },
-      );
+
+      // 3. Draw native editable PDF annotations on top
+      for (const ann of pageItem.annotations) {
+        const c = hexToRgb01(ann.color || '#0f172a');
+        if (ann.type === 'whiteout') {
+          const rw = ann.width * drawW;
+          const rh = ann.height * drawH;
+          const rx = drawX + ann.x * drawW;
+          const ry = drawY + drawH - (ann.y * drawH + rh);
+          pdfPage.drawRectangle({
+            x: rx,
+            y: ry,
+            width: rw,
+            height: rh,
+            color: rgb(1, 1, 1),
+          });
+        } else if (ann.type === 'redact') {
+          const rw = ann.width * drawW;
+          const rh = ann.height * drawH;
+          const rx = drawX + ann.x * drawW;
+          const ry = drawY + drawH - (ann.y * drawH + rh);
+          pdfPage.drawRectangle({
+            x: rx,
+            y: ry,
+            width: rw,
+            height: rh,
+            color: rgb(0.06, 0.09, 0.16),
+          });
+        } else if (ann.type === 'highlight') {
+          const rw = ann.width * drawW;
+          const rh = ann.height * drawH;
+          const rx = drawX + ann.x * drawW;
+          const ry = drawY + drawH - (ann.y * drawH + rh);
+          pdfPage.drawRectangle({
+            x: rx,
+            y: ry,
+            width: rw,
+            height: rh,
+            color: rgb(c.r, c.g, c.b),
+            opacity: 0.36,
+          });
+        } else if (ann.type === 'draw' && ann.points && ann.points.length > 1) {
+          for (let i = 1; i < ann.points.length; i++) {
+            const p0 = ann.points[i - 1];
+            const p1 = ann.points[i];
+            pdfPage.drawLine({
+              start: {
+                x: drawX + p0.x * drawW,
+                y: drawY + drawH - p0.y * drawH,
+              },
+              end: {
+                x: drawX + p1.x * drawW,
+                y: drawY + drawH - p1.y * drawH,
+              },
+              thickness: 1.8,
+              color: rgb(c.r, c.g, c.b),
+            });
+          }
+        } else if (ann.type === 'text' && ann.text) {
+          const fontSize = Math.max(8, (ann.fontSize || 14) * (drawW / 595));
+          const lines = sanitizeWinAnsi(ann.text).split('\n');
+          const lineHeight = fontSize * 1.3;
+          lines.forEach((line, idx) => {
+            const tx = drawX + ann.x * drawW;
+            const ty = drawY + drawH - ann.y * drawH - fontSize - idx * lineHeight;
+            pdfPage.drawText(line, {
+              x: tx,
+              y: ty,
+              size: fontSize,
+              font: helveticaBold,
+              color: rgb(c.r, c.g, c.b),
+            });
+          });
+        }
+      }
+
+      drawFreeWmOnPage(pdfPage, pageW, pageH);
     }
+  }
+
+  // Optional crisp centered page numbers ("Halaman 1 / 5")
+  if (options.addPageNumbers) {
+    const allPages = pdfDoc.getPages();
+    const total = allPages.length;
+    allPages.forEach((p, idx) => {
+      const { width } = p.getSize();
+      const label = `Halaman ${idx + 1} / ${total}`;
+      const size = 9;
+      const textW = helvetica.widthOfTextAtSize(label, size);
+      p.drawText(label, {
+        x: (width - textW) / 2,
+        y: degraded ? 22 : 11,
+        size,
+        font: helvetica,
+        color: rgb(0.35, 0.4, 0.48),
+      });
+    });
   }
 
   const pdfBytes = await pdfDoc.save();
   const safeName = (options.fileName || 'dokumen-scan').replace(/\.pdf$/i, '');
-  triggerDownload(
-    new Blob([pdfBytes.buffer as ArrayBuffer], { type: 'application/pdf' }),
-    `${safeName}.pdf`,
-  );
+  return {
+    blob: new Blob([pdfBytes.buffer as ArrayBuffer], { type: 'application/pdf' }),
+    filename: `${safeName}.pdf`,
+  };
+}
+
+export async function exportHybridEditablePdf(
+  pages: ScannedPage[],
+  options: HybridPdfOptions,
+): Promise<void> {
+  const { blob, filename } = await buildHybridEditablePdfBlob(pages, options);
+  triggerDownload(blob, filename);
+}
+
+export async function shareHybridEditablePdf(
+  pages: ScannedPage[],
+  options: HybridPdfOptions,
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const { blob, filename } = await buildHybridEditablePdfBlob(pages, options);
+  return shareFileBlob(blob, filename, options.fileName || 'Dokumen KlikDo');
 }
 
 /**

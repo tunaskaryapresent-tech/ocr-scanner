@@ -224,18 +224,21 @@ export default function App() {
 
   const handleOpenSmartTool = useCallback(
     (tool: SmartPdfToolType) => {
-      // Gabung PDF tetap Gratis; Pisah, Kompres, Atur Halaman & Watermark khusus Pro
-      if (tool !== 'merge' && !license.isPro) {
+      // Gabung PDF & Foto->PDF Gratis; sisanya khusus KlikDo Pro / Trial 3 Hari
+      if (tool !== 'merge' && tool !== 'img2pdf' && !license.isPro) {
         const labels: Record<SmartPdfToolType, string> = {
           merge: 'Gabung PDF',
+          img2pdf: 'Foto ke PDF',
           split: 'Pisah Halaman PDF',
-          compress: 'Kompres PDF',
+          compress: 'Kompres PDF Target Ukuran',
           organize: 'Putar & Hapus Halaman PDF',
           watermark: 'Watermark PDF',
+          protect: 'Kunci Password PDF',
+          pdf2jpg: 'PDF ke Gambar JPG',
         };
         openUpgradeModal(
           'plans',
-          `${labels[tool]} adalah fitur KlikDo Pro. Upgrade mulai Rp 5.000/bln untuk membuka semua alat PDF!`,
+          `${labels[tool]} adalah fitur KlikDo Pro. Coba Gratis 3 Hari atau upgrade mulai Rp 5.000/bln!`,
         );
         return;
       }

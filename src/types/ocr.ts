@@ -21,7 +21,7 @@ export interface PreprocessOptions {
   quad: DocumentQuad | null;
 }
 
-export type PdfAnnotationType = 'text' | 'whiteout' | 'highlight' | 'draw';
+export type PdfAnnotationType = 'text' | 'whiteout' | 'redact' | 'highlight' | 'draw';
 
 export interface PdfAnnotation {
   id: string;

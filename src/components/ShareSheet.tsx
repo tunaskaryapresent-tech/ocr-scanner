@@ -7,10 +7,13 @@ import {
   FileText,
   FileSpreadsheet,
   Download,
+  Printer,
+  Share2,
   ShieldCheck,
   AlertTriangle,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
+import { printImageDataUrls } from '../utils/fileDownload';
 import type { MonthlyUsage } from '../utils/licenseManager';
 import {
   exportStructuredLayoutToPdf,
@@ -24,6 +27,8 @@ import {
   exportHybridEditablePdf,
   exportPageAsJpg,
   exportPureEditableTextPdf,
+  renderAnnotatedPageCanvas,
+  shareHybridEditablePdf,
   type PdfPageSize,
 } from '../utils/pdfBuilder';
 
@@ -58,6 +63,8 @@ export function ShareSheet({
 }: ShareSheetProps) {
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4');
   const [embedOcr, setEmbedOcr] = useState(true);
+  const [addPageNumbers, setAddPageNumbers] = useState(false);
+  const [twoUpLayout, setTwoUpLayout] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -86,6 +93,8 @@ export function ShareSheet({
         pageSize,
         jpgQuality: freeLimitDegraded ? 0.42 : 0.91,
         embedSearchableOcr: embedOcr,
+        addPageNumbers,
+        twoUpLayout: twoUpLayout && pages.length >= 2,
         freeLimitDegraded,
       });
       onDocumentExported();
@@ -98,6 +107,49 @@ export function ShareSheet({
       onClose();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal membuat PDF.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleShareDirect = async () => {
+    if (pages.length === 0) return;
+    setBusy('share');
+    try {
+      const status = await shareHybridEditablePdf(pages, {
+        fileName: safeTitle,
+        pageSize,
+        jpgQuality: freeLimitDegraded ? 0.42 : 0.91,
+        embedSearchableOcr: embedOcr,
+        addPageNumbers,
+        twoUpLayout: twoUpLayout && pages.length >= 2,
+        freeLimitDegraded,
+      });
+      if (status !== 'cancelled') {
+        onDocumentExported();
+        onNotify(
+          status === 'shared'
+            ? `Berhasil dibagikan: ${safeTitle}.pdf`
+            : `Perangkat ini tidak mendukung Share langsung — file diunduh sebagai ${safeTitle}.pdf`,
+        );
+        onClose();
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal membagikan PDF.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePrintDirect = () => {
+    if (pages.length === 0) return;
+    setBusy('print');
+    try {
+      const urls = pages.map((p) =>
+        renderAnnotatedPageCanvas(p, 1800).toDataURL('image/jpeg', 0.92),
+      );
+      printImageDataUrls(urls, safeTitle);
+      onNotify('Membuka dialog cetak dokumen...');
     } finally {
       setBusy(null);
     }
@@ -271,17 +323,39 @@ export function ShareSheet({
           </label>
 
           <div className="cs-size-pills" role="group" aria-label="Ukuran halaman PDF">
-            {(['a4', 'letter', 'fit'] as PdfPageSize[]).map((sz) => (
+            {(['a4', 'f4', 'letter', 'fit'] as PdfPageSize[]).map((sz) => (
               <button
                 key={sz}
                 type="button"
                 className={`cs-size-pill ${pageSize === sz ? 'active' : ''}`}
                 onClick={() => setPageSize(sz)}
               >
-                {sz === 'a4' ? 'A4' : sz === 'letter' ? 'Letter' : 'Fit Kertas'}
+                {sz === 'a4' ? 'A4' : sz === 'f4' ? 'F4' : sz === 'letter' ? 'Letter' : 'Fit'}
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Instant Direct Share (WA / HP) & Print Bar */}
+        <div className="cs-office-mini-row">
+          <button
+            type="button"
+            className="cs-btn cs-btn-share"
+            disabled={busy !== null || pages.length === 0}
+            onClick={() => void handleShareDirect()}
+          >
+            <Share2 size={15} />
+            <span>{busy === 'share' ? 'Menyiapkan...' : 'Bagikan Langsung'}</span>
+          </button>
+          <button
+            type="button"
+            className="cs-btn cs-btn-secondary"
+            disabled={busy !== null || pages.length === 0}
+            onClick={handlePrintDirect}
+          >
+            <Printer size={15} />
+            <span>Cetak (Print)</span>
+          </button>
         </div>
 
         <div className="cs-export-list">
@@ -372,14 +446,34 @@ export function ShareSheet({
           </div>
         </div>
 
-        <label className="cs-check-opt">
-          <input
-            type="checkbox"
-            checked={embedOcr}
-            onChange={(e) => setEmbedOcr(e.target.checked)}
-          />
-          <span>Sematkan teks OCR agar PDF hasil scan bisa diblok & dicari</span>
-        </label>
+        <div className="kd-check-stack">
+          <label className="cs-check-opt">
+            <input
+              type="checkbox"
+              checked={addPageNumbers}
+              onChange={(e) => setAddPageNumbers(e.target.checked)}
+            />
+            <span>Tambah nomor halaman (Halaman 1/{pages.length})</span>
+          </label>
+          {pages.length >= 2 && (
+            <label className="cs-check-opt">
+              <input
+                type="checkbox"
+                checked={twoUpLayout}
+                onChange={(e) => setTwoUpLayout(e.target.checked)}
+              />
+              <span>Mode 2-in-1 (2 halaman jadi 1 lembar A4 hemat cetak)</span>
+            </label>
+          )}
+          <label className="cs-check-opt">
+            <input
+              type="checkbox"
+              checked={embedOcr}
+              onChange={(e) => setEmbedOcr(e.target.checked)}
+            />
+            <span>Sematkan teks OCR agar PDF bisa diblok & dicari</span>
+          </label>
+        </div>
       </div>
     </div>
   );

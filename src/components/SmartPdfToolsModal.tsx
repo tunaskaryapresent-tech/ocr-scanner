@@ -11,6 +11,11 @@ import {
   Scissors,
   RotateCw,
   Shield,
+  Lock,
+  Eye,
+  EyeOff,
+  FileImage,
+  Images,
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
@@ -18,15 +23,27 @@ import { formatBytes } from '../utils/documentScanner';
 import {
   addWatermarkToPdf,
   compressPdfFile,
+  convertImagesToPdf,
+  convertPdfToJpgImages,
   getPdfPageCount,
   mergePdfFiles,
   organizePdfPages,
+  protectPdfWithPassword,
   splitPdfPages,
+  type CompressPreset,
   type WatermarkColor,
   type WatermarkPosition,
 } from '../utils/pdfTools';
 
-export type SmartPdfToolType = 'merge' | 'split' | 'compress' | 'organize' | 'watermark';
+export type SmartPdfToolType =
+  | 'merge'
+  | 'split'
+  | 'compress'
+  | 'organize'
+  | 'watermark'
+  | 'protect'
+  | 'pdf2jpg'
+  | 'img2pdf';
 
 interface SmartPdfToolsModalProps {
   tool: SmartPdfToolType | null;
@@ -37,9 +54,16 @@ interface SmartPdfToolsModalProps {
 export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsModalProps) {
   const mergeInputRef = useRef<HTMLInputElement | null>(null);
   const singlePdfRef = useRef<HTMLInputElement | null>(null);
+  const imgInputRef = useRef<HTMLInputElement | null>(null);
 
   const [mergeFiles, setMergeFiles] = useState<{ file: File; pages: number | null }[]>([]);
   const [mergeName, setMergeName] = useState('KlikDo_Gabungan');
+
+  const [imgFiles, setImgFiles] = useState<File[]>([]);
+  const [imgPdfName, setImgPdfName] = useState('KlikDo_Foto_PDF');
+  const [imgPageSize, setImgPageSize] = useState<'a4' | 'f4' | 'fit'>('a4');
+  const [imgAiClean, setImgAiClean] = useState(false);
+  const [imgPageNumbers, setImgPageNumbers] = useState(true);
 
   const [targetPdf, setTargetPdf] = useState<File | null>(null);
   const [targetPages, setTargetPages] = useState<number | null>(null);
@@ -50,8 +74,12 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
   const [rotateDeg, setRotateDeg] = useState<0 | 90 | 180 | 270>(90);
   const [removeExpr, setRemoveExpr] = useState('');
 
-  const [compressLevel, setCompressLevel] = useState<'light' | 'medium' | 'high'>('medium');
+  const [compressLevel, setCompressLevel] = useState<CompressPreset>('medium');
   const [compressStats, setCompressStats] = useState<{ before: number; after: number } | null>(null);
+
+  const [pdfPassword, setPdfPassword] = useState('');
+  const [pdfPasswordConfirm, setPdfPasswordConfirm] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
 
   const [watermarkText, setWatermarkText] = useState(
     `VERIFIKASI - ${new Date().toLocaleDateString('id-ID')}`,
@@ -82,8 +110,12 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
       desc: 'Ambil halaman tertentu (contoh: 1-3, 5) menjadi PDF baru',
     },
     compress: {
-      title: 'Kompres PDF',
-      desc: 'Perkecil ukuran file agar cepat diunggah & dikirim',
+      title: 'Kompres PDF & Target Ukuran',
+      desc: 'Perkecil file atau pas di bawah 200KB / 500KB / 1MB (CPNS & Portal)',
+    },
+    protect: {
+      title: 'Kunci Password PDF',
+      desc: 'Enkripsi PDF dengan kata sandi agar aman saat dikirim lewat WA/Email',
     },
     organize: {
       title: 'Putar & Hapus Halaman',
@@ -92,6 +124,14 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     watermark: {
       title: 'Watermark PDF',
       desc: 'Pasang teks pelindung dengan warna & posisi fleksibel',
+    },
+    pdf2jpg: {
+      title: 'PDF → Gambar JPG',
+      desc: 'Ubah setiap halaman PDF menjadi gambar JPG jernih siap kirim WA',
+    },
+    img2pdf: {
+      title: 'Foto Galeri → 1 PDF Instan',
+      desc: 'Susun banyak foto dari galeri menjadi 1 dokumen PDF A4 atau F4',
     },
   };
 
@@ -127,6 +167,16 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     const nextIdx = idx + dir;
     if (nextIdx < 0 || nextIdx >= mergeFiles.length) return;
     setMergeFiles((prev) => {
+      const copy = [...prev];
+      [copy[idx], copy[nextIdx]] = [copy[nextIdx], copy[idx]];
+      return copy;
+    });
+  };
+
+  const moveImgItem = (idx: number, dir: -1 | 1) => {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= imgFiles.length) return;
+    setImgFiles((prev) => {
       const copy = [...prev];
       [copy[idx], copy[nextIdx]] = [copy[nextIdx], copy[idx]];
       return copy;
@@ -213,6 +263,75 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengompres PDF.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunProtect = async () => {
+    if (!targetPdf) return;
+    if (pdfPassword.trim().length < 3) {
+      setError('Password minimal 3 karakter.');
+      return;
+    }
+    if (pdfPassword !== pdfPasswordConfirm) {
+      setError('Konfirmasi password tidak cocok.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const size = await protectPdfWithPassword(targetPdf, pdfPassword);
+      setPdfPassword('');
+      setPdfPasswordConfirm('');
+      onNotify(`PDF terkunci password tersimpan (${formatBytes(size)})`, 'PDF Terkunci Password');
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengunci PDF.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunPdf2Jpg = async () => {
+    if (!targetPdf) return;
+    setBusy(true);
+    setError(null);
+    setProgress(5);
+    try {
+      const count = await convertPdfToJpgImages(targetPdf, setProgress);
+      onNotify(`${count} gambar JPG jernih berhasil disimpan`, 'PDF ke JPG Selesai');
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengonversi PDF ke JPG.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunImg2Pdf = async () => {
+    if (imgFiles.length === 0) return;
+    setBusy(true);
+    setError(null);
+    setProgress(5);
+    try {
+      const res = await convertImagesToPdf(
+        imgFiles,
+        {
+          fileName: imgPdfName,
+          pageSize: imgPageSize,
+          applyAiClean: imgAiClean,
+          addPageNumbers: imgPageNumbers,
+        },
+        setProgress,
+      );
+      onNotify(
+        `${res.pageCount} foto berhasil disatukan (${formatBytes(res.byteLength)})`,
+        'Foto ke PDF Selesai',
+      );
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal membuat PDF dari foto.');
     } finally {
       setBusy(false);
     }
@@ -396,6 +515,59 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
           </div>
         )}
 
+        {/* === PROTECT PDF WITH PASSWORD === */}
+        {tool === 'protect' && (
+          <div className="kd-tool-body">
+            {renderSinglePdfPicker(
+              Lock,
+              'Pilih File PDF untuk Dikunci',
+              'Enkripsi RC4-128 standar — aman dibuka di HP & laptop',
+            )}
+
+            <label className="cs-field">
+              <span>Kata Sandi PDF</span>
+              <div className="kd-pwd-input-wrap">
+                <input
+                  type={showPwd ? 'text' : 'password'}
+                  value={pdfPassword}
+                  onChange={(e) => setPdfPassword(e.target.value)}
+                  placeholder="Minimal 3 karakter"
+                  autoComplete="new-password"
+                />
+                <button
+                  type="button"
+                  className="kd-pwd-eye"
+                  onClick={() => setShowPwd((v) => !v)}
+                  aria-label="Lihat kata sandi"
+                >
+                  {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </label>
+
+            <label className="cs-field">
+              <span>Ulangi Kata Sandi</span>
+              <input
+                type={showPwd ? 'text' : 'password'}
+                value={pdfPasswordConfirm}
+                onChange={(e) => setPdfPasswordConfirm(e.target.value)}
+                placeholder="Ketik ulang kata sandi"
+                autoComplete="new-password"
+              />
+            </label>
+
+            <button
+              type="button"
+              className="kd-save-primary-btn"
+              disabled={!targetPdf || !pdfPassword.trim() || busy}
+              onClick={() => void handleRunProtect()}
+            >
+              <Lock size={16} />
+              <span>{busy ? 'Mengenkripsi PDF...' : 'Kunci & Unduh PDF'}</span>
+            </button>
+          </div>
+        )}
+
         {/* === SPLIT PDF === */}
         {tool === 'split' && (
           <div className="kd-tool-body">
@@ -453,13 +625,13 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
           </div>
         )}
 
-        {/* === COMPRESS PDF === */}
+        {/* === COMPRESS PDF + TARGET SIZE (<200KB / <500KB / <1MB) === */}
         {tool === 'compress' && (
           <div className="kd-tool-body">
             {renderSinglePdfPicker(
               Minimize2,
               'Pilih File PDF untuk Dikompres',
-              'Kompresi cepat & privat langsung di perangkat Anda',
+              'Kompresi cepat atau target ukuran khusus portal CPNS/kerja',
             )}
 
             <div className="kd-level-grid">
@@ -468,6 +640,9 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
                   ['light', 'Ringan', 'Paling kecil'],
                   ['medium', 'Seimbang', 'Jelas & hemat'],
                   ['high', 'Tajam', 'Kualitas HD'],
+                  ['target200', '< 200 KB', 'Syarat CPNS'],
+                  ['target500', '< 500 KB', 'Portal Kerja'],
+                  ['target1000', '< 1 MB', 'Unggah Email'],
                 ] as const
               ).map(([lvl, label, sub]) => (
                 <button
@@ -512,6 +687,183 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               <Download size={16} />
               <span>{busy ? 'Mengompres...' : 'Kompres & Unduh PDF'}</span>
             </button>
+          </div>
+        )}
+
+        {/* === PDF -> JPG IMAGES === */}
+        {tool === 'pdf2jpg' && (
+          <div className="kd-tool-body">
+            {renderSinglePdfPicker(
+              FileImage,
+              'Pilih File PDF → JPG',
+              'Setiap halaman PDF diubah jadi gambar JPG HD',
+            )}
+
+            {busy && (
+              <div className="cs-progress">
+                <div className="cs-progress-meta">
+                  <span>Mengonversi halaman ke JPG...</span>
+                  <strong>{progress}%</strong>
+                </div>
+                <div className="cs-progress-track">
+                  <div className="cs-progress-fill" style={{ width: `${progress}%` }} />
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="kd-save-primary-btn"
+              disabled={!targetPdf || busy}
+              onClick={() => void handleRunPdf2Jpg()}
+            >
+              <Download size={16} />
+              <span>
+                {busy
+                  ? 'Mengonversi...'
+                  : targetPages
+                    ? `Unduh ${targetPages} Gambar JPG`
+                    : 'Konversi & Unduh JPG'}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* === GALLERY PHOTOS -> 1 INSTANT PDF === */}
+        {tool === 'img2pdf' && (
+          <div className="kd-tool-body">
+            <input
+              ref={imgInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="sr-only"
+              onChange={(e) => {
+                if (e.target.files?.length) {
+                  setImgFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
+                }
+                e.target.value = '';
+              }}
+            />
+
+            <div className="cs-sheet-form">
+              <label className="cs-field">
+                <span>Nama File PDF</span>
+                <input
+                  type="text"
+                  value={imgPdfName}
+                  onChange={(e) => setImgPdfName(e.target.value)}
+                  placeholder="KlikDo_Foto_PDF"
+                />
+              </label>
+              <div className="cs-size-pills" role="group" aria-label="Ukuran kertas">
+                {(['a4', 'f4', 'fit'] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    className={`cs-size-pill ${imgPageSize === sz ? 'active' : ''}`}
+                    onClick={() => setImgPageSize(sz)}
+                  >
+                    {sz === 'a4' ? 'A4' : sz === 'f4' ? 'F4' : 'Fit'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="kd-merge-list">
+              {imgFiles.length === 0 ? (
+                <div className="kd-tool-drop" onClick={() => imgInputRef.current?.click()}>
+                  <Images size={28} />
+                  <strong>Pilih Banyak Foto dari Galeri</strong>
+                  <span>Langsung disusun menjadi 1 PDF A4 / F4</span>
+                </div>
+              ) : (
+                imgFiles.map((f, idx) => (
+                  <div key={`${f.name}-${idx}`} className="kd-merge-row">
+                    <span className="kd-merge-num">{idx + 1}</span>
+                    <div className="kd-merge-info">
+                      <strong>{f.name}</strong>
+                      <span>{formatBytes(f.size)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="cs-icon-btn cs-icon-sm"
+                      disabled={idx === 0}
+                      onClick={() => moveImgItem(idx, -1)}
+                    >
+                      <ArrowUp size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="cs-icon-btn cs-icon-sm"
+                      disabled={idx === imgFiles.length - 1}
+                      onClick={() => moveImgItem(idx, 1)}
+                    >
+                      <ArrowDown size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="cs-icon-btn cs-icon-sm"
+                      onClick={() => setImgFiles((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="kd-check-stack">
+              <label className="cs-check-opt">
+                <input
+                  type="checkbox"
+                  checked={imgAiClean}
+                  onChange={(e) => setImgAiClean(e.target.checked)}
+                />
+                <span>Terapkan filter AI Bersih (putih jernih)</span>
+              </label>
+              <label className="cs-check-opt">
+                <input
+                  type="checkbox"
+                  checked={imgPageNumbers}
+                  onChange={(e) => setImgPageNumbers(e.target.checked)}
+                />
+                <span>Tambah nomor halaman (Halaman 1/N)</span>
+              </label>
+            </div>
+
+            {busy && (
+              <div className="cs-progress">
+                <div className="cs-progress-meta">
+                  <span>Menyusun PDF dari foto...</span>
+                  <strong>{progress}%</strong>
+                </div>
+                <div className="cs-progress-track">
+                  <div className="cs-progress-fill" style={{ width: `${progress}%` }} />
+                </div>
+              </div>
+            )}
+
+            <div className="cs-conv-actions">
+              <button
+                type="button"
+                className="cs-btn cs-btn-secondary"
+                onClick={() => imgInputRef.current?.click()}
+                disabled={busy}
+              >
+                <Upload size={15} />
+                <span>Tambah Foto</span>
+              </button>
+              <button
+                type="button"
+                className="cs-btn cs-btn-primary"
+                disabled={imgFiles.length === 0 || busy}
+                onClick={() => void handleRunImg2Pdf()}
+              >
+                <Download size={15} />
+                <span>{busy ? 'Menyusun...' : `Buat PDF (${imgFiles.length} Foto)`}</span>
+              </button>
+            </div>
           </div>
         )}
 

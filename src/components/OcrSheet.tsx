@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   X,
   ScanText,
@@ -9,6 +9,8 @@ import {
   FilePenLine,
   FileText,
   FileSpreadsheet,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   LANGUAGE_OPTIONS,
@@ -75,11 +77,41 @@ export function OcrSheet({
   onNotify,
 }: OcrSheetProps) {
   const [copied, setCopied] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [savingFormat, setSavingFormat] = useState<'pdf' | 'word' | 'excel' | null>(null);
+
+  useEffect(() => {
+    if (!isOpen && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const words = countWords(text);
+
+  const handleToggleSpeak = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      onNotify('Perangkat ini tidak mendukung fitur baca suara.');
+      return;
+    }
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+      return;
+    }
+    const clean = text.trim();
+    if (!clean) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(clean.slice(0, 4000));
+    utter.lang = language === 'eng' ? 'en-US' : language === 'jpn' ? 'ja-JP' : language === 'ara' ? 'ar-SA' : 'id-ID';
+    utter.rate = 1.0;
+    utter.onend = () => setIsSpeaking(false);
+    utter.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  };
 
   const handleCopy = async () => {
     if (!text.trim()) return;
@@ -279,6 +311,16 @@ export function OcrSheet({
             >
               <Wand2 size={14} />
               <span>Rapikan</span>
+            </button>
+            <button
+              type="button"
+              className={`cs-btn cs-btn-sm ${isSpeaking ? 'cs-btn-danger' : 'cs-btn-ghost'}`}
+              onClick={handleToggleSpeak}
+              disabled={!text.trim()}
+              title="Dengarkan isi teks dokumen"
+            >
+              {isSpeaking ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              <span>{isSpeaking ? 'Stop' : 'Dengar'}</span>
             </button>
             <button
               type="button"

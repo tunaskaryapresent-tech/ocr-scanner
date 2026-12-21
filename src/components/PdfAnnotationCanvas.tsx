@@ -3,9 +3,11 @@ import type { PointerEvent } from 'react';
 import {
   Type,
   Eraser,
+  EyeOff,
   Highlighter,
   PenTool,
   MousePointer2,
+  BookmarkPlus,
   Undo2,
   Trash2,
 } from 'lucide-react';
@@ -13,7 +15,37 @@ import type { PdfAnnotation, Point2D, ScannedPage } from '../types/ocr';
 import { renderDocumentCanvas } from '../utils/documentScanner';
 import { drawAnnotationsOnCanvas } from '../utils/pdfBuilder';
 
-export type EditorTool = 'select' | 'text' | 'whiteout' | 'highlight' | 'draw';
+export type EditorTool = 'select' | 'text' | 'whiteout' | 'redact' | 'highlight' | 'draw';
+
+interface SavedSignature {
+  id: string;
+  label: string;
+  color: string;
+  /** Normalized 0..1 within signature bounding box */
+  points: Point2D[];
+  aspect: number;
+}
+
+const SAVED_SIG_KEY = 'klikdo_saved_signatures_v1';
+
+function loadSavedSignatures(): SavedSignature[] {
+  try {
+    const raw = localStorage.getItem(SAVED_SIG_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 3) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedSignatures(list: SavedSignature[]): void {
+  try {
+    localStorage.setItem(SAVED_SIG_KEY, JSON.stringify(list.slice(0, 3)));
+  } catch {
+    // ignore
+  }
+}
 
 interface PdfAnnotationCanvasProps {
   page: ScannedPage;
@@ -45,6 +77,9 @@ export function PdfAnnotationCanvas({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [inkColor, setInkColor] = useState('#0f172a');
   const [fontSize, setFontSize] = useState(15);
+  const [savedSignatures, setSavedSignatures] = useState<SavedSignature[]>(() =>
+    loadSavedSignatures(),
+  );
   const [draftRect, setDraftRect] = useState<{
     x: number;
     y: number;
@@ -101,6 +136,14 @@ export function PdfAnnotationCanvas({
         ctx.setLineDash([6, 4]);
         ctx.lineWidth = 2;
         ctx.strokeRect(
+          draftRect.x * canvas.width,
+          draftRect.y * canvas.height,
+          draftRect.width * canvas.width,
+          draftRect.height * canvas.height,
+        );
+      } else if (activeTool === 'redact') {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(
           draftRect.x * canvas.width,
           draftRect.y * canvas.height,
           draftRect.width * canvas.width,
@@ -170,7 +213,7 @@ export function PdfAnnotationCanvas({
       return;
     }
 
-    if (activeTool === 'whiteout' || activeTool === 'highlight') {
+    if (activeTool === 'whiteout' || activeTool === 'redact' || activeTool === 'highlight') {
       e.currentTarget.setPointerCapture(e.pointerId);
       setDragStart(pt);
       setDraftRect({ x: pt.x, y: pt.y, width: 0, height: 0 });
@@ -206,7 +249,7 @@ export function PdfAnnotationCanvas({
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const pt = getRelPoint(e);
 
-    if (dragStart && (activeTool === 'whiteout' || activeTool === 'highlight')) {
+    if (dragStart && (activeTool === 'whiteout' || activeTool === 'redact' || activeTool === 'highlight')) {
       setDraftRect({
         x: Math.min(dragStart.x, pt.x),
         y: Math.min(dragStart.y, pt.y),
@@ -244,7 +287,7 @@ export function PdfAnnotationCanvas({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
 
-    if (draftRect && (activeTool === 'whiteout' || activeTool === 'highlight')) {
+    if (draftRect && (activeTool === 'whiteout' || activeTool === 'redact' || activeTool === 'highlight')) {
       if (draftRect.width > 0.015 && draftRect.height > 0.01) {
         const id = `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         onAnnotationsChange([
@@ -253,7 +296,12 @@ export function PdfAnnotationCanvas({
             id,
             type: activeTool,
             ...draftRect,
-            color: activeTool === 'whiteout' ? '#ffffff' : '#fde047',
+            color:
+              activeTool === 'whiteout'
+                ? '#ffffff'
+                : activeTool === 'redact'
+                  ? '#0f172a'
+                  : '#fde047',
           },
         ]);
         setSelectedId(id);
@@ -306,6 +354,69 @@ export function PdfAnnotationCanvas({
     setSelectedId(null);
   };
 
+  const latestDrawAnnotation = [...page.annotations]
+    .reverse()
+    .find((a) => a.type === 'draw' && a.points && a.points.length > 3);
+
+  const handleSaveLatestSignature = () => {
+    if (!latestDrawAnnotation?.points || latestDrawAnnotation.points.length < 4) return;
+    const pts = latestDrawAnnotation.points;
+    let minX = 1, maxX = 0, minY = 1, maxY = 0;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const w = Math.max(0.02, maxX - minX);
+    const h = Math.max(0.02, maxY - minY);
+    const normalized = pts.map((p) => ({
+      x: (p.x - minX) / w,
+      y: (p.y - minY) / h,
+    }));
+    const nextSig: SavedSignature = {
+      id: `sig-${Date.now()}`,
+      label: `TTD ${savedSignatures.length + 1}`,
+      color: latestDrawAnnotation.color || '#0f172a',
+      points: normalized,
+      aspect: Math.max(0.25, Math.min(2.2, h / w)),
+    };
+    const nextList = [nextSig, ...savedSignatures].slice(0, 3);
+    setSavedSignatures(nextList);
+    persistSavedSignatures(nextList);
+  };
+
+  const handleStampSignature = (sig: SavedSignature) => {
+    const boxW = 0.24;
+    const boxH = Math.min(0.18, boxW * sig.aspect);
+    const startX = 0.66;
+    const startY = 0.76;
+    const stampedPoints = sig.points.map((p) => ({
+      x: Math.min(0.96, startX + p.x * boxW),
+      y: Math.min(0.96, startY + p.y * boxH),
+    }));
+    const id = `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    onAnnotationsChange([
+      ...page.annotations,
+      {
+        id,
+        type: 'draw',
+        x: startX,
+        y: startY,
+        width: boxW,
+        height: boxH,
+        color: sig.color,
+        points: stampedPoints,
+      },
+    ]);
+  };
+
+  const handleDeleteSavedSignature = (sigId: string) => {
+    const nextList = savedSignatures.filter((s) => s.id !== sigId);
+    setSavedSignatures(nextList);
+    persistSavedSignatures(nextList);
+  };
+
   return (
     <div className="annotator-wrap">
       {showToolbar && (
@@ -337,6 +448,15 @@ export function PdfAnnotationCanvas({
             >
               <Eraser size={14} />
               <span>Whiteout</span>
+            </button>
+            <button
+              type="button"
+              className={`tool-chip ${activeTool === 'redact' ? 'active' : ''}`}
+              onClick={() => onToolChange('redact')}
+              title="Blok hitam untuk sensor data pribadi (NIK/rekening)"
+            >
+              <EyeOff size={14} />
+              <span>Sensor</span>
             </button>
             <button
               type="button"
@@ -415,12 +535,43 @@ export function PdfAnnotationCanvas({
         {isScanning && <div className="scan-beam" aria-hidden="true" />}
       </div>
 
+      {showToolbar && activeTool === 'draw' && (
+        <div className="kd-sig-bar">
+          {latestDrawAnnotation && (
+            <button
+              type="button"
+              className="kd-sig-chip save"
+              onClick={handleSaveLatestSignature}
+            >
+              <BookmarkPlus size={13} />
+              <span>Simpan TTD Terakhir</span>
+            </button>
+          )}
+          {savedSignatures.map((sig) => (
+            <span key={sig.id} className="kd-sig-chip">
+              <button type="button" onClick={() => handleStampSignature(sig)}>
+                Tempel {sig.label}
+              </button>
+              <button
+                type="button"
+                className="kd-sig-del"
+                onClick={() => handleDeleteSavedSignature(sig.id)}
+                aria-label={`Hapus ${sig.label}`}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
       {showToolbar && activeTool !== 'select' && (
         <div className="tool-hint-bar">
           {activeTool === 'text' && 'Ketuk pada kertas untuk menempel teks PDF baru.'}
           {activeTool === 'whiteout' && 'Seret kotak putih untuk menutup teks lama, lalu timpa dengan Teks.'}
+          {activeTool === 'redact' && 'Seret kotak hitam untuk menyensor NIK, rekening, atau data rahasia.'}
           {activeTool === 'highlight' && 'Seret di atas teks penting untuk memberi stabilo kuning.'}
-          {activeTool === 'draw' && 'Gambar tanda tangan langsung di atas kertas.'}
+          {activeTool === 'draw' && 'Gambar tanda tangan di kertas — bisa disimpan agar tinggal 1 klik tempel.'}
         </div>
       )}
 
@@ -452,7 +603,12 @@ export function PdfAnnotationCanvas({
             </>
           ) : (
             <span className="inspector-label">
-              {selectedAnnotation.type === 'whiteout' ? 'Whiteout' : 'Stabilo'} dipilih (seret untuk geser)
+              {selectedAnnotation.type === 'whiteout'
+                ? 'Whiteout'
+                : selectedAnnotation.type === 'redact'
+                  ? 'Sensor Privasi'
+                  : 'Stabilo'}{' '}
+              dipilih (seret untuk geser)
             </span>
           )}
           <button
