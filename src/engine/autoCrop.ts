@@ -1,0 +1,155 @@
+import { FULL_QUAD, type DocumentQuad } from '../types/ocr';
+import {
+  buildAdaptivePaperMask,
+  buildColorSurfaceMask,
+  buildInteriorMaskFromEdges,
+  detectCannyEdges,
+  extractCandidateRegions,
+} from './documentDetection';
+import {
+  findBestDocumentCorners,
+  type ScoredCornerCandidate,
+} from './documentCornerDetection';
+import {
+  isFullQuad,
+  renderRotatedCanvas,
+  warpPerspectiveCanvas,
+} from './perspectiveCorrection';
+
+export interface AutoDetectResult {
+  quad: DocumentQuad;
+  detected: boolean;
+  confidence: number;
+  method: 'canny' | 'color' | 'adaptive' | 'none';
+}
+
+/**
+ * Multi-Hypothesis Automatic Document Detector on raw RGBA pixels:
+ * Combines 3 independent computer-vision hypotheses (Canny Hysteresis Edges,
+ * 4-Side Perceptual Color ΔE, and Integral-Image Adaptive Thresholding),
+ * evaluates Douglas-Peucker + Line-Intersection corners, and selects the strongest true document!
+ */
+export function detectDocumentCornersFromRgba(
+  rgba: Uint8ClampedArray,
+  w: number,
+  h: number,
+): AutoDetectResult {
+  if (w < 40 || h < 40) {
+    return { quad: FULL_QUAD, detected: false, confidence: 0, method: 'none' };
+  }
+
+  // Compute Canny edges (standard + sensitive for white-on-white documents)
+  const cannyStd = detectCannyEdges(rgba, w, h, 'standard');
+  const cannySens = detectCannyEdges(rgba, w, h, 'sensitive');
+
+  const candidates: { res: ScoredCornerCandidate; method: 'canny' | 'color' | 'adaptive' }[] = [];
+
+  // Hypothesis 1: 4-Side Perceptual Color Surface ΔE (great for colored cards, wood/dark desks)
+  const colorMask = buildColorSurfaceMask(rgba, w, h);
+  const colorRegions = extractCandidateRegions(colorMask, w, h);
+  const colorCand = findBestDocumentCorners(
+    colorRegions,
+    cannyStd.gradientMag,
+    cannyStd.maxGrad,
+    w,
+    h,
+  );
+  if (colorCand) {
+    candidates.push({ res: colorCand, method: 'color' });
+  }
+
+  // Hypothesis 2A & 2B: Canny Hysteresis Edge Closure + Flood-Fill (excels on white-on-white & busy paper)
+  for (const cRes of [cannyStd, cannySens]) {
+    const edgeInterior = buildInteriorMaskFromEdges(cRes.edges, w, h);
+    const edgeRegions = extractCandidateRegions(edgeInterior, w, h);
+    const edgeCand = findBestDocumentCorners(
+      edgeRegions,
+      cannyStd.gradientMag,
+      cannyStd.maxGrad,
+      w,
+      h,
+    );
+    if (edgeCand) {
+      candidates.push({ res: edgeCand, method: 'canny' });
+    }
+  }
+
+  // Hypothesis 3: Integral-Image Adaptive Luminance (excels under severe shadows/lighting gradients)
+  const adaptiveMask = buildAdaptivePaperMask(rgba, w, h);
+  const adaptiveRegions = extractCandidateRegions(adaptiveMask, w, h);
+  const adaptiveCand = findBestDocumentCorners(
+    adaptiveRegions,
+    cannyStd.gradientMag,
+    cannyStd.maxGrad,
+    w,
+    h,
+  );
+  if (adaptiveCand) {
+    candidates.push({ res: adaptiveCand, method: 'adaptive' });
+  }
+
+  if (candidates.length === 0) {
+    return { quad: FULL_QUAD, detected: false, confidence: 0, method: 'none' };
+  }
+
+  // Pick the highest-scoring verified document candidate (slight preference to color+edge agreement)
+  candidates.sort((a, b) => {
+    const bonusA = a.method === 'color' ? 1.04 : 1.0;
+    const bonusB = b.method === 'color' ? 1.04 : 1.0;
+    return b.res.score * bonusB - a.res.score * bonusA;
+  });
+
+  const winner = candidates[0];
+  const confidence = Math.min(1, Math.max(0.1, winner.res.rectangularity * 0.55 + winner.res.edgeSupport * 0.45));
+
+  return {
+    quad: winner.res.quad,
+    detected: true,
+    confidence: Math.round(confidence * 100) / 100,
+    method: winner.method,
+  };
+}
+
+/**
+ * Detects document corners on an HTMLImageElement at high working resolution (420px).
+ */
+export function detectDocumentCorners(
+  img: HTMLImageElement,
+  rotation: 0 | 90 | 180 | 270 = 0,
+): AutoDetectResult {
+  const workCanvas = renderRotatedCanvas(img, rotation, 420);
+  const w = workCanvas.width;
+  const h = workCanvas.height;
+  const ctx = workCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx || w < 40 || h < 40) {
+    return { quad: FULL_QUAD, detected: false, confidence: 0, method: 'none' };
+  }
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  return detectDocumentCornersFromRgba(rgba, w, h);
+}
+
+/**
+ * Executes High-Resolution Smart Auto-Crop + Perspective Transformation directly on the
+ * full-resolution source image (default up to 2600px, never preview-sized!).
+ */
+export function autoCropDocumentCanvas(
+  img: HTMLImageElement,
+  rotation: 0 | 90 | 180 | 270 = 0,
+  quadOverride: DocumentQuad | null = null,
+  maxDimension = 2600,
+): { canvas: HTMLCanvasElement; quad: DocumentQuad; detected: boolean } {
+  const detectedInfo = quadOverride
+    ? { quad: quadOverride, detected: !isFullQuad(quadOverride) }
+    : detectDocumentCorners(img, rotation);
+
+  const rotatedHighRes = renderRotatedCanvas(img, rotation, maxDimension);
+  const croppedCanvas = !isFullQuad(detectedInfo.quad)
+    ? warpPerspectiveCanvas(rotatedHighRes, detectedInfo.quad)
+    : rotatedHighRes;
+
+  return {
+    canvas: croppedCanvas,
+    quad: detectedInfo.quad,
+    detected: detectedInfo.detected,
+  };
+}

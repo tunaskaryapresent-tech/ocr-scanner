@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Maximize2, Sparkles, X } from 'lucide-react';
+import { Check, Eye, Maximize2, Sparkles, X } from 'lucide-react';
 import { FULL_QUAD, type DocumentQuad, type ScannedPage } from '../types/ocr';
 import { detectDocumentQuad, renderRotatedCanvas } from '../utils/documentScanner';
+import { warpPerspectiveCanvas } from '../engine/perspectiveCorrection';
 
 interface CropEditorOverlayProps {
   page: ScannedPage;
@@ -20,6 +21,7 @@ function clamp01(v: number): number {
  */
 export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const loupeRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [quad, setQuad] = useState<DocumentQuad>(() =>
     page.options.quad
@@ -32,11 +34,12 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
         ] as DocumentQuad),
   );
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const rotated = renderRotatedCanvas(page.image, page.options.rotation, 1100);
+    const rotated = renderRotatedCanvas(page.image, page.options.rotation, 1200);
     canvas.width = rotated.width;
     canvas.height = rotated.height;
     const ctx = canvas.getContext('2d');
@@ -44,6 +47,71 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
       ctx.drawImage(rotated, 0, 0);
     }
   }, [page.image, page.options.rotation]);
+
+  // Draw magnified precision loupe whenever user drags a corner handle
+  useEffect(() => {
+    if (draggingIdx === null) return;
+    const src = canvasRef.current;
+    const loupe = loupeRef.current;
+    if (!src || !loupe) return;
+    const lCtx = loupe.getContext('2d');
+    if (!lCtx) return;
+
+    const pt = quad[draggingIdx];
+    const cx = pt.x * src.width;
+    const cy = pt.y * src.height;
+    const zoomRadius = Math.max(36, Math.round(Math.min(src.width, src.height) * 0.075));
+
+    loupe.width = 112;
+    loupe.height = 112;
+    lCtx.fillStyle = '#0f172a';
+    lCtx.fillRect(0, 0, 112, 112);
+    lCtx.drawImage(
+      src,
+      cx - zoomRadius,
+      cy - zoomRadius,
+      zoomRadius * 2,
+      zoomRadius * 2,
+      0,
+      0,
+      112,
+      112,
+    );
+    // Crisp crosshair center
+    lCtx.strokeStyle = '#3b82f6';
+    lCtx.lineWidth = 1.5;
+    lCtx.beginPath();
+    lCtx.moveTo(56, 34);
+    lCtx.lineTo(56, 78);
+    lCtx.moveTo(34, 56);
+    lCtx.lineTo(78, 56);
+    lCtx.stroke();
+  }, [draggingIdx, quad]);
+
+  // Refresh live perspective preview whenever user turns preview on or adjusts corners
+  useEffect(() => {
+    if (!livePreviewUrl) return;
+    const src = canvasRef.current;
+    if (!src) return;
+    try {
+      const warped = warpPerspectiveCanvas(src, quad);
+      setLivePreviewUrl(warped.toDataURL('image/jpeg', 0.82));
+    } catch {
+      // ignore
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quad]);
+
+  const toggleLivePreview = () => {
+    if (livePreviewUrl) {
+      setLivePreviewUrl(null);
+      return;
+    }
+    const src = canvasRef.current;
+    if (!src) return;
+    const warped = warpPerspectiveCanvas(src, quad);
+    setLivePreviewUrl(warped.toDataURL('image/jpeg', 0.84));
+  };
 
   const updatePointFromEvent = (idx: number, clientX: number, clientY: number) => {
     const stage = stageRef.current;
@@ -93,68 +161,87 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
       </div>
 
       <div className="kd-crop-stage-wrap">
-        <div ref={stageRef} className="kd-crop-stage">
-          <canvas ref={canvasRef} className="kd-crop-canvas" />
-
-          <svg
-            className="kd-crop-svg"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
+        {draggingIdx !== null && (
+          <div
+            className={`kd-crop-loupe ${quad[draggingIdx].x < 0.5 ? 'right' : 'left'}`}
             aria-hidden="true"
           >
-            <path d={outerMaskPath} fill="rgba(7, 12, 24, 0.56)" fillRule="evenodd" />
-            <polygon
-              points={polyPoints}
-              fill="none"
-              stroke="#3b82f6"
-              strokeWidth="0.7"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
+            <canvas ref={loupeRef} />
+          </div>
+        )}
 
-          {quad.map((pt, idx) => (
-            <button
-              key={idx}
-              type="button"
-              className={`kd-crop-handle ${draggingIdx === idx ? 'dragging' : ''}`}
-              style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
-              aria-label={`Sudut ${idx + 1}`}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setDraggingIdx(idx);
-                updatePointFromEvent(idx, e.clientX, e.clientY);
-              }}
-              onPointerMove={(e) => {
-                if (draggingIdx !== idx) return;
-                e.preventDefault();
-                updatePointFromEvent(idx, e.clientX, e.clientY);
-              }}
-              onPointerUp={(e) => {
-                if (draggingIdx === idx) {
-                  e.currentTarget.releasePointerCapture(e.pointerId);
-                  setDraggingIdx(null);
-                }
-              }}
+        {livePreviewUrl ? (
+          <div className="kd-crop-live-preview">
+            <img src={livePreviewUrl} alt="Preview hasil crop" />
+          </div>
+        ) : (
+          <div ref={stageRef} className="kd-crop-stage">
+            <canvas ref={canvasRef} className="kd-crop-canvas" />
+
+            <svg
+              className="kd-crop-svg"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              aria-hidden="true"
             >
-              <span className="kd-crop-handle-dot" />
-            </button>
-          ))}
-        </div>
+              <path d={outerMaskPath} fill="rgba(7, 12, 24, 0.56)" fillRule="evenodd" />
+              <polygon
+                points={polyPoints}
+                fill="none"
+                stroke="#3b82f6"
+                strokeWidth="0.7"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+
+            {quad.map((pt, idx) => (
+              <button
+                key={idx}
+                type="button"
+                className={`kd-crop-handle ${draggingIdx === idx ? 'dragging' : ''}`}
+                style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
+                aria-label={`Sudut ${idx + 1}`}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setDraggingIdx(idx);
+                  updatePointFromEvent(idx, e.clientX, e.clientY);
+                }}
+                onPointerMove={(e) => {
+                  if (draggingIdx !== idx) return;
+                  e.preventDefault();
+                  updatePointFromEvent(idx, e.clientX, e.clientY);
+                }}
+                onPointerUp={(e) => {
+                  if (draggingIdx === idx) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                    setDraggingIdx(null);
+                  }
+                }}
+              >
+                <span className="kd-crop-handle-dot" />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="kd-crop-footer">
         <button type="button" className="kd-crop-foot-btn" onClick={handleAutoDetect}>
-          <Sparkles size={16} />
-          <span>Auto Deteksi</span>
+          <Sparkles size={15} />
+          <span>Auto</span>
+        </button>
+        <button type="button" className="kd-crop-foot-btn" onClick={toggleLivePreview}>
+          <Eye size={15} />
+          <span>{livePreviewUrl ? 'Edit' : 'Preview'}</span>
         </button>
         <button type="button" className="kd-crop-foot-btn" onClick={handleFull}>
-          <Maximize2 size={16} />
+          <Maximize2 size={15} />
           <span>Penuh</span>
         </button>
         <button type="button" className="kd-crop-foot-btn primary" onClick={() => onApply(quad)}>
-          <Check size={16} />
-          <span>Terapkan Crop</span>
+          <Check size={15} />
+          <span>Terapkan</span>
         </button>
       </div>
     </div>

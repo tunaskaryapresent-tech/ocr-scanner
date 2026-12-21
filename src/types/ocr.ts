@@ -60,6 +60,16 @@ export interface StructuredOcrDocument {
   tableCount: number;
 }
 
+export interface OcrWordBox {
+  text: string;
+  /** Normalized 0..1 coordinates relative to the scanned page */
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  confidence: number;
+}
+
 export interface ScannedPage {
   id: string;
   name: string;
@@ -69,6 +79,9 @@ export interface ScannedPage {
   options: PreprocessOptions;
   autoDetected: boolean;
   ocrText: string;
+  ocrWords?: OcrWordBox[];
+  lowConfidenceCount?: number;
+  ocrEngineUsed?: 'mlkit' | 'tesseract';
   structuredDoc?: StructuredOcrDocument | null;
   confidence: number | null;
   durationMs: number | null;
@@ -84,6 +97,9 @@ export interface OcrProgress {
 
 export interface OcrResult {
   text: string;
+  wordsList: OcrWordBox[];
+  lowConfidenceCount: number;
+  engineUsed: 'mlkit' | 'tesseract';
   structured: StructuredOcrDocument;
   confidence: number;
   durationMs: number;
@@ -117,12 +133,12 @@ export const LANGUAGE_OPTIONS: { value: OcrLanguage; label: string }[] = [
   { value: 'ara', label: 'Arab (العربية)' },
 ];
 
-/** 6 scanner filter modes led by CamScanner-grade "AI Bersih" snow-white reconstruction */
+/** 6 professional scanner filter modes with distinct ink-preserving CV pipelines */
 export const FILTER_OPTIONS: { value: FilterMode; label: string; desc: string }[] = [
-  { value: 'ai_clean', label: 'AI Bersih', desc: 'Putih murni #FFFFFF ala CamScanner — hapus total bayangan, lipatan & noda' },
-  { value: 'magic', label: 'Putih Bersih', desc: 'Kertas putih jernih bebas bayangan, tinta & stempel tajam' },
-  { value: 'color', label: 'Cerahkan', desc: 'Warna foto alami lebih cerah & bersih' },
-  { value: 'grayscale', label: 'Abu-abu', desc: 'Grayscale bersih dengan latar kertas putih' },
-  { value: 'bw', label: 'Hitam Putih', desc: 'Teks hitam halus anti-gerigi di atas putih bersih' },
-  { value: 'none', label: 'Tanpa Filter', desc: 'Foto asli hasil crop tanpa ubah warna' },
+  { value: 'ai_clean', label: 'Document Clear', desc: 'Optimasi surat resmi, formulir & fotokopi — kertas bersih tanpa hapus tinta tipis' },
+  { value: 'magic', label: 'Magic Color', desc: 'Kertas putih bersih sambil menjaga warna asli stempel, TTD & tulisan' },
+  { value: 'color', label: 'Auto Enhance', desc: 'Perbaiki pencahayaan, kontras (CLAHE) & warna alami secara otomatis' },
+  { value: 'grayscale', label: 'Grayscale', desc: 'Dokumen abu-abu jernih dengan detail pensil & fotokopi yang tajam' },
+  { value: 'bw', label: 'Black & White', desc: 'Hitam putih adaptif (Sauvola) tajam dengan latar bersih' },
+  { value: 'none', label: 'Original', desc: 'Foto asli hasil crop tanpa enhancement' },
 ];

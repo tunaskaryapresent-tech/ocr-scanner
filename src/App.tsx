@@ -374,6 +374,8 @@ export default function App() {
         for (const file of files) {
           const url = URL.createObjectURL(file);
           created.push(await buildPage(url, file.name || 'KlikDo.jpg', file.size, true));
+          // Yield between pages so mobile/Android UI never freezes on multi-page imports
+          await new Promise((r) => window.setTimeout(r, 0));
         }
 
         const wasEmpty = pages.length === 0;
@@ -522,8 +524,13 @@ export default function App() {
     setProgress({ status: 'Menyiapkan dokumen...', progress: 4 });
 
     try {
-      const processedCanvas = renderDocumentCanvas(activePage.image, activePage.options, 2100);
-      const result = await runOcrOnCanvas(processedCanvas, language, (p) => setProgress(p));
+      // Feed the high-res cropped document (un-binarized) directly into our dedicated 8-stage OCR pipeline
+      const croppedHighRes = renderDocumentCanvas(
+        activePage.image,
+        { ...activePage.options, filter: 'none' },
+        2400,
+      );
+      const result = await runOcrOnCanvas(croppedHighRes, language, (p) => setProgress(p));
 
       setPages((prev) =>
         prev.map((p) =>
@@ -531,6 +538,9 @@ export default function App() {
             ? {
                 ...p,
                 ocrText: result.text,
+                ocrWords: result.wordsList,
+                lowConfidenceCount: result.lowConfidenceCount,
+                ocrEngineUsed: result.engineUsed,
                 structuredDoc: result.structured,
                 confidence: result.confidence,
                 durationMs: result.durationMs,
@@ -548,7 +558,7 @@ export default function App() {
           language: result.language,
           text: result.text,
           confidence: result.confidence,
-          thumbnail: createThumbnailDataUrl(processedCanvas, 120),
+          thumbnail: createThumbnailDataUrl(croppedHighRes, 120),
         };
         setHistory((prev) => {
           const next = [entry, ...prev].slice(0, 20);
@@ -590,8 +600,12 @@ export default function App() {
           status: `Membaca halaman ${idx + 1} dari ${pages.length}...`,
           progress: Math.round((idx / pages.length) * 100),
         });
-        const processedCanvas = renderDocumentCanvas(target.image, target.options, 2200);
-        const result = await runOcrOnCanvas(processedCanvas, language, (p) => {
+        const croppedHighRes = renderDocumentCanvas(
+          target.image,
+          { ...target.options, filter: 'none' },
+          2400,
+        );
+        const result = await runOcrOnCanvas(croppedHighRes, language, (p) => {
           const base = (idx / pages.length) * 100;
           const slice = p.progress / pages.length;
           setProgress({
@@ -607,6 +621,9 @@ export default function App() {
               ? {
                   ...p,
                   ocrText: result.text,
+                  ocrWords: result.wordsList,
+                  lowConfidenceCount: result.lowConfidenceCount,
+                  ocrEngineUsed: result.engineUsed,
                   structuredDoc: result.structured,
                   confidence: result.confidence,
                   durationMs: result.durationMs,
@@ -615,6 +632,7 @@ export default function App() {
               : p,
           ),
         );
+        await new Promise((r) => window.setTimeout(r, 0));
       }
 
       notify(
@@ -933,6 +951,7 @@ export default function App() {
         text={ocrText}
         structuredDoc={screen === 'studio' ? activePage?.structuredDoc : null}
         confidence={ocrConfidence}
+        lowConfidenceCount={screen === 'studio' ? activePage?.lowConfidenceCount ?? 0 : 0}
         language={language}
         isScanning={isScanning}
         progress={progress}

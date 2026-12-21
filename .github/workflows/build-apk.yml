@@ -52,7 +52,7 @@ jobs:
           npx capacitor-assets generate --android --iconBackgroundColor '#1967FF' --iconBackgroundColorDark '#0E44D9' --splashBackgroundColor '#F8FAFF' --splashBackgroundColorDark '#0B1120'
           npx cap sync android
 
-      - name: Configure Android Camera permissions and native Downloads bridge
+      - name: Configure Android Camera, ML Kit Offline OCR, Notifications & Downloads bridge
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           node -e '
@@ -68,6 +68,20 @@ jobs:
             fs.writeFileSync(p, xml);
           ' "$MANIFEST"
 
+          APP_GRADLE="android/app/build.gradle"
+          node -e '
+            const fs = require("fs");
+            const p = process.argv[1];
+            let g = fs.readFileSync(p, "utf8");
+            if (!g.includes("com.google.mlkit:text-recognition")) {
+              g = g.replace(
+                "dependencies {",
+                "dependencies {\n    implementation \"com.google.mlkit:text-recognition:16.0.1\""
+              );
+              fs.writeFileSync(p, g);
+            }
+          ' "$APP_GRADLE"
+
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
           cat > "$MAIN_ACT" << 'EOF'
           package com.klikdo.scanner;
@@ -77,6 +91,9 @@ jobs:
           import android.app.NotificationManager;
           import android.content.ContentValues;
           import android.content.pm.PackageManager;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Rect;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
@@ -92,19 +109,30 @@ jobs:
           import androidx.core.app.NotificationCompat;
           import androidx.core.content.ContextCompat;
           import com.getcapacitor.BridgeActivity;
+          import com.google.android.gms.tasks.Tasks;
+          import com.google.mlkit.vision.common.InputImage;
+          import com.google.mlkit.vision.text.Text;
+          import com.google.mlkit.vision.text.TextRecognition;
+          import com.google.mlkit.vision.text.TextRecognizer;
+          import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
           import java.io.File;
           import java.io.FileOutputStream;
           import java.io.OutputStream;
           import java.util.ArrayList;
           import java.util.List;
+          import java.util.concurrent.TimeUnit;
 
           public class MainActivity extends BridgeActivity {
               private static final int PERM_REQ_CODE = 1001;
               private static final String NOTIF_CHANNEL_ID = "klikdo_alerts";
+              private TextRecognizer mlKitRecognizer;
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  mlKitRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
 
                   List<String> needed = new ArrayList<>();
                   if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
@@ -140,10 +168,66 @@ jobs:
                   });
               }
 
+              @Override
+              public void onDestroy() {
+                  if (mlKitRecognizer != null) {
+                      mlKitRecognizer.close();
+                  }
+                  super.onDestroy();
+              }
+
               class KlikDoFileBridge {
                   @JavascriptInterface
                   public String getDeviceModel() {
                       return Build.MANUFACTURER + " " + Build.MODEL;
+                  }
+
+                  @JavascriptInterface
+                  public String recognizeTextBase64(String base64Jpeg) {
+                      try {
+                          byte[] bytes = Base64.decode(base64Jpeg, Base64.DEFAULT);
+                          Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                          if (bitmap == null) return "{\"error\":\"decode_failed\"}";
+                          InputImage image = InputImage.fromBitmap(bitmap, 0);
+                          Text result = Tasks.await(mlKitRecognizer.process(image), 15, TimeUnit.SECONDS);
+                          bitmap.recycle();
+
+                          JSONObject root = new JSONObject();
+                          root.put("text", result.getText());
+                          JSONArray linesArr = new JSONArray();
+
+                          for (Text.TextBlock block : result.getTextBlocks()) {
+                              for (Text.Line line : block.getLines()) {
+                                  JSONObject lineObj = new JSONObject();
+                                  Rect lb = line.getBoundingBox();
+                                  lineObj.put("text", line.getText());
+                                  lineObj.put("x0", lb != null ? lb.left : 0);
+                                  lineObj.put("y0", lb != null ? lb.top : 0);
+                                  lineObj.put("x1", lb != null ? lb.right : 0);
+                                  lineObj.put("y1", lb != null ? lb.bottom : 0);
+
+                                  JSONArray wordsArr = new JSONArray();
+                                  for (Text.Element el : line.getElements()) {
+                                      JSONObject wObj = new JSONObject();
+                                      Rect wb = el.getBoundingBox();
+                                      wObj.put("text", el.getText());
+                                      wObj.put("x0", wb != null ? wb.left : 0);
+                                      wObj.put("y0", wb != null ? wb.top : 0);
+                                      wObj.put("x1", wb != null ? wb.right : 0);
+                                      wObj.put("y1", wb != null ? wb.bottom : 0);
+                                      Float conf = el.getConfidence();
+                                      wObj.put("confidence", conf != null ? conf : 0.92f);
+                                      wordsArr.put(wObj);
+                                  }
+                                  lineObj.put("words", wordsArr);
+                                  linesArr.put(lineObj);
+                              }
+                          }
+                          root.put("lines", linesArr);
+                          return root.toString();
+                      } catch (Exception e) {
+                          return "{\"error\":\"" + String.valueOf(e.getMessage()).replace("\"", "'") + "\"}";
+                      }
                   }
 
                   @JavascriptInterface

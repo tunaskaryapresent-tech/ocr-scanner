@@ -27,7 +27,10 @@ import {
   exportPlainTextToExcelXlsx,
   exportPlainTextToWordDocx,
 } from '../utils/officeConverter';
-import { exportPureEditableTextPdf } from '../utils/pdfBuilder';
+import {
+  exportOcrTextAsTxt,
+  exportPureEditableTextPdf,
+} from '../utils/pdfBuilder';
 
 interface OcrSheetProps {
   isOpen: boolean;
@@ -35,6 +38,7 @@ interface OcrSheetProps {
   text: string;
   structuredDoc?: StructuredOcrDocument | null;
   confidence: number | null;
+  lowConfidenceCount?: number;
   language: OcrLanguage;
   isScanning: boolean;
   progress: OcrProgress | null;
@@ -59,6 +63,7 @@ export function OcrSheet({
   text,
   structuredDoc,
   confidence,
+  lowConfidenceCount = 0,
   language,
   isScanning,
   progress,
@@ -286,8 +291,19 @@ export function OcrSheet({
             {structuredDoc.ruleCount > 0 ? ` ${structuredDoc.ruleCount} Garis •` : ''}
             {structuredDoc.tableCount > 0 ? ` ${structuredDoc.tableCount} Tabel •` : ''}
             {' '}siap ekspor Word & PDF Rapi!
+            {lowConfidenceCount > 0
+              ? ` (${lowConfidenceCount} kata kurang jelas — mohon periksa)`
+              : ''}
           </div>
         )}
+        {(!structuredDoc || structuredDoc.blocks.length === 0) &&
+          lowConfidenceCount > 0 &&
+          !isScanning && (
+            <div className="kd-layout-detected-pill">
+              Perhatian: {lowConfidenceCount} kata memiliki akurasi rendah — mohon periksa kembali
+              teks di bawah sebelum disimpan.
+            </div>
+          )}
 
         <textarea
           className="cs-ocr-textarea"
@@ -345,6 +361,18 @@ export function OcrSheet({
           </div>
 
           <div className="cs-ocr-footer-group">
+            <button
+              type="button"
+              className="cs-btn cs-btn-secondary cs-btn-sm"
+              onClick={() => {
+                exportOcrTextAsTxt(text, docTitle.trim() || 'KlikDo-OCR');
+                onNotify('File teks (.txt) berhasil diunduh');
+              }}
+              disabled={!text.trim()}
+              title="Unduh teks OCR sebagai file .txt"
+            >
+              <span>TXT</span>
+            </button>
             <button
               type="button"
               className="cs-btn cs-btn-secondary cs-btn-sm"
