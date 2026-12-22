@@ -25,6 +25,7 @@ import { AdminQuickKeyModal } from './components/AdminQuickKeyModal';
 import {
   type DocumentQuad,
   type FilterMode,
+  type HandwritingEraserMode,
   type OcrLanguage,
   type OcrProgress,
   type PdfAnnotation,
@@ -430,6 +431,25 @@ export default function App() {
         p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
       ),
     );
+  };
+
+  const handleEraserModeChange = (eraserMode: HandwritingEraserMode) => {
+    if (!activePage) return;
+    const nextOptions: PreprocessOptions = { ...activePage.options, eraserMode };
+    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
+    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
+    setPages((prev) =>
+      prev.map((p) =>
+        p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
+      ),
+    );
+    if (eraserMode === 'color_pen') {
+      notify('Coretan pulpen berwarna dihapus — teks cetak tetap utuh!');
+    } else if (eraserMode === 'all_marks') {
+      notify('Coretan pulpen & pensil dihapus — lembar dokumen bersih!');
+    } else {
+      notify('Mode Hapus Coretan dimatikan');
+    }
   };
 
   const handleRotatePage = async () => {
@@ -917,6 +937,7 @@ export default function App() {
           pages={pages}
           activePage={activePage}
           isScanning={isScanning}
+          isPro={license.isPro}
           autoOpenCrop={autoOpenCrop}
           onAutoOpenCropHandled={() => setAutoOpenCrop(false)}
           onBackHome={() => setScreen('main')}
@@ -925,6 +946,8 @@ export default function App() {
           onMovePage={handleMovePage}
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
+          onEraserModeChange={handleEraserModeChange}
+          onRequirePro={(reason) => openUpgradeModal('plans', reason)}
           onRotatePage={() => void handleRotatePage()}
           onApplyCropQuad={handleApplyCropQuad}
           onAnnotationsChange={handleAnnotationsChange}

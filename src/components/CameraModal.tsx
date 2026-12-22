@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   RefreshCw,
   X,
@@ -6,8 +6,10 @@ import {
   Image as ImageIcon,
   Check,
   Trash2,
-  Camera,
+  Focus,
+  Zap,
 } from 'lucide-react';
+import { analyzeVideoFrameFocusAndMotion } from '../engine/cameraFocusAnalyzer';
 
 export type CameraCaptureMode = 'document' | 'batch';
 
@@ -36,6 +38,12 @@ export function CameraModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const focusCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const prevLumaRef = useRef<Uint8Array | null>(null);
+  const steadyTicksRef = useRef(0);
+  const waitPageTurnRef = useRef(false);
+  const cooldownUntilRef = useRef(0);
+  const capturingRef = useRef(false);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [captureMode, setCaptureMode] = useState<CameraCaptureMode>(
@@ -46,6 +54,12 @@ export function CameraModal({
   const [flashActive, setFlashActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [autoShutter, setAutoShutter] = useState(false);
+  const [autoHint, setAutoHint] = useState<{
+    state: 'idle' | 'blurry' | 'moving' | 'locking' | 'waiting_turn';
+    text: string;
+    progress: number;
+  }>({ state: 'idle', text: '', progress: 0 });
 
   const isBatch = captureMode === 'batch';
 
@@ -53,6 +67,10 @@ export function CameraModal({
     if (isOpen) {
       setCaptureMode(initialBatchMode ? 'batch' : 'document');
       setShowQueue(false);
+      steadyTicksRef.current = 0;
+      waitPageTurnRef.current = false;
+      prevLumaRef.current = null;
+      setAutoHint({ state: 'idle', text: '', progress: 0 });
     } else {
       setShots((prev) => {
         prev.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
@@ -131,20 +149,19 @@ export function CameraModal({
     };
   }, [isOpen, facingMode]);
 
-  if (!isOpen) return null;
-
-  const handleCapture = async () => {
+  const handleCapture = useCallback(async () => {
     const video = videoRef.current;
-    if (!video || !isReady || video.videoWidth === 0) return;
+    if (!video || !isReady || video.videoWidth === 0 || capturingRef.current) return;
+    capturingRef.current = true;
 
     setFlashActive(true);
     window.setTimeout(() => setFlashActive(false), 140);
 
     const finalizeBlob = (blob: Blob | null) => {
+      capturingRef.current = false;
       if (!blob) return;
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const idx = shots.length + 1;
-      const file = new File([blob], `KlikDo_${idx}_${stamp}.jpg`, { type: 'image/jpeg' });
+      const file = new File([blob], `KlikDo_${Date.now()}_${stamp}.jpg`, { type: 'image/jpeg' });
 
       if (!isBatch) {
         onCaptureBatch([file], 'document');
@@ -184,11 +201,97 @@ export function CameraModal({
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) {
+      capturingRef.current = false;
+      return;
+    }
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob(finalizeBlob, 'image/jpeg', 0.94);
-  };
+  }, [isBatch, isReady, onCaptureBatch, onClose]);
+
+  // Smart Auto-Shutter + Anti-Blur (Laplacian Focus & Motion Stability Engine)
+  useEffect(() => {
+    if (!isOpen || !isReady || !autoShutter || Boolean(error) || showQueue) {
+      steadyTicksRef.current = 0;
+      setAutoHint({ state: 'idle', text: '', progress: 0 });
+      return;
+    }
+
+    if (!focusCanvasRef.current) {
+      focusCanvasRef.current = document.createElement('canvas');
+    }
+    prevLumaRef.current = null;
+    steadyTicksRef.current = 0;
+
+    const REQUIRED_TICKS = 4; // ~0.70s of continuous sharp & steady focus
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      const scratch = focusCanvasRef.current;
+      if (!video || !scratch || capturingRef.current) return;
+
+      const res = analyzeVideoFrameFocusAndMotion(video, scratch, prevLumaRef.current);
+      if (!res) return;
+      prevLumaRef.current = res.nextLuma;
+      const { isSharp, isSteady, isPageTurned } = res.metrics;
+
+      // In Batch mode after auto-snap, wait for a genuine page turn before arming again!
+      if (waitPageTurnRef.current) {
+        if (Date.now() > cooldownUntilRef.current && isPageTurned) {
+          waitPageTurnRef.current = false;
+          steadyTicksRef.current = 0;
+        } else {
+          setAutoHint({
+            state: 'waiting_turn',
+            text: 'Ganti ke halaman berikutnya...',
+            progress: 0,
+          });
+          return;
+        }
+      }
+
+      if (!isSteady) {
+        steadyTicksRef.current = 0;
+        setAutoHint({
+          state: 'moving',
+          text: 'Tahan HP agar stabil...',
+          progress: 0,
+        });
+        return;
+      }
+
+      if (!isSharp) {
+        steadyTicksRef.current = 0;
+        setAutoHint({
+          state: 'blurry',
+          text: 'Fokuskan dokumen (anti-blur)...',
+          progress: 0,
+        });
+        return;
+      }
+
+      steadyTicksRef.current += 1;
+      const pct = Math.min(100, Math.round((steadyTicksRef.current / REQUIRED_TICKS) * 100));
+      setAutoHint({
+        state: 'locking',
+        text: pct >= 100 ? 'Tajam! Menjepret...' : 'Tajam & stabil — tahan sebentar...',
+        progress: pct,
+      });
+
+      if (steadyTicksRef.current >= REQUIRED_TICKS) {
+        steadyTicksRef.current = 0;
+        if (isBatch) {
+          waitPageTurnRef.current = true;
+          cooldownUntilRef.current = Date.now() + 1300;
+        }
+        void handleCapture();
+      }
+    }, 175);
+
+    return () => window.clearInterval(timer);
+  }, [isOpen, isReady, autoShutter, error, showQueue, isBatch, handleCapture]);
+
+  if (!isOpen) return null;
 
   const handleRemoveShot = (id: string) => {
     setShots((prev) => {
@@ -242,16 +345,33 @@ export function CameraModal({
           e.target.value = '';
         }}
       />
-      {/* Clean Top Bar without distracting live auto-crop overlays */}
+      {/* Clean Top Bar with Smart Auto-Shutter Toggle */}
       <div className="kd-cam-top">
         <button type="button" className="kd-cam-circle-btn" onClick={onClose} aria-label="Tutup">
           <X size={20} />
         </button>
 
-        <span className="kd-cam-status">
-          <Camera size={13} />
-          <span>{isBatch ? `Banyak Halaman (${shots.length})` : 'Pindai Dokumen'}</span>
-        </span>
+        <button
+          type="button"
+          className={`kd-cam-status kd-autoshutter-toggle ${autoShutter ? 'active' : ''}`}
+          onClick={() => {
+            waitPageTurnRef.current = false;
+            steadyTicksRef.current = 0;
+            setAutoShutter((v) => !v);
+          }}
+          title="Jepret otomatis saat dokumen tajam & tangan stabil (Anti-Blur)"
+        >
+          {autoShutter ? <Zap size={13} /> : <Focus size={13} />}
+          <span>
+            {autoShutter
+              ? isBatch
+                ? `Auto-Jepret ON (${shots.length})`
+                : 'Auto-Jepret ON'
+              : isBatch
+                ? `Banyak Hal (${shots.length}) • Auto`
+                : 'Auto-Jepret'}
+          </span>
+        </button>
 
         <button
           type="button"
@@ -299,6 +419,13 @@ export function CameraModal({
 
             {flashActive && <div className="kd-shutter-flash" aria-hidden="true" />}
             {!isReady && <div className="kd-cam-loading">Membuka kamera...</div>}
+
+            {autoShutter && isReady && autoHint.text && !showQueue && (
+              <div className={`kd-focus-hud ${autoHint.state}`} role="status">
+                <span className="kd-focus-dot" />
+                <span>{autoHint.text}</span>
+              </div>
+            )}
 
             {showQueue && shots.length > 0 && (
               <div className="kd-batch-tray">
@@ -364,11 +491,26 @@ export function CameraModal({
 
           <button
             type="button"
-            className="kd-shutter-btn"
+            className={`kd-shutter-btn ${autoShutter && autoHint.state === 'locking' ? 'locking' : ''}`}
             onClick={() => void handleCapture()}
             disabled={!isReady || Boolean(error)}
             aria-label="Jepret foto"
           >
+            {autoShutter && autoHint.progress > 0 && (
+              <svg className="kd-shutter-ring" viewBox="0 0 80 80" aria-hidden="true">
+                <circle
+                  cx="40"
+                  cy="40"
+                  r="36"
+                  fill="none"
+                  stroke="#38bdf8"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  strokeDasharray={226.2}
+                  strokeDashoffset={226.2 * (1 - autoHint.progress / 100)}
+                />
+              </svg>
+            )}
             <span className="kd-shutter-inner" />
           </button>
 

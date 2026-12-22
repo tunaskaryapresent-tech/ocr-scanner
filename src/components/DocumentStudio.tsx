@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Crop,
   Download,
+  Eraser,
   Eye,
   FilePenLine,
   ImagePlus,
@@ -22,6 +23,7 @@ import {
   FILTER_OPTIONS,
   type DocumentQuad,
   type FilterMode,
+  type HandwritingEraserMode,
   type PdfAnnotation,
   type ScannedPage,
 } from '../types/ocr';
@@ -34,6 +36,7 @@ interface DocumentStudioProps {
   pages: ScannedPage[];
   activePage: ScannedPage;
   isScanning: boolean;
+  isPro: boolean;
   autoOpenCrop?: boolean;
   onAutoOpenCropHandled?: () => void;
   onBackHome: () => void;
@@ -42,6 +45,8 @@ interface DocumentStudioProps {
   onMovePage: (id: string, dir: -1 | 1) => void;
   onDeletePage: (id: string) => void;
   onFilterChange: (filter: FilterMode) => void;
+  onEraserModeChange: (mode: HandwritingEraserMode) => void;
+  onRequirePro: (reason: string) => void;
   onRotatePage: () => void;
   onApplyCropQuad: (quad: DocumentQuad) => void;
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
@@ -56,6 +61,7 @@ export function DocumentStudio({
   pages,
   activePage,
   isScanning,
+  isPro,
   autoOpenCrop = false,
   onAutoOpenCropHandled,
   onBackHome,
@@ -64,6 +70,8 @@ export function DocumentStudio({
   onMovePage,
   onDeletePage,
   onFilterChange,
+  onEraserModeChange,
+  onRequirePro,
   onRotatePage,
   onApplyCropQuad,
   onAnnotationsChange,
@@ -74,8 +82,21 @@ export function DocumentStudio({
 }: DocumentStudioProps) {
   const addFileRef = useRef<HTMLInputElement | null>(null);
   const [showFilters, setShowFilters] = useState(true);
+  const [showEraserBar, setShowEraserBar] = useState(false);
   const [isEditingPdf, setIsEditingPdf] = useState(false);
   const [isCropping, setIsCropping] = useState(false);
+  const activeEraser: HandwritingEraserMode = activePage.options.eraserMode ?? 'off';
+
+  const handleSelectEraserMode = (mode: HandwritingEraserMode) => {
+    if (mode !== 'off' && !isPro) {
+      onRequirePro(
+        'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Coba Gratis 3 Hari sekarang!',
+      );
+      return;
+    }
+    setShowOriginal(false);
+    onEraserModeChange(mode);
+  };
 
   useEffect(() => {
     if (autoOpenCrop) {
@@ -206,6 +227,25 @@ export function DocumentStudio({
               <span>Galeri</span>
             </button>
 
+            <button
+              type="button"
+              className={`kd-mini-pill ${activeEraser !== 'off' || showEraserBar ? 'active' : ''}`}
+              onClick={() => {
+                if (!isPro) {
+                  onRequirePro(
+                    'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Coba Gratis 3 Hari sekarang!',
+                  );
+                  return;
+                }
+                setShowEraserBar((v) => !v);
+              }}
+              title="Hapus coretan pulpen & pensil dari soal/formulir (Exam Eraser)"
+            >
+              <Eraser size={13} />
+              <span>Hapus Coretan</span>
+              {!isPro && <em className="kd-mini-pro-tag">PRO</em>}
+            </button>
+
             <div className="kd-zoom-pill">
               <button
                 type="button"
@@ -228,6 +268,29 @@ export function DocumentStudio({
               </button>
             </div>
           </div>
+
+          {showEraserBar && isPro && (
+            <div className="kd-eraser-bar" role="radiogroup" aria-label="Mode Hapus Coretan">
+              {(
+                [
+                  ['off', 'Normal'],
+                  ['color_pen', 'Hapus Pulpen'],
+                  ['all_marks', 'Pulpen + Pensil'],
+                ] as [HandwritingEraserMode, string][]
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={activeEraser === mode}
+                  className={`kd-eraser-chip ${activeEraser === mode ? 'active' : ''}`}
+                  onClick={() => handleSelectEraserMode(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="kd-canvas-stage">
             <PdfAnnotationCanvas
@@ -383,6 +446,32 @@ export function DocumentStudio({
                 <ImagePlus size={17} />
                 <span>+ Galeri</span>
               </button>
+            </div>
+          </div>
+
+          <div className="kd-insp-block">
+            <div className="kd-insp-label">
+              <Eraser size={14} />
+              <span>Hapus Coretan (Exam Eraser)</span>
+              {!isPro && <em className="kd-mini-pro-tag">PRO</em>}
+            </div>
+            <div className="kd-eraser-bar desktop">
+              {(
+                [
+                  ['off', 'Normal'],
+                  ['color_pen', 'Pulpen'],
+                  ['all_marks', '+ Pensil'],
+                ] as [HandwritingEraserMode, string][]
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`kd-eraser-chip ${activeEraser === mode ? 'active' : ''}`}
+                  onClick={() => handleSelectEraserMode(mode)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 

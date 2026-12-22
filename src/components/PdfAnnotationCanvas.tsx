@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { PdfAnnotation, Point2D, ScannedPage } from '../types/ocr';
+import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
 import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
 import { renderWarpedDocumentCanvas } from '../utils/documentScanner';
 import { drawAnnotationsOnCanvas } from '../utils/pdfBuilder';
@@ -113,7 +114,8 @@ export function PdfAnnotationCanvas({
         warpedCacheRef.current = { key: warpKey, canvas: warpedBase };
       }
 
-      if (showOriginal || page.options.filter === 'none') {
+      const activeEraser = page.options.eraserMode ?? 'off';
+      if (showOriginal || (page.options.filter === 'none' && activeEraser === 'off')) {
         baseCanvasRef.current = warpedBase;
       } else {
         const filtered = document.createElement('canvas');
@@ -122,7 +124,12 @@ export function PdfAnnotationCanvas({
         const fCtx = filtered.getContext('2d', { willReadFrequently: true });
         if (fCtx) {
           fCtx.drawImage(warpedBase, 0, 0);
-          applyScannerFilterToCanvas(filtered, page.options.filter);
+          if (activeEraser !== 'off') {
+            applyHandwritingEraserToCanvas(filtered, activeEraser);
+          }
+          if (page.options.filter !== 'none') {
+            applyScannerFilterToCanvas(filtered, page.options.filter);
+          }
           baseCanvasRef.current = filtered;
         } else {
           baseCanvasRef.current = warpedBase;
@@ -131,7 +138,15 @@ export function PdfAnnotationCanvas({
     } catch {
       baseCanvasRef.current = null;
     }
-  }, [page.id, page.image, page.options.rotation, page.options.quad, page.options.filter, showOriginal]);
+  }, [
+    page.id,
+    page.image,
+    page.options.rotation,
+    page.options.quad,
+    page.options.filter,
+    page.options.eraserMode,
+    showOriginal,
+  ]);
 
   // Composite base scan + annotations + active draft onto visible canvas
   useEffect(() => {

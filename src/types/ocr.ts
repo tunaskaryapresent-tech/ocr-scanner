@@ -1,5 +1,7 @@
 export type FilterMode = 'ai_clean' | 'magic' | 'color' | 'grayscale' | 'bw' | 'none';
 
+export type HandwritingEraserMode = 'off' | 'color_pen' | 'all_marks';
+
 export type OcrLanguage = 'ind+eng' | 'ind' | 'eng' | 'jpn' | 'ara';
 
 export interface Point2D {
@@ -13,6 +15,8 @@ export type DocumentQuad = [Point2D, Point2D, Point2D, Point2D];
 
 export interface PreprocessOptions {
   filter: FilterMode;
+  /** Optional CamScanner-grade Exam / Handwriting Eraser mode */
+  eraserMode?: HandwritingEraserMode;
   /** Range -40 to 70 */
   contrast: number;
   /** Range 0 to 100 */

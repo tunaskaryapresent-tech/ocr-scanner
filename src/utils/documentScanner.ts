@@ -12,6 +12,7 @@ import {
   prewarmNeuralDocumentDetector,
 } from '../engine/autoCrop';
 import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
+import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
 import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
 
 export { renderRotatedCanvas };
@@ -94,6 +95,9 @@ export function renderDocumentCanvas(
   maxDimension = 2400,
 ): HTMLCanvasElement {
   const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
+  if (options.eraserMode && options.eraserMode !== 'off') {
+    applyHandwritingEraserToCanvas(canvas, options.eraserMode);
+  }
   return applyScannerFilterToCanvas(canvas, options.filter);
 }
 
