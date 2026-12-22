@@ -5,7 +5,6 @@ import {
   BookOpen,
   Check,
   ChevronRight,
-  Clock,
   Copy,
   Download,
   FileCheck,
@@ -14,12 +13,14 @@ import {
   FileSpreadsheet,
   Images,
   Infinity as InfinityIcon,
-  KeyRound,
   Layers,
+  LayoutDashboard,
   Lock,
+  LogOut,
   MessageCircle,
   Minimize2,
   Moon,
+  QrCode,
   RotateCw,
   Scissors,
   Shield,
@@ -37,25 +38,26 @@ import {
   type FilterMode,
   type OcrLanguage,
 } from '../types/ocr';
+import type { KlikDoAuthUser } from '../utils/authAndBilling';
 import type { DeviceInfo } from '../utils/deviceNotifier';
 import {
   FREE_MONTHLY_LIMIT,
   PAYMENT_CONFIG,
-  TRIAL_DURATION_DAYS,
   buildWhatsAppSupportUrl,
   formatIndonesianDate,
-  formatTrialRemaining,
+  formatPlanLabel,
+  formatRupiah,
   type LicenseStatus,
   type MonthlyUsage,
 } from '../utils/licenseManager';
 import type { LegalDocKind } from './LegalHelpModal';
 import type { SmartPdfToolType } from './SmartPdfToolsModal';
+import { GoogleLogoSvg } from './UpgradeProModal';
 
 interface ToolsViewProps {
   license: LicenseStatus;
   usage: MonthlyUsage;
-  onStartFreeTrial: () => void;
-  onOpenUpgradeModal: (tab?: 'plans' | 'activate', reason?: string) => void;
+  onOpenUpgradeModal: (reason?: string) => void;
   onOpenPdfConverter: () => void;
   onOpenSmartTool: (tool: SmartPdfToolType) => void;
   onOpenBatchCamera: () => void;
@@ -67,14 +69,12 @@ interface ToolsViewProps {
 export function ToolsView({
   license,
   usage,
-  onStartFreeTrial,
   onOpenUpgradeModal,
   onOpenPdfConverter,
   onOpenSmartTool,
   onOpenBatchCamera,
 }: ToolsViewProps) {
   const isPro = license.isPro;
-  const canTrial = !isPro && !license.trialUsed;
 
   return (
     <div className="kd-pro-view">
@@ -84,21 +84,11 @@ export function ToolsView({
             {isPro ? <ShieldCheck size={24} /> : <Sparkles size={24} />}
           </div>
           <div className="kd-pro-hero-copy">
-            <h2>
-              {license.plan === 'trial'
-                ? 'Trial Pro 3 Hari'
-                : isPro
-                  ? 'KlikDo Pro Aktif'
-                  : 'KlikDo Pro'}
-            </h2>
+            <h2>{isPro ? `KlikDo ${formatPlanLabel(license.plan)}` : 'KlikDo Pro'}</h2>
             <p>
-              {license.plan === 'lifetime'
-                ? 'Aktif Selamanya • Semua 9 alat PDF & OCR Rapi terbuka'
-                : license.plan === 'trial' && license.expiresAt
-                  ? `Sisa waktu: ${formatTrialRemaining(license.expiresAt)}`
-                  : isPro
-                    ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
-                    : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini`}
+              {isPro
+                ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'} • Semua 9 alat PDF terbuka`
+                : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini • Aktivasi otomatis via QRIS`}
             </p>
           </div>
         </div>
@@ -121,44 +111,31 @@ export function ToolsView({
             <span>Konversi PDF → Word & Excel</span>
             <ChevronRight size={18} />
           </button>
-        ) : canTrial ? (
-          <button type="button" className="kd-hero-white-cta" onClick={onStartFreeTrial}>
-            <Clock size={18} />
-            <span>Coba Pro Gratis {TRIAL_DURATION_DAYS} Hari</span>
-            <ChevronRight size={18} />
-          </button>
         ) : (
           <button
             type="button"
             className="kd-hero-white-cta"
-            onClick={() => onOpenUpgradeModal('plans')}
+            onClick={() => onOpenUpgradeModal()}
           >
-            <Zap size={18} />
-            <span>Upgrade Pro • Rp 5.000/bln</span>
+            <QrCode size={18} />
+            <span>Upgrade Pro • {formatRupiah(PAYMENT_CONFIG.monthlyPrice)}/bln</span>
             <ChevronRight size={18} />
           </button>
         )}
 
         <div className="kd-pro-sub-btns">
           {!isPro ? (
-            <>
-              <button
-                type="button"
-                className="kd-pro-glass-btn"
-                onClick={() => onOpenUpgradeModal('plans')}
-              >
-                <Zap size={14} />
-                <span>Lihat Paket</span>
-              </button>
-              <button
-                type="button"
-                className="kd-pro-glass-btn"
-                onClick={() => onOpenUpgradeModal('activate')}
-              >
-                <KeyRound size={14} />
-                <span>Aktivasi Kode</span>
-              </button>
-            </>
+            <button
+              type="button"
+              className="kd-pro-glass-btn"
+              onClick={() => onOpenUpgradeModal()}
+            >
+              <Zap size={14} />
+              <span>
+                Bulanan {formatRupiah(PAYMENT_CONFIG.monthlyPrice)} • Tahunan{' '}
+                {formatRupiah(PAYMENT_CONFIG.yearlyPrice)}
+              </span>
+            </button>
           ) : (
             <button type="button" className="kd-pro-glass-btn" onClick={onOpenBatchCamera}>
               <Layers size={15} />
@@ -302,6 +279,8 @@ interface SettingsViewProps {
   defaultFilter: FilterMode;
   defaultLanguage: OcrLanguage;
   historyCount: number;
+  authUser: KlikDoAuthUser | null;
+  authBusy: boolean;
   license: LicenseStatus;
   usage: MonthlyUsage;
   deviceId: string;
@@ -309,12 +288,13 @@ interface SettingsViewProps {
   notifEnabled: boolean;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
-  onStartFreeTrial: () => void;
+  onSignInGoogle: () => void;
+  onSignOut: () => void;
+  onOpenAdminPortal: () => void;
   onOpenLegalDoc: (kind: LegalDocKind) => void;
   onToggleNotifications: () => void;
   onTestNotification: () => void;
-  onOpenUpgradeModal: (tab?: 'plans' | 'activate') => void;
-  onClearLicense: () => void;
+  onOpenUpgradeModal: () => void;
   onToggleTheme: () => void;
   onDefaultFilterChange: (f: FilterMode) => void;
   onDefaultLanguageChange: (l: OcrLanguage) => void;
@@ -327,6 +307,8 @@ export function SettingsView({
   defaultFilter,
   defaultLanguage,
   historyCount,
+  authUser,
+  authBusy,
   license,
   usage,
   deviceId,
@@ -334,12 +316,13 @@ export function SettingsView({
   notifEnabled,
   canInstallPwa,
   onInstallPwa,
-  onStartFreeTrial,
+  onSignInGoogle,
+  onSignOut,
+  onOpenAdminPortal,
   onOpenLegalDoc,
   onToggleNotifications,
   onTestNotification,
   onOpenUpgradeModal,
-  onClearLicense,
   onToggleTheme,
   onDefaultFilterChange,
   onDefaultLanguageChange,
@@ -349,20 +332,8 @@ export function SettingsView({
   const [copiedId, setCopiedId] = useState(false);
   const supportUrl = buildWhatsAppSupportUrl(deviceId);
   const isPro = license.isPro;
-  const isTrial = license.plan === 'trial';
-  const canStartTrial = !isPro && !license.trialUsed;
 
   const quotaPct = Math.min(100, Math.round((usage.count / Math.max(1, usage.limit)) * 100));
-  const trialPct =
-    isTrial && license.expiresAt
-      ? Math.max(
-          4,
-          Math.min(
-            100,
-            Math.round(((license.expiresAt - Date.now()) / (TRIAL_DURATION_DAYS * 86400000)) * 100),
-          ),
-        )
-      : 100;
 
   const handleCopyDeviceId = async () => {
     try {
@@ -381,73 +352,71 @@ export function SettingsView({
         <h2>Pengaturan</h2>
       </div>
 
-      {/* Completely Redesigned Modern Account & Plan Membership Card */}
+      {/* Modern Google Account & Plan Membership Card */}
       <section className={`kd-account-card ${isPro ? 'is-pro' : 'is-free'}`}>
         <div className="kd-account-head">
-          <div className="kd-account-emblem" aria-hidden="true">
-            {isTrial ? (
-              <Clock size={24} strokeWidth={2.2} />
-            ) : isPro ? (
-              <ShieldCheck size={24} strokeWidth={2.2} />
-            ) : (
-              <Sparkles size={24} strokeWidth={2.2} />
-            )}
-          </div>
+          {authUser?.avatarUrl ? (
+            <img
+              src={authUser.avatarUrl}
+              alt={authUser.fullName}
+              className="kd-account-avatar"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <div className="kd-account-emblem" aria-hidden="true">
+              {isPro ? <ShieldCheck size={24} strokeWidth={2.2} /> : <Sparkles size={24} strokeWidth={2.2} />}
+            </div>
+          )}
 
           <div className="kd-account-identity">
             <div className="kd-account-badge-row">
               <span className="kd-account-plan-pill">
-                {license.plan === 'lifetime'
-                  ? 'PRO SELAMANYA'
-                  : isTrial
-                    ? 'TRIAL PRO 3 HARI'
-                    : isPro
-                      ? 'PRO BULANAN'
-                      : 'PAKET GRATIS'}
+                {license.plan === 'yearly'
+                  ? 'PRO TAHUNAN'
+                  : license.plan === 'monthly'
+                    ? 'PRO BULANAN'
+                    : 'PAKET GRATIS'}
               </span>
+              {authUser?.isAdmin && <span className="kd-account-plan-pill admin">ADMIN</span>}
             </div>
             <h3>
-              {license.plan === 'lifetime'
-                ? 'KlikDo Pro Selamanya'
-                : isTrial
-                  ? 'Masa Uji Coba Pro Aktif'
-                  : isPro
-                    ? 'KlikDo Pro Aktif'
-                    : 'KlikDo Gratis'}
+              {authUser
+                ? authUser.fullName
+                : isPro
+                  ? `KlikDo ${formatPlanLabel(license.plan)}`
+                  : 'Mode Tamu (Gratis)'}
             </h3>
             <p>
-              {license.plan === 'lifetime'
-                ? 'Semua fitur HD, 9 Alat PDF & OCR Rapi aktif permanen'
-                : isTrial && license.expiresAt
-                  ? `Sisa waktu: ${formatTrialRemaining(license.expiresAt)}`
-                  : isPro
-                    ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
-                    : `${usage.remaining > 0 ? `Sisa ${usage.remaining}` : 'Kuota habis'} dari ${usage.limit} dokumen HD bulan ini`}
+              {authUser
+                ? `${authUser.email} • ${
+                    isPro
+                      ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
+                      : `Sisa ${usage.remaining}/${usage.limit} dokumen HD bulan ini`
+                  }`
+                : `${usage.remaining > 0 ? `Sisa ${usage.remaining}` : 'Kuota habis'} dari ${usage.limit} dokumen HD bulan ini`}
             </p>
           </div>
         </div>
 
-        {/* Visual Quota or Trial Progress Meter */}
-        {(!isPro || isTrial) && (
+        {/* Visual Quota Meter for Free Users */}
+        {!isPro && (
           <div className="kd-account-meter">
             <div className="kd-account-meter-meta">
-              <span>{isTrial ? 'Sisa Masa Trial' : 'Pemakaian Bulan Ini'}</span>
+              <span>Pemakaian Bulan Ini</span>
               <strong>
-                {isTrial && license.expiresAt
-                  ? formatTrialRemaining(license.expiresAt)
-                  : `${usage.count} / ${usage.limit} dok`}
+                {usage.count} / {usage.limit} dok
               </strong>
             </div>
             <div className="kd-account-meter-track">
               <div
-                className={`kd-account-meter-fill ${!isPro && usage.isExceeded ? 'danger' : ''}`}
-                style={{ width: `${isTrial ? trialPct : quotaPct}%` }}
+                className={`kd-account-meter-fill ${usage.isExceeded ? 'danger' : ''}`}
+                style={{ width: `${quotaPct}%` }}
               />
             </div>
           </div>
         )}
 
-        {/* Clean 2-Column Device Panel with 1-Click Copy */}
+        {/* Clean 2-Column Device Panel */}
         <div className="kd-account-device-strip">
           <div className="kd-account-device-cell">
             <small>
@@ -475,19 +444,19 @@ export function SettingsView({
                 {copiedId ? <Check size={13} /> : <Copy size={13} />}
               </button>
             </div>
-            <span>Untuk aktivasi lisensi Pro</span>
+            <span>{authUser ? 'Tersinkron ke Akun Google' : 'Login Google untuk sinkronisasi'}</span>
           </div>
         </div>
 
-        {/* 1-Tap 3-Day Free Trial CTA for eligible free users */}
-        {canStartTrial && (
+        {/* Admin Portal Quick Launch (Visible ONLY to Admin Google Accounts) */}
+        {authUser?.isAdmin && (
           <button
             type="button"
-            className="kd-account-trial-cta"
-            onClick={onStartFreeTrial}
+            className="kd-account-admin-cta"
+            onClick={onOpenAdminPortal}
           >
-            <Clock size={16} />
-            <span>Coba Pro Gratis {TRIAL_DURATION_DAYS} Hari</span>
+            <LayoutDashboard size={16} />
+            <span>Buka Portal Admin KlikDo</span>
             <ChevronRight size={16} />
           </button>
         )}
@@ -497,26 +466,29 @@ export function SettingsView({
           <button
             type="button"
             className="kd-account-btn primary"
-            onClick={() => onOpenUpgradeModal('plans')}
+            onClick={onOpenUpgradeModal}
           >
-            <Zap size={15} />
-            <span>{isTrial ? 'Upgrade Permanen' : isPro ? 'Detail Paket' : 'Upgrade Pro'}</span>
+            <QrCode size={15} />
+            <span>{isPro ? 'Perpanjang Pro' : 'Upgrade Pro (QRIS)'}</span>
           </button>
-          <button
-            type="button"
-            className="kd-account-btn secondary"
-            onClick={() => onOpenUpgradeModal('activate')}
-          >
-            <KeyRound size={15} />
-            <span>{isPro && !isTrial ? 'Ganti Kode' : 'Aktivasi Kode'}</span>
-          </button>
-        </div>
 
-        {isPro && !isTrial && (
-          <button type="button" className="kd-account-deactivate" onClick={onClearLicense}>
-            Nonaktifkan lisensi di perangkat ini
-          </button>
-        )}
+          {!authUser ? (
+            <button
+              type="button"
+              className="kd-account-btn google"
+              disabled={authBusy}
+              onClick={onSignInGoogle}
+            >
+              <GoogleLogoSvg />
+              <span>{authBusy ? 'Menghubungkan...' : 'Masuk Google'}</span>
+            </button>
+          ) : (
+            <button type="button" className="kd-account-btn secondary" onClick={onSignOut}>
+              <LogOut size={15} />
+              <span>Keluar Akun</span>
+            </button>
+          )}
+        </div>
       </section>
 
       {/* App Preferences */}

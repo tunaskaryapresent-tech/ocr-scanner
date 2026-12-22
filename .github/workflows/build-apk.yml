@@ -31,6 +31,10 @@ jobs:
         run: npm ci
 
       - name: Build production web bundle
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: https://ocr-scanner-rho.vercel.app
         run: npm run build
 
       - name: Initialize Capacitor Android project & KlikDo App Icons
@@ -51,6 +55,12 @@ jobs:
               xml = xml.replace(
                 "<application",
                 "    <uses-permission android:name=\"android.permission.CAMERA\" />\n    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n    <uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />\n\n    <application"
+              );
+            }
+            if (!xml.includes("com.klikdo.scanner")) {
+              xml = xml.replace(
+                "</activity>",
+                "            <intent-filter>\n                <action android:name=\"android.intent.action.VIEW\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <category android:name=\"android.intent.category.BROWSABLE\" />\n                <data android:scheme=\"com.klikdo.scanner\" android:host=\"auth-callback\" />\n            </intent-filter>\n        </activity>"
               );
             }
             fs.writeFileSync(p, xml);
@@ -184,6 +194,23 @@ jobs:
                   // and Gallery / File Picker (<input type="file">) work seamlessly on Android!
                   WebView webView = getBridge().getWebView();
                   webView.addJavascriptInterface(new KlikDoFileBridge(), "KlikDoAndroid");
+                  dispatchAuthIntent(getIntent());
+              }
+
+              @Override
+              protected void onNewIntent(Intent intent) {
+                  super.onNewIntent(intent);
+                  setIntent(intent);
+                  dispatchAuthIntent(intent);
+              }
+
+              private void dispatchAuthIntent(Intent intent) {
+                  if (intent == null) return;
+                  Uri data = intent.getData();
+                  if (data != null && "com.klikdo.scanner".equals(data.getScheme())) {
+                      String escaped = JSONObject.quote(data.toString());
+                      emit("window.dispatchEvent(new CustomEvent('klikdo-auth-callback', { detail: " + escaped + " }))");
+                  }
               }
 
               private int pendingIntentFlags() {
@@ -284,6 +311,19 @@ jobs:
               }
 
               class KlikDoFileBridge {
+                  @JavascriptInterface
+                  public void openExternalUrl(String url) {
+                      if (url == null || url.trim().isEmpty()) return;
+                      runOnUiThread(() -> {
+                          try {
+                              Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                              browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                              startActivity(browserIntent);
+                          } catch (Exception ignored) {
+                          }
+                      });
+                  }
+
                   @JavascriptInterface
                   public void scanDocument() {
                       scanDocumentWithLimit(1);

@@ -1,0 +1,318 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+export type ServerPlanType = 'monthly' | 'yearly';
+
+export const PLAN_CATALOG: Record<
+  ServerPlanType,
+  { price: number; days: number; itemId: string; label: string }
+> = {
+  monthly: {
+    price: 9900,
+    days: 30,
+    itemId: 'klikdo-pro-monthly',
+    label: 'KlikDo Pro Bulanan (30 Hari)',
+  },
+  yearly: {
+    price: 99000,
+    days: 365,
+    itemId: 'klikdo-pro-yearly',
+    label: 'KlikDo Pro Tahunan (365 Hari)',
+  },
+};
+
+export interface ProfileRow {
+  id: string;
+  email: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  role: 'user' | 'admin';
+  plan: 'free' | 'monthly' | 'yearly';
+  pro_expires_at: string | null;
+  monthly_exports: number;
+  export_month: string | null;
+  device_info: string | null;
+  last_seen_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TransactionRow {
+  id: string;
+  order_id: string;
+  user_id: string;
+  user_email: string;
+  plan: ServerPlanType;
+  amount: number;
+  status: 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled';
+  payment_type: string;
+  midtrans_transaction_id: string | null;
+  qr_url: string | null;
+  qr_string: string | null;
+  expires_at: string | null;
+  paid_at: string | null;
+  raw_payload?: unknown;
+  created_at: string;
+  updated_at: string;
+}
+
+export const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Cache-Control': 'no-store',
+};
+
+export function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+export function optionsResponse(): Response {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
+export function getSupabaseUrl(): string {
+  return (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+}
+
+export function getSupabaseAdmin(): SupabaseClient {
+  const url = getSupabaseUrl();
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!url || !serviceKey) {
+    throw new Error('Konfigurasi server Supabase belum lengkap (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).');
+  }
+  return createClient(url, serviceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+}
+
+export function getAdminEmailSet(): Set<string> {
+  const raw = process.env.ADMIN_EMAILS || '';
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+export function isMidtransProduction(): boolean {
+  return String(process.env.MIDTRANS_IS_PRODUCTION || 'false').toLowerCase() === 'true';
+}
+
+export function getMidtransBaseUrl(): string {
+  return isMidtransProduction()
+    ? 'https://api.midtrans.com'
+    : 'https://api.sandbox.midtrans.com';
+}
+
+export function getMidtransServerKey(): string {
+  const key = (process.env.MIDTRANS_SERVER_KEY || '').trim();
+  if (!key) {
+    throw new Error('MIDTRANS_SERVER_KEY belum diatur di Environment Variables Vercel.');
+  }
+  return key;
+}
+
+export function getMidtransAuthHeader(): string {
+  const key = getMidtransServerKey();
+  const token = Buffer.from(`${key}:`).toString('base64');
+  return `Basic ${token}`;
+}
+
+export function verifyMidtransSignature(
+  orderId: string,
+  statusCode: string,
+  grossAmount: string,
+  signatureKey: string,
+): boolean {
+  const serverKey = (process.env.MIDTRANS_SERVER_KEY || '').trim();
+  if (!serverKey || !orderId || !statusCode || !grossAmount || !signatureKey) {
+    return false;
+  }
+  const expected = createHash('sha512')
+    .update(`${orderId}${statusCode}${grossAmount}${serverKey}`)
+    .digest('hex');
+  try {
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(signatureKey.trim().toLowerCase(), 'utf8');
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+export function computeEffectivePlan(profile: ProfileRow): {
+  isPro: boolean;
+  plan: 'free' | 'monthly' | 'yearly';
+  expiresAtMs: number | null;
+} {
+  if (profile.plan === 'monthly' || profile.plan === 'yearly') {
+    const expMs = profile.pro_expires_at ? Date.parse(profile.pro_expires_at) : NaN;
+    if (Number.isFinite(expMs) && expMs > Date.now()) {
+      return { isPro: true, plan: profile.plan, expiresAtMs: expMs };
+    }
+  }
+  return { isPro: false, plan: 'free', expiresAtMs: null };
+}
+
+export async function verifyAuthenticatedProfile(
+  req: Request,
+  deviceInfoHint?: string,
+): Promise<{ supabase: SupabaseClient; profile: ProfileRow; isAdmin: boolean } | Response> {
+  const authHeader = req.headers.get('authorization') || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match?.[1]) {
+    return jsonResponse({ error: 'Silakan login dengan akun Google terlebih dahulu.' }, 401);
+  }
+
+  let supabase: SupabaseClient;
+  try {
+    supabase = getSupabaseAdmin();
+  } catch (err) {
+    console.error('[klikdo-auth] Supabase config error:', err);
+    return jsonResponse(
+      { error: err instanceof Error ? err.message : 'Server Supabase belum dikonfigurasi.' },
+      503,
+    );
+  }
+
+  const { data: userData, error: authErr } = await supabase.auth.getUser(match[1].trim());
+  if (authErr || !userData?.user) {
+    return jsonResponse({ error: 'Sesi Google tidak valid atau telah berakhir. Silakan login ulang.' }, 401);
+  }
+
+  const u = userData.user;
+  const email = (u.email || '').trim().toLowerCase();
+  const meta = (u.user_metadata || {}) as Record<string, unknown>;
+  const fullName =
+    (typeof meta.full_name === 'string' && meta.full_name) ||
+    (typeof meta.name === 'string' && meta.name) ||
+    email.split('@')[0] ||
+    'Pengguna KlikDo';
+  const avatarUrl =
+    (typeof meta.avatar_url === 'string' && meta.avatar_url) ||
+    (typeof meta.picture === 'string' && meta.picture) ||
+    null;
+
+  const adminSet = getAdminEmailSet();
+  const envAdmin = adminSet.has(email);
+
+  const { data: existing } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', u.id)
+    .maybeSingle<ProfileRow>();
+
+  const nowIso = new Date().toISOString();
+  const nextRole: 'user' | 'admin' = envAdmin || existing?.role === 'admin' ? 'admin' : 'user';
+
+  let profile: ProfileRow | null = null;
+  if (!existing) {
+    const { data: inserted, error: insErr } = await supabase
+      .from('profiles')
+      .insert({
+        id: u.id,
+        email,
+        full_name: fullName,
+        avatar_url: avatarUrl,
+        role: nextRole,
+        device_info: deviceInfoHint || null,
+        last_seen_at: nowIso,
+        updated_at: nowIso,
+      })
+      .select('*')
+      .single<ProfileRow>();
+
+    if (insErr) {
+      console.error('[klikdo-auth] Failed to create profile:', insErr);
+      return jsonResponse({ error: 'Gagal menyiapkan profil akun di database.' }, 500);
+    }
+    profile = inserted;
+  } else {
+    const updatePayload: Record<string, unknown> = {
+      email,
+      full_name: fullName,
+      avatar_url: avatarUrl,
+      last_seen_at: nowIso,
+      updated_at: nowIso,
+    };
+    if (envAdmin && existing.role !== 'admin') {
+      updatePayload.role = 'admin';
+    }
+    if (deviceInfoHint) {
+      updatePayload.device_info = deviceInfoHint.slice(0, 120);
+    }
+    const { data: updated } = await supabase
+      .from('profiles')
+      .update(updatePayload)
+      .eq('id', u.id)
+      .select('*')
+      .single<ProfileRow>();
+    profile = updated || existing;
+  }
+
+  return {
+    supabase,
+    profile,
+    isAdmin: profile.role === 'admin' || envAdmin,
+  };
+}
+
+export async function activateUserProPlan(
+  supabase: SupabaseClient,
+  userId: string,
+  plan: ServerPlanType,
+  customDays?: number,
+): Promise<ProfileRow> {
+  const { data: current } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .single<ProfileRow>();
+
+  const days = customDays && customDays > 0 ? customDays : PLAN_CATALOG[plan].days;
+  const now = Date.now();
+  const existingExp = current?.pro_expires_at ? Date.parse(current.pro_expires_at) : 0;
+  const baseMs = Number.isFinite(existingExp) && existingExp > now ? existingExp : now;
+  const nextExpiresIso = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+
+  const { data: updated, error } = await supabase
+    .from('profiles')
+    .update({
+      plan,
+      pro_expires_at: nextExpiresIso,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', userId)
+    .select('*')
+    .single<ProfileRow>();
+
+  if (error || !updated) {
+    throw new Error(error?.message || 'Gagal mengaktifkan paket Pro pada profil user.');
+  }
+  return updated;
+}
+
+export function mapMidtransStatus(
+  txStatus: string | undefined,
+  fraudStatus?: string | undefined,
+): 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled' {
+  const s = (txStatus || '').toLowerCase();
+  const f = (fraudStatus || '').toLowerCase();
+  if (s === 'settlement') return 'paid';
+  if (s === 'capture' && (!f || f === 'accept')) return 'paid';
+  if (s === 'expire') return 'expired';
+  if (s === 'cancel') return 'cancelled';
+  if (s === 'deny' || s === 'failure') return 'failed';
+  return 'pending';
+}

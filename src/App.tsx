@@ -5,11 +5,13 @@ import {
   Camera,
   Folder,
   Home,
+  LayoutDashboard,
   Settings,
   ShieldCheck,
   Sparkles,
   Zap,
 } from 'lucide-react';
+import { AdminPortalView } from './components/AdminPortalView';
 import { BrandLogo } from './components/BrandLogo';
 import { CameraModal, type CameraCaptureMode } from './components/CameraModal';
 import { DocumentStudio } from './components/DocumentStudio';
@@ -22,7 +24,6 @@ import { ShareSheet } from './components/ShareSheet';
 import { SmartPdfToolsModal, type SmartPdfToolType } from './components/SmartPdfToolsModal';
 import { SettingsView, ToolsView } from './components/ToolsAndSettings';
 import { UpgradeProModal } from './components/UpgradeProModal';
-import { AdminQuickKeyModal } from './components/AdminQuickKeyModal';
 import {
   type DocumentQuad,
   type FilterMode,
@@ -50,22 +51,40 @@ import {
   type DeviceInfo,
 } from './utils/deviceNotifier';
 import {
+  fetchMyAccount,
+  trackCloudExport,
+  type KlikDoAuthUser,
+} from './utils/authAndBilling';
+import {
   FREE_LICENSE_STATUS,
-  activateFreeTrial,
-  clearStoredLicense,
+  clearCachedLicense,
+  formatPlanLabel,
   getMonthlyUsage,
   getOrCreateDeviceId,
   incrementMonthlyUsage,
-  loadVerifiedLicense,
+  loadCachedLicense,
+  saveCachedLicense,
   type LicenseStatus,
   type MonthlyUsage,
-  type ProPlanType,
 } from './utils/licenseManager';
+import {
+  handleNativeAuthCallback,
+  signInWithGoogle,
+  signOutGoogle,
+  supabase,
+} from './utils/supabaseClient';
 import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
 import { loadHistory, loadTheme, saveHistory, saveTheme } from './utils/storage';
 
 type MainTab = 'home' | 'files' | 'tools' | 'settings';
-type AppScreen = 'main' | 'studio';
+type AppScreen = 'main' | 'studio' | 'admin';
+
+function isAdminRoutePath(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  return path === '/admin' || path.startsWith('/admin/') || params.get('admin') === '1';
+}
 
 function makeDefaultTitle(prefix = 'KlikDo'): string {
   const now = new Date();
@@ -77,7 +96,7 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
   const [activeTab, setActiveTab] = useState<MainTab>('home');
-  const [screen, setScreen] = useState<AppScreen>('main');
+  const [screen, setScreen] = useState<AppScreen>(() => (isAdminRoutePath() ? 'admin' : 'main'));
 
   const [defaultFilter, setDefaultFilter] = useState<FilterMode>('ai_clean');
   const [docTitle, setDocTitle] = useState<string>(() => makeDefaultTitle());
@@ -108,36 +127,19 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // KlikDo Free vs Pro license, monthly quota, device detection & HP notifications
+  // KlikDo Google Auth, Cloud Pro License, monthly quota, device detection & HP notifications
   const [deviceId] = useState<string>(() => getOrCreateDeviceId());
   const [deviceInfo] = useState<DeviceInfo>(() => detectDeviceInfo());
   const [notifEnabled, setNotifEnabled] = useState<boolean>(() => isNotificationsEnabled());
-  const [license, setLicense] = useState<LicenseStatus>(FREE_LICENSE_STATUS);
+  const [authUser, setAuthUser] = useState<KlikDoAuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(supabase));
+  const [authBusy, setAuthBusy] = useState(false);
+  const [license, setLicense] = useState<LicenseStatus>(() => loadCachedLicense());
   const [usage, setUsage] = useState<MonthlyUsage>(() => getMonthlyUsage());
   const [upgradeModal, setUpgradeModal] = useState<{
     isOpen: boolean;
-    tab: 'plans' | 'activate';
     reason: string | null;
-  }>({ isOpen: false, tab: 'plans', reason: null });
-
-  const [adminQuickModal, setAdminQuickModal] = useState<{
-    isOpen: boolean;
-    deviceId: string;
-    plan: ProPlanType;
-  }>(() => {
-    if (typeof window === 'undefined') {
-      return { isOpen: false, deviceId: '', plan: 'monthly' };
-    }
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('admin') === '1') {
-      return {
-        isOpen: true,
-        deviceId: (params.get('d') || '').toUpperCase(),
-        plan: params.get('p') === 'l' ? 'lifetime' : 'monthly',
-      };
-    }
-    return { isOpen: false, deviceId: '', plan: 'monthly' };
-  });
+  }>({ isOpen: false, reason: null });
 
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -153,16 +155,87 @@ export default function App() {
     };
   }, []);
 
+  const syncCloudAccount = useCallback(async () => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) {
+        setAuthUser(null);
+        setLicense(FREE_LICENSE_STATUS);
+        clearCachedLicense();
+        return;
+      }
+      const me = await fetchMyAccount(`${deviceInfo.modelHint} (${deviceInfo.runtime})`);
+      setAuthUser(me.user);
+      setLicense(me.license);
+      saveCachedLicense(me.license);
+    } catch {
+      // Keep cached license if temporarily offline
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [deviceInfo.modelHint, deviceInfo.runtime]);
+
   useEffect(() => {
-    let active = true;
-    void loadVerifiedLicense().then((verified) => {
-      if (active) {
-        setLicense(verified);
+    void syncCloudAccount();
+    if (!supabase) return;
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) {
+        setAuthUser(null);
+        setLicense(FREE_LICENSE_STATUS);
+        clearCachedLicense();
+        setAuthLoading(false);
+      } else {
+        void syncCloudAccount();
       }
     });
-    return () => {
-      active = false;
+
+    const onNativeAuth = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail) {
+        void handleNativeAuthCallback(detail).then((ok) => {
+          if (ok) void syncCloudAccount();
+        });
+      }
     };
+    window.addEventListener('klikdo-auth-callback', onNativeAuth);
+
+    return () => {
+      subscription.unsubscribe();
+      window.removeEventListener('klikdo-auth-callback', onNativeAuth);
+    };
+  }, [syncCloudAccount]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (isAdminRoutePath()) {
+        setScreen('admin');
+      } else {
+        setScreen((prev) => (prev === 'admin' ? 'main' : prev));
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateToAdmin = useCallback(() => {
+    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/admin')) {
+      window.history.pushState({}, '', '/admin');
+    }
+    setScreen('admin');
+  }, []);
+
+  const navigateBackFromAdmin = useCallback(() => {
+    if (typeof window !== 'undefined' && isAdminRoutePath()) {
+      window.history.pushState({}, '', '/');
+    }
+    setScreen('main');
   }, []);
 
   useEffect(() => {
@@ -181,16 +254,14 @@ export default function App() {
     };
   }, []);
 
-  const openUpgradeModal = useCallback(
-    (tab: 'plans' | 'activate' = 'plans', reason: string | null = null) => {
-      setUpgradeModal({ isOpen: true, tab, reason });
-    },
-    [],
-  );
+  const openUpgradeModal = useCallback((reason: string | null = null) => {
+    setUpgradeModal({ isOpen: true, reason });
+  }, []);
 
   const handleDocumentExported = useCallback(() => {
     const next = incrementMonthlyUsage();
     setUsage(next);
+    void trackCloudExport(`${deviceInfo.modelHint} (${deviceInfo.runtime})`);
     if (!license.isPro && next.count === next.limit - 2) {
       void sendDeviceNotification(
         'Kuota Gratis Hampir Habis',
@@ -199,16 +270,15 @@ export default function App() {
     } else if (!license.isPro && next.count === next.limit) {
       void sendDeviceNotification(
         'Kuota Gratis Bulan Ini Habis',
-        'Upgrade KlikDo Pro mulai Rp 5.000/bln untuk lanjut HD tanpa watermark.',
+        'Upgrade KlikDo Pro Rp 9.900/bln via QRIS otomatis untuk HD tanpa watermark.',
       );
     }
-  }, [license.isPro]);
+  }, [deviceInfo.modelHint, deviceInfo.runtime, license.isPro]);
 
   const handleOpenPdfConverter = useCallback(() => {
     if (!license.isPro) {
       openUpgradeModal(
-        'plans',
-        'Konversi PDF ke Word & Excel adalah fitur KlikDo Pro (mulai Rp 5.000/bln).',
+        'Konversi PDF ke Word & Excel adalah fitur KlikDo Pro (Rp 9.900/bln atau Rp 99.000/thn).',
       );
       return;
     }
@@ -217,7 +287,7 @@ export default function App() {
 
   const handleOpenSmartTool = useCallback(
     (tool: SmartPdfToolType) => {
-      // Gabung PDF & Foto->PDF Gratis; sisanya khusus KlikDo Pro / Trial 3 Hari
+      // Gabung PDF & Foto->PDF Gratis; sisanya khusus KlikDo Pro
       if (tool !== 'merge' && tool !== 'img2pdf' && !license.isPro) {
         const labels: Record<SmartPdfToolType, string> = {
           merge: 'Gabung PDF',
@@ -230,8 +300,7 @@ export default function App() {
           pdf2jpg: 'PDF ke Gambar JPG',
         };
         openUpgradeModal(
-          'plans',
-          `${labels[tool]} adalah fitur KlikDo Pro. Coba Gratis 3 Hari atau upgrade mulai Rp 5.000/bln!`,
+          `${labels[tool]} adalah fitur KlikDo Pro. Bayar via QRIS otomatis mulai Rp 9.900/bln!`,
         );
         return;
       }
@@ -249,14 +318,23 @@ export default function App() {
     }
   }, []);
 
-  const handleStartFreeTrial = useCallback(() => {
-    const res = activateFreeTrial();
-    if (res.isPro) {
-      setLicense(res);
-      notify('Trial KlikDo Pro 3 Hari aktif! Nikmati semua fitur tanpa batas.', 'Trial Pro 3 Hari Aktif');
-    } else if (res.error) {
-      notify(res.error);
+  const handleSignInGoogle = useCallback(async () => {
+    setAuthBusy(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memulai login Google.');
+    } finally {
+      setAuthBusy(false);
     }
+  }, [notify]);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    await signOutGoogle();
+    setAuthUser(null);
+    setLicense(FREE_LICENSE_STATUS);
+    clearCachedLicense();
+    notify('Berhasil keluar dari akun Google');
   }, [notify]);
 
   const handleInstallPwa = useCallback(async () => {
@@ -852,26 +930,31 @@ export default function App() {
               })}
             </nav>
 
+            {authUser?.isAdmin && (
+              <button
+                type="button"
+                className="kd-side-item kd-side-admin"
+                onClick={navigateToAdmin}
+              >
+                <LayoutDashboard size={19} />
+                <span>Portal Admin</span>
+              </button>
+            )}
+
             <button
               type="button"
               className={`kd-sidebar-pro-card ${license.isPro ? 'is-pro' : ''}`}
-              onClick={() => openUpgradeModal('plans')}
+              onClick={() => openUpgradeModal()}
             >
               {license.isPro ? <ShieldCheck size={18} /> : <Zap size={18} />}
               <div>
                 <strong>
-                  {license.plan === 'trial'
-                    ? 'Trial Pro 3 Hari'
-                    : license.isPro
-                      ? 'KlikDo Pro Aktif'
-                      : 'Upgrade KlikDo Pro'}
+                  {license.isPro ? `KlikDo ${formatPlanLabel(license.plan)}` : 'Upgrade KlikDo Pro'}
                 </strong>
                 <span>
-                  {license.plan === 'lifetime'
-                    ? 'Selamanya • Tanpa batas'
-                    : license.isPro
-                      ? 'Aktif • Tanpa batas'
-                      : `Gratis ${usage.count}/${usage.limit} dok • Coba 3 hari`}
+                  {license.isPro
+                    ? 'Aktif • Tanpa batas'
+                    : `Gratis ${usage.count}/${usage.limit} dok • QRIS Rp 9.900`}
                 </span>
               </div>
             </button>
@@ -908,7 +991,7 @@ export default function App() {
                 }}
                 onOpenPdfConverter={handleOpenPdfConverter}
                 onOpenFilesTab={() => setActiveTab('files')}
-                onOpenUpgradeModal={() => openUpgradeModal('plans')}
+                onOpenUpgradeModal={() => openUpgradeModal()}
                 onOpenSettingsTab={() => setActiveTab('settings')}
                 onResumeDocument={() => setScreen('studio')}
               />
@@ -931,8 +1014,7 @@ export default function App() {
               <ToolsView
                 license={license}
                 usage={usage}
-                onStartFreeTrial={handleStartFreeTrial}
-                onOpenUpgradeModal={(tab, reason) => openUpgradeModal(tab, reason ?? null)}
+                onOpenUpgradeModal={(reason) => openUpgradeModal(reason ?? null)}
                 onOpenPdfConverter={handleOpenPdfConverter}
                 onOpenSmartTool={handleOpenSmartTool}
                 onOpenBatchCamera={() => openCamera(true)}
@@ -945,6 +1027,8 @@ export default function App() {
                 defaultFilter={defaultFilter}
                 defaultLanguage={language}
                 historyCount={history.length}
+                authUser={authUser}
+                authBusy={authBusy}
                 license={license}
                 usage={usage}
                 deviceId={deviceId}
@@ -952,16 +1036,13 @@ export default function App() {
                 notifEnabled={notifEnabled}
                 canInstallPwa={Boolean(installPromptEvent)}
                 onInstallPwa={() => void handleInstallPwa()}
-                onStartFreeTrial={handleStartFreeTrial}
+                onSignInGoogle={() => void handleSignInGoogle()}
+                onSignOut={() => void handleSignOutGoogle()}
+                onOpenAdminPortal={navigateToAdmin}
                 onOpenLegalDoc={setLegalDoc}
                 onToggleNotifications={() => void handleToggleNotifications()}
                 onTestNotification={handleTestNotification}
-                onOpenUpgradeModal={(tab) => openUpgradeModal(tab)}
-                onClearLicense={() => {
-                  clearStoredLicense();
-                  setLicense(FREE_LICENSE_STATUS);
-                  notify('Lisensi Pro dinonaktifkan di perangkat ini');
-                }}
+                onOpenUpgradeModal={() => openUpgradeModal()}
                 onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
                 onDefaultFilterChange={setDefaultFilter}
                 onDefaultLanguageChange={setLanguage}
@@ -1007,7 +1088,7 @@ export default function App() {
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
           onEraserModeChange={handleEraserModeChange}
-          onRequirePro={(reason) => openUpgradeModal('plans', reason)}
+          onRequirePro={(reason) => openUpgradeModal(reason)}
           onRotatePage={() => void handleRotatePage()}
           onApplyCropQuad={handleApplyCropQuad}
           onAnnotationsChange={handleAnnotationsChange}
@@ -1015,6 +1096,17 @@ export default function App() {
           onAddFiles={(files) => void handleAddFiles(files, undefined, false, false, true)}
           onOpenOcr={() => setIsOcrOpen(true)}
           onOpenShare={() => setIsShareOpen(true)}
+        />
+      )}
+
+      {screen === 'admin' && (
+        <AdminPortalView
+          authUser={authUser}
+          authLoading={authLoading}
+          onSignInGoogle={() => void handleSignInGoogle()}
+          onSignOut={() => void handleSignOutGoogle()}
+          onBackToApp={navigateBackFromAdmin}
+          onNotify={notify}
         />
       )}
 
@@ -1067,7 +1159,7 @@ export default function App() {
           notify('Teks dirapikan');
         }}
         onDocumentExported={handleDocumentExported}
-        onRequirePro={(reason) => openUpgradeModal('plans', reason)}
+        onRequirePro={(reason) => openUpgradeModal(reason)}
         onClose={() => setIsOcrOpen(false)}
         onNotify={notify}
       />
@@ -1083,37 +1175,27 @@ export default function App() {
         onClose={() => setIsShareOpen(false)}
         onOpenOcr={() => setIsOcrOpen(true)}
         onDocumentExported={handleDocumentExported}
-        onRequirePro={(reason) => openUpgradeModal('plans', reason)}
+        onRequirePro={(reason) => openUpgradeModal(reason)}
         onNotify={notify}
       />
 
       <UpgradeProModal
         isOpen={upgradeModal.isOpen}
-        initialTab={upgradeModal.tab}
         reason={upgradeModal.reason}
+        authUser={authUser}
+        authBusy={authBusy}
         license={license}
         usage={usage}
-        deviceId={deviceId}
-        onStartFreeTrial={handleStartFreeTrial}
-        onLicenseActivated={(next) => setLicense(next)}
+        onSignInGoogle={() => void handleSignInGoogle()}
+        onLicenseActivated={(next) => {
+          setLicense(next);
+          saveCachedLicense(next);
+        }}
         onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
         onNotify={notify}
       />
 
       <LegalHelpModal kind={legalDoc} onClose={() => setLegalDoc(null)} />
-
-      <AdminQuickKeyModal
-        isOpen={adminQuickModal.isOpen}
-        initialDeviceId={adminQuickModal.deviceId}
-        initialPlan={adminQuickModal.plan}
-        onClose={() => {
-          setAdminQuickModal((prev) => ({ ...prev, isOpen: false }));
-          if (typeof window !== 'undefined' && window.location.search.includes('admin=1')) {
-            window.history.replaceState({}, '', window.location.pathname);
-          }
-        }}
-        onNotify={notify}
-      />
 
       {toast && (
         <div className="kd-toast" role="status" aria-live="polite">

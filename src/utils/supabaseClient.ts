@@ -1,0 +1,118 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
+const SUPABASE_ANON_KEY =
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || '';
+const CONFIGURED_API_BASE =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+  'https://ocr-scanner-rho.vercel.app';
+
+export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+
+export const supabase: SupabaseClient | null = isSupabaseConfigured
+  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: 'pkce',
+      },
+    })
+  : null;
+
+/**
+ * Returns same-origin '' on Vercel Web/PWA, or full Vercel API URL when running inside Capacitor Android APK.
+ */
+export function getApiBaseUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const hasNative = Boolean(
+    (window as unknown as { KlikDoAndroid?: unknown }).KlikDoAndroid,
+  );
+  const proto = window.location.protocol;
+  const host = window.location.hostname;
+  if (hasNative || proto === 'capacitor:' || proto === 'file:' || (host === 'localhost' && proto === 'https:')) {
+    return CONFIGURED_API_BASE.replace(/\/+$/, '');
+  }
+  return '';
+}
+
+export async function signInWithGoogle(): Promise<void> {
+  if (!supabase) {
+    throw new Error(
+      'Login Google belum dikonfigurasi. Tambahkan VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY di Vercel.',
+    );
+  }
+
+  const nativeBridge =
+    typeof window !== 'undefined'
+      ? (window as unknown as { KlikDoAndroid?: { openExternalUrl?: (url: string) => void } })
+          .KlikDoAndroid
+      : undefined;
+
+  // Inside Android APK: open Google OAuth in system browser / Chrome Custom Tab (Google blocks raw WebView OAuth)
+  if (nativeBridge?.openExternalUrl) {
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: 'com.klikdo.scanner://auth-callback',
+        skipBrowserRedirect: true,
+        queryParams: {
+          prompt: 'select_account',
+        },
+      },
+    });
+    if (error) throw error;
+    if (data?.url) {
+      nativeBridge.openExternalUrl(data.url);
+    }
+    return;
+  }
+
+  // Web / PWA: standard same-origin redirect back to current path (works for both / and /admin)
+  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      queryParams: {
+        prompt: 'select_account',
+      },
+    },
+  });
+  if (error) throw error;
+}
+
+export async function handleNativeAuthCallback(callbackUrl: string): Promise<boolean> {
+  if (!supabase || !callbackUrl) return false;
+  try {
+    const parsed = new URL(callbackUrl);
+    const code = parsed.searchParams.get('code');
+    if (code) {
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      return !error;
+    }
+    if (parsed.hash && parsed.hash.includes('access_token=')) {
+      const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+      const access_token = hashParams.get('access_token');
+      const refresh_token = hashParams.get('refresh_token');
+      if (access_token && refresh_token) {
+        const { error } = await supabase.auth.setSession({ access_token, refresh_token });
+        return !error;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export async function signOutGoogle(): Promise<void> {
+  if (!supabase) return;
+  await supabase.auth.signOut();
+}
+
+export async function getAccessToken(): Promise<string | null> {
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}

@@ -303,7 +303,7 @@ export function ShareSheet({
               className="kd-quota-upgrade-btn"
               onClick={() => {
                 onClose();
-                onRequirePro('Upgrade KlikDo Pro mulai Rp 5.000/bulan untuk kuota tanpa batas & semua alat PDF.');
+                onRequirePro('Upgrade KlikDo Pro mulai Rp 9.900/bulan via QRIS untuk kuota tanpa batas & semua alat PDF.');
               }}
             >
               Pro

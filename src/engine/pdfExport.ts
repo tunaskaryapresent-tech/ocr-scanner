@@ -162,7 +162,7 @@ function drawFreeLimitWatermarkOnCanvas(ctx: CanvasRenderingContext2D, w: number
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    'KlikDo Gratis (>20 dok/bln) • Upgrade Pro Rp 5.000/bln untuk HD tanpa watermark',
+    'KlikDo Gratis (>20 dok/bln) • Upgrade Pro Rp 9.900/bln untuk HD tanpa watermark',
     w / 2,
     h - barH / 2,
   );
@@ -249,7 +249,7 @@ export async function buildHybridEditablePdfBlob(
       rotate: degrees(34),
     });
     pdfPage.drawText(
-      'KlikDo Gratis (>20 dok/bln) - Upgrade Pro Rp 5.000/bln untuk kualitas HD tanpa watermark',
+      'KlikDo Gratis (>20 dok/bln) - Upgrade Pro Rp 9.900/bln untuk kualitas HD tanpa watermark',
       {
         x: 24,
         y: 12,

@@ -1,0 +1,167 @@
+import type { LicenseStatus, ProPlanType } from './licenseManager';
+import { getAccessToken, getApiBaseUrl } from './supabaseClient';
+
+export interface KlikDoAuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  avatarUrl: string | null;
+  role: 'user' | 'admin';
+  isAdmin: boolean;
+}
+
+export interface AccountMeResponse {
+  user: KlikDoAuthUser;
+  license: LicenseStatus;
+  usage: {
+    monthlyExports: number;
+    exportMonth: string | null;
+  };
+}
+
+export interface QrisOrderData {
+  orderId: string;
+  plan: ProPlanType;
+  amount: number;
+  days: number;
+  qrUrl: string | null;
+  qrString: string | null;
+  expiresAt: string;
+  isSandbox: boolean;
+}
+
+export interface QrisStatusResponse {
+  orderId: string;
+  status: 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled';
+  plan: ProPlanType;
+  amount: number;
+  license: LicenseStatus;
+}
+
+export interface AdminUserItem {
+  id: string;
+  email: string;
+  fullName: string | null;
+  avatarUrl: string | null;
+  role: 'user' | 'admin';
+  plan: 'free' | 'monthly' | 'yearly';
+  isPro: boolean;
+  proExpiresAt: number | null;
+  monthlyExports: number;
+  deviceInfo: string | null;
+  lastSeenAt: string;
+  createdAt: string;
+}
+
+export interface AdminTransactionItem {
+  id: string;
+  orderId: string;
+  userEmail: string;
+  plan: ProPlanType;
+  amount: number;
+  status: 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled';
+  paymentType: string;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminOverviewData {
+  stats: {
+    totalUsers: number;
+    activeProUsers: number;
+    freeUsers: number;
+    monthlyProUsers: number;
+    yearlyProUsers: number;
+    newUsersToday: number;
+    newUsers7d: number;
+    totalExports: number;
+    totalRevenue: number;
+    revenueThisMonth: number;
+    paidTransactionsCount: number;
+    pendingTransactionsCount: number;
+  };
+  dailyStats: { date: string; label: string; users: number; revenue: number }[];
+  users: AdminUserItem[];
+  transactions: AdminTransactionItem[];
+  system: {
+    midtransMode: 'production' | 'sandbox';
+    midtransConfigured: boolean;
+    webhookUrl: string;
+    serverTime: number;
+  };
+}
+
+async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new Error('Silakan login dengan akun Google terlebih dahulu.');
+  }
+
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(init?.headers || {}),
+    },
+  });
+
+  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  if (!res.ok) {
+    throw new Error(data.error || `Permintaan gagal (${res.status}).`);
+  }
+  return data;
+}
+
+export async function fetchMyAccount(deviceHint?: string): Promise<AccountMeResponse> {
+  const q = deviceHint ? `?device=${encodeURIComponent(deviceHint)}` : '';
+  return apiRequest<AccountMeResponse>(`/api/me${q}`, { method: 'GET' });
+}
+
+export async function trackCloudExport(deviceInfo?: string): Promise<void> {
+  try {
+    const token = await getAccessToken();
+    if (!token) return;
+    await fetch(`${getApiBaseUrl()}/api/me`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ action: 'track_export', deviceInfo }),
+    });
+  } catch {
+    // non-blocking telemetry
+  }
+}
+
+export async function createMidtransQrisOrder(plan: ProPlanType): Promise<QrisOrderData> {
+  return apiRequest<QrisOrderData>('/api/midtrans/create-qris', {
+    method: 'POST',
+    body: JSON.stringify({ plan }),
+  });
+}
+
+export async function checkMidtransOrderStatus(orderId: string): Promise<QrisStatusResponse> {
+  return apiRequest<QrisStatusResponse>(
+    `/api/midtrans/status?order_id=${encodeURIComponent(orderId)}`,
+    { method: 'GET' },
+  );
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverviewData> {
+  return apiRequest<AdminOverviewData>('/api/admin/overview', { method: 'GET' });
+}
+
+export async function runAdminUserAction(payload: {
+  action: 'set_plan' | 'set_role' | 'delete_user';
+  userId: string;
+  plan?: 'free' | 'monthly' | 'yearly';
+  days?: number;
+  role?: 'user' | 'admin';
+}): Promise<{ ok: boolean; message: string }> {
+  return apiRequest<{ ok: boolean; message: string }>('/api/admin/users', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

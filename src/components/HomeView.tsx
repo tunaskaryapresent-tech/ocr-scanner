@@ -116,9 +116,7 @@ export function HomeView({
           onClick={onOpenUpgradeModal}
         >
           {isPro ? <ShieldCheck size={13} /> : <Zap size={13} />}
-          <span>
-            {license.plan === 'trial' ? 'Trial' : isPro ? 'PRO' : 'Pro'}
-          </span>
+          <span>{isPro ? 'PRO' : 'Pro'}</span>
         </button>
       </div>
 
@@ -135,13 +133,7 @@ export function HomeView({
           onClick={onOpenUpgradeModal}
         >
           {isPro ? <ShieldCheck size={13} /> : null}
-          <span>
-            {license.plan === 'trial'
-              ? 'Trial 3 Hari'
-              : isPro
-                ? 'Pro Aktif'
-                : `Gratis ${usage.count}/${usage.limit}`}
-          </span>
+          <span>{isPro ? 'Pro Aktif' : `Gratis ${usage.count}/${usage.limit}`}</span>
         </button>
       </div>
 
