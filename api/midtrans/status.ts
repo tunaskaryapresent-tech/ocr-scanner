@@ -8,7 +8,7 @@ import {
   optionsResponse,
   verifyAuthenticatedProfile,
   type TransactionRow,
-} from '../_lib/server';
+} from '../_lib/server.js';
 
 interface MidtransStatusResponse {
   status_code?: string;

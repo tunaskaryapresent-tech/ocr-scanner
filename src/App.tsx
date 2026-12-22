@@ -172,8 +172,39 @@ export default function App() {
       setAuthUser(me.user);
       setLicense(me.license);
       saveCachedLicense(me.license);
-    } catch {
-      // Keep cached license if temporarily offline
+      if (typeof window !== 'undefined' && window.location.search.includes('code=')) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch (err) {
+      // If Supabase session is valid but backend API temporarily fails, keep user visibly signed in
+      const { data: sessionData } = await supabase.auth.getSession();
+      const u = sessionData.session?.user;
+      if (u) {
+        const meta = (u.user_metadata || {}) as Record<string, unknown>;
+        const email = (u.email || '').toLowerCase();
+        setAuthUser((prev) =>
+          prev || {
+            id: u.id,
+            email,
+            fullName:
+              (typeof meta.full_name === 'string' && meta.full_name) ||
+              (typeof meta.name === 'string' && meta.name) ||
+              email.split('@')[0] ||
+              'Pengguna KlikDo',
+            avatarUrl:
+              (typeof meta.avatar_url === 'string' && meta.avatar_url) ||
+              (typeof meta.picture === 'string' && meta.picture) ||
+              null,
+            role: 'user',
+            isAdmin: false,
+          },
+        );
+      }
+      setErrorBanner(
+        err instanceof Error
+          ? `Sinkronisasi akun tertunda: ${err.message}`
+          : 'Sinkronisasi akun server tertunda.',
+      );
     } finally {
       setAuthLoading(false);
     }

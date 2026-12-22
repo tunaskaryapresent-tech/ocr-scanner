@@ -6,7 +6,7 @@ import {
   optionsResponse,
   verifyMidtransSignature,
   type TransactionRow,
-} from '../_lib/server';
+} from '../_lib/server.js';
 
 interface MidtransWebhookPayload {
   order_id?: string;

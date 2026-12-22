@@ -7,7 +7,7 @@ import {
   optionsResponse,
   verifyAuthenticatedProfile,
   type ServerPlanType,
-} from '../_lib/server';
+} from '../_lib/server.js';
 
 interface MidtransAction {
   name: string;

@@ -3,7 +3,7 @@ import {
   jsonResponse,
   optionsResponse,
   verifyAuthenticatedProfile,
-} from '../_lib/server';
+} from '../_lib/server.js';
 
 export async function OPTIONS(): Promise<Response> {
   return optionsResponse();
