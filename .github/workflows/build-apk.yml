@@ -56,6 +56,15 @@ jobs:
             fs.writeFileSync(p, xml);
           ' "$MANIFEST"
 
+          VARS_GRADLE="android/variables.gradle"
+          node -e '
+            const fs = require("fs");
+            const p = process.argv[1];
+            let v = fs.readFileSync(p, "utf8");
+            v = v.replace(/minSdkVersion\s*=\s*\d+/, "minSdkVersion = 23");
+            fs.writeFileSync(p, v);
+          ' "$VARS_GRADLE"
+
           APP_GRADLE="android/app/build.gradle"
           node -e '
             const fs = require("fs");
