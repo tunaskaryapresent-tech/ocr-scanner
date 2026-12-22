@@ -141,10 +141,10 @@ export function estimateIlluminationField(
   }
 
   const minSide = Math.min(sw, sh);
-  const dilateFine = Math.max(3, Math.min(7, Math.round(minSide * 0.036)));
-  const blurFine = Math.max(3, Math.min(8, Math.round(minSide * 0.042)));
-  const dilateBroad = Math.max(5, Math.min(11, Math.round(minSide * 0.055)));
-  const blurBroad = Math.max(6, Math.min(16, Math.round(minSide * 0.085)));
+  const dilateFine = Math.max(4, Math.min(9, Math.round(minSide * 0.045)));
+  const blurFine = Math.max(4, Math.min(10, Math.round(minSide * 0.052)));
+  const dilateBroad = Math.max(6, Math.min(14, Math.round(minSide * 0.068)));
+  const blurBroad = Math.max(7, Math.min(18, Math.round(minSide * 0.095)));
 
   const fineR = boxBlurFloat(maxFilterFloat(r, sw, sh, dilateFine), sw, sh, blurFine);
   const fineG = boxBlurFloat(maxFilterFloat(g, sw, sh, dilateFine), sw, sh, blurFine);
@@ -192,6 +192,8 @@ export function analyzeDocumentProfile(
 ): DocumentImageProfile {
   const count = field.sw * field.sh;
   let chromaSum = 0;
+  let satSum = 0;
+  let coolChromaSum = 0;
   let lumSum = 0;
   let minBgLum = 255;
   let maxBgLum = 0;
@@ -202,7 +204,12 @@ export function analyzeDocumentProfile(
     const b = field.bgB[k];
     const mx = Math.max(r, g, b);
     const mn = Math.min(r, g, b);
-    chromaSum += mx - mn;
+    const chroma = mx - mn;
+    chromaSum += chroma;
+    satSum += mx > 10 ? chroma / mx : 0;
+    // Distinguish cool/green/blue colored cards (KTP, certificates) from warm yellow indoor lamp casts on white paper!
+    const coolExcess = Math.max(0, Math.max(b - r, g - r));
+    coolChromaSum += coolExcess;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
     lumSum += lum;
     if (lum < minBgLum) minBgLum = lum;
@@ -210,6 +217,8 @@ export function analyzeDocumentProfile(
   }
 
   const meanPaperChroma = chromaSum / Math.max(1, count);
+  const meanPaperSat = satSum / Math.max(1, count);
+  const meanCoolExcess = coolChromaSum / Math.max(1, count);
   const meanPaperLum = lumSum / Math.max(1, count);
   const shadowSpan = maxBgLum - minBgLum;
 
@@ -236,10 +245,13 @@ export function analyzeDocumentProfile(
     if (acc >= samples * 0.95) { p95 = b; break; }
   }
 
+  // Only classify as colored document when genuinely saturated or cool-tinted (NOT warm tungsten light on white paper!)
+  const isColoredDocument = meanPaperSat >= 0.34 || (meanCoolExcess >= 20 && meanPaperChroma >= 28);
+
   return {
-    isColoredDocument: meanPaperChroma >= 34,
-    hasHeavyShadow: shadowSpan >= 42,
-    isLowContrast: p95 - p5 < 95,
+    isColoredDocument,
+    hasHeavyShadow: shadowSpan >= 36,
+    isLowContrast: p95 - p5 < 105,
     meanPaperLum,
     meanPaperChroma,
     shadowSpan,
@@ -278,10 +290,10 @@ export function removeShadowsInPlace(
       const fg = sampleFieldBilinear(fineG, sw, sh, u, v);
       const fb = sampleFieldBilinear(fineB, sw, sh, u, v);
 
-      // Blend fine & broad illumination to eliminate tight hand/fold shadows without haloing dark headings
-      const lr = Math.max(46, Math.min(br, fr * 1.03));
-      const lg = Math.max(46, Math.min(bg, fg * 1.03));
-      const lb = Math.max(46, Math.min(bb, fb * 1.03));
+      // Track sharp hand/phone shadows cleanly via fine field without over-darkening flat zones
+      const lr = Math.max(42, Math.min(br * 1.02, fr * 1.02));
+      const lg = Math.max(42, Math.min(bg * 1.02, fg * 1.02));
+      const lb = Math.max(42, Math.min(bb * 1.02, fb * 1.02));
 
       if (options.mode === 'luminance') {
         const localLum = Math.max(55, 0.299 * lr + 0.587 * lg + 0.114 * lb);

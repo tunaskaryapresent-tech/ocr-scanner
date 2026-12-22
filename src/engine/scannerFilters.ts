@@ -47,53 +47,59 @@ export function applyScannerFilterToRgba(
   const sauvolaRadius = Math.max(11, Math.min(24, Math.round(Math.min(w, h) * 0.018)));
 
   if (filter === 'color') {
-    // === 2. AUTO ENHANCE ===
-    // Balances lighting, shadows, contrast (CLAHE), and sharpness while keeping authentic colors
-    applyAutoWhiteBalance(data, w, h, 0.58);
+    // === 2. AUTO ENHANCE (CamScanner Lighten) ===
+    // Brightens dim shots, removes yellow cast & uneven shadows while keeping natural photographic depth
+    applyAutoWhiteBalance(data, w, h, 0.72);
     removeShadowsInPlace(data, w, h, field, {
       mode: profile.isColoredDocument ? 'luminance' : 'paper',
-      strength: profile.hasHeavyShadow ? 0.68 : 0.48,
-      targetWhite: 250,
+      strength: profile.hasHeavyShadow ? 0.82 : 0.65,
+      targetWhite: 254,
     });
-    applyHighlightShadowRecovery(data, profile.hasHeavyShadow ? 0.24 : 0.14, 0.1, 1.07);
+    applyHighlightShadowRecovery(data, profile.hasHeavyShadow ? 0.28 : 0.18, 0.14, 1.1);
     applyClaheLuminance(data, w, h, {
       tilesX: 6,
       tilesY: 6,
-      clipLimit: profile.isLowContrast ? 2.4 : 1.8,
-      blend: 0.36,
+      clipLimit: profile.isLowContrast ? 2.4 : 1.9,
+      blend: 0.34,
     });
-    applyFastBilateralDenoise(data, w, h, 18);
-    applyDocumentDeblur(data, w, h, 0.32, 10);
+    for (let i = 0; i < data.length; i += 4) {
+      const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
+      data[i] = clampByte(avg + (data[i] - avg) * 1.1);
+      data[i + 1] = clampByte(avg + (data[i + 1] - avg) * 1.1);
+      data[i + 2] = clampByte(avg + (data[i + 2] - avg) * 1.1);
+    }
+    applyFastBilateralDenoise(data, w, h, 16);
+    applyDocumentDeblur(data, w, h, 0.36, 9);
     return;
   }
 
   if (filter === 'magic') {
-    // === 3. MAGIC COLOR ===
-    // CamScanner-style crisp white paper while preserving authentic colored ink, stamps, signatures & cards
+    // === 3. MAGIC COLOR (CamScanner Magic Color) ===
+    // Studio-white spotless paper with jet-crisp ink and vivid popping colors for stamps, signatures & cards!
     if (profile.isColoredDocument) {
-      // Colored ID card / certificate / brochure: equalize shadows on luminance ONLY so card colors stay vivid
+      // Colored ID card / certificate / brochure: equalize shadows cleanly & boost vibrant studio color
       removeShadowsInPlace(data, w, h, field, {
         mode: 'luminance',
-        strength: 0.65,
-        targetWhite: 242,
+        strength: 0.78,
+        targetWhite: 248,
       });
-      applyClaheLuminance(data, w, h, { tilesX: 6, tilesY: 6, clipLimit: 2.0, blend: 0.32 });
+      applyClaheLuminance(data, w, h, { tilesX: 6, tilesY: 6, clipLimit: 2.2, blend: 0.36 });
       for (let i = 0; i < data.length; i += 4) {
         const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
-        data[i] = clampByte(avg + (data[i] - avg) * 1.12);
-        data[i + 1] = clampByte(avg + (data[i + 1] - avg) * 1.12);
-        data[i + 2] = clampByte(avg + (data[i + 2] - avg) * 1.12);
+        data[i] = clampByte(avg + (data[i] - avg) * 1.24);
+        data[i + 1] = clampByte(avg + (data[i + 1] - avg) * 1.24);
+        data[i + 2] = clampByte(avg + (data[i + 2] - avg) * 1.24);
       }
-      applyDocumentDeblur(data, w, h, 0.36, 9);
+      applyDocumentDeblur(data, w, h, 0.42, 8);
       return;
     }
 
     removeShadowsInPlace(data, w, h, field, {
       mode: 'paper',
-      strength: 0.94,
+      strength: 0.99,
       targetWhite: 255,
     });
-    applyFastBilateralDenoise(data, w, h, 20);
+    applyFastBilateralDenoise(data, w, h, 18);
     const { mean, threshold } = computeSauvolaSurface(data, w, h, sauvolaRadius, 0.16);
 
     const total = w * h;
@@ -108,30 +114,37 @@ export function applyScannerFilterToRgba(
       const chroma = mx - mn;
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-      // Sauvola ink protection: protect thin pencil, light lines, and colored stamps from being whitened!
+      // Protect thin pencil, table borders, stamps & signatures while snapping paper cleanly to #FFFFFF!
       const localDrop = mean[p] - lum;
-      const isInkOrDetail = lum < threshold[p] || localDrop > 11 || chroma >= 22;
+      const isInkOrDetail = lum < threshold[p] + 2 || localDrop > 10 || chroma >= 22;
 
-      if (!isInkOrDetail && lum > 202 && chroma < 34) {
-        const whiteMix = smoothstep(202, 232, lum);
+      if (!isInkOrDetail && lum >= 186 && chroma < 38) {
+        const whiteMix = smoothstep(186, 218, lum);
         r = r + (255 - r) * whiteMix;
         g = g + (255 - g) * whiteMix;
         b = b + (255 - b) * whiteMix;
       } else if (isInkOrDetail) {
-        const norm = lum / 255;
-        const gamma = profile.isLowContrast ? 1.55 : 1.38;
-        const targetLum = Math.pow(norm, gamma) * 250;
-        const scale = lum > 1 ? targetLum / lum : 0;
-        r *= scale;
-        g *= scale;
-        b *= scale;
-
-        // Boost vivid colored stamps, blue/red ink signatures & logos cleanly
         if (chroma >= 18) {
+          // Vivid CamScanner Magic Color: keep colored ink, wet stamps & logos bright & popping (no black crush!)
+          const norm = Math.max(0, Math.min(1, lum / 255));
+          const targetLum = Math.pow(norm, 1.24) * 252;
+          const scale = lum > 1 ? targetLum / lum : 0;
+          r *= scale;
+          g *= scale;
+          b *= scale;
           const avg = (r + g + b) / 3;
-          r = avg + (r - avg) * 1.24;
-          g = avg + (g - avg) * 1.24;
-          b = avg + (b - avg) * 1.24;
+          r = avg + (r - avg) * 1.48;
+          g = avg + (g - avg) * 1.48;
+          b = avg + (b - avg) * 1.48;
+        } else {
+          // Black/gray text & lines: deep crisp CamScanner ink black-point punch
+          const norm = Math.max(0, Math.min(1, (lum - 14) / 238));
+          const gamma = profile.isLowContrast ? 1.68 : 1.52;
+          const targetLum = Math.pow(norm, gamma) * 244;
+          const scale = lum > 1 ? targetLum / lum : 0;
+          r *= scale;
+          g *= scale;
+          b *= scale;
         }
       }
 
@@ -141,23 +154,23 @@ export function applyScannerFilterToRgba(
     }
 
     removeIsolatedSpeckles(data, w, h);
-    applyDocumentDeblur(data, w, h, 0.42, 9);
+    applyDocumentDeblur(data, w, h, 0.48, 8);
     return;
   }
 
   if (filter === 'grayscale') {
-    // === 4. GRAYSCALE ===
-    // High-clarity neutral studio grayscale preserving subtle pencil strokes, stamps & photocopy detail
+    // === 4. GRAYSCALE (CamScanner Gray Mode) ===
+    // Studio-clean pure white paper with deep rich neutral grayscale text & subtle pencil preservation
     removeShadowsInPlace(data, w, h, field, {
       mode: 'paper',
-      strength: 0.9,
+      strength: 0.96,
       targetWhite: 255,
     });
     applyClaheLuminance(data, w, h, {
       tilesX: 6,
       tilesY: 6,
-      clipLimit: profile.isLowContrast ? 2.5 : 1.9,
-      blend: 0.35,
+      clipLimit: profile.isLowContrast ? 2.4 : 1.85,
+      blend: 0.32,
     });
     const { mean } = computeSauvolaSurface(data, w, h, sauvolaRadius, 0.16);
 
@@ -167,10 +180,11 @@ export function applyScannerFilterToRgba(
       let lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
       const localDrop = mean[p] - lum;
 
-      if (lum > 214 && localDrop < 9) {
-        lum = lum + (255 - lum) * smoothstep(214, 240, lum);
+      if (lum > 196 && localDrop < 9.5) {
+        lum = lum + (255 - lum) * smoothstep(196, 226, lum);
       } else {
-        lum = Math.pow(lum / 255, profile.isLowContrast ? 1.48 : 1.32) * 255;
+        const norm = Math.max(0, Math.min(1, (lum - 14) / 238));
+        lum = Math.pow(norm, profile.isLowContrast ? 1.62 : 1.48) * 246;
       }
 
       const byte = clampByte(lum);
@@ -179,16 +193,17 @@ export function applyScannerFilterToRgba(
       data[i + 2] = byte;
     }
 
-    applyDocumentDeblur(data, w, h, 0.36, 9);
+    removeIsolatedSpeckles(data, w, h);
+    applyDocumentDeblur(data, w, h, 0.42, 8);
     return;
   }
 
   if (filter === 'bw') {
-    // === 5. BLACK & WHITE (Sauvola Local Adaptive Thresholding) ===
-    // Crisp high-contrast black text & thin table lines on spotless white paper (anti-aliased, zero jagged fax look!)
+    // === 5. BLACK & WHITE (CamScanner B&W — Sauvola Adaptive Thresholding) ===
+    // Laser-sharp jet black text & thin table lines on spotless #FFFFFF paper (smooth anti-aliased edges!)
     removeShadowsInPlace(data, w, h, field, {
       mode: 'paper',
-      strength: 0.96,
+      strength: 1.0,
       targetWhite: 255,
     });
     applyFastBilateralDenoise(data, w, h, 18);
@@ -197,7 +212,7 @@ export function applyScannerFilterToRgba(
       w,
       h,
       sauvolaRadius,
-      profile.isLowContrast ? 0.14 : 0.2,
+      profile.isLowContrast ? 0.14 : 0.19,
     );
 
     const total = w * h;
@@ -206,17 +221,16 @@ export function applyScannerFilterToRgba(
       const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
       const localDrop = mean[p] - lum;
 
-      // Adaptive anti-aliased ramp anchored to local Sauvola threshold (protects thin lines & faint text!)
-      const tLow = Math.max(60, threshold[p] - 28);
-      const tHigh = Math.min(238, threshold[p] + 18);
+      // Crisp CamScanner B&W ramp: pure 0..8 ink, spotless 255 paper, protects thin lines & faint text!
+      const tLow = Math.max(65, threshold[p] - 24);
+      const tHigh = Math.min(234, threshold[p] + 14);
       let val: number;
-      if (localDrop > 14 && lum < tHigh + 12) {
-        // Fine dark stroke / pencil / table line: reinforce smoothly so it never disappears
-        const t = smoothstep(tLow - 8, tHigh + 12, lum);
-        val = clampByte(10 + t * 215);
+      if (localDrop > 13 && lum < tHigh + 12) {
+        const t = smoothstep(tLow - 8, tHigh + 10, lum);
+        val = clampByte(4 + t * 216);
       } else {
         const t = smoothstep(tLow, tHigh, lum);
-        val = clampByte(10 + t * 245);
+        val = clampByte(4 + t * 251);
       }
 
       data[i] = val;
@@ -225,22 +239,21 @@ export function applyScannerFilterToRgba(
     }
 
     removeIsolatedSpeckles(data, w, h);
-    applyDocumentDeblur(data, w, h, 0.26, 10);
+    applyDocumentDeblur(data, w, h, 0.3, 9);
     return;
   }
 
-  // === 6. DOCUMENT CLEAR ('ai_clean') ===
-  // Engineered for official letters, forms, receipts & photocopies:
-  // Multi-scale shadow removal + Sauvola ink/line protection + spotless #FFFFFF background
-  // + vivid color stamp/signature preservation + micro-deblur!
+  // === 6. DOCUMENT CLEAR / AI BERSIH ('ai_clean' — CamScanner Pro White Flagship!) ===
+  // Delivers CamScanner's iconic studio-white #FFFFFF background, jet-black laser-crisp ink,
+  // zero yellow lamp cast, zero hand shadows, while keeping blue/red stamps, signatures & pencil vivid!
   removeShadowsInPlace(data, w, h, field, {
     mode: profile.isColoredDocument ? 'luminance' : 'paper',
-    strength: 0.96,
+    strength: 1.0,
     targetWhite: 255,
   });
-  applyFastBilateralDenoise(data, w, h, 20);
+  applyFastBilateralDenoise(data, w, h, 18);
   if (profile.isLowContrast) {
-    applyClaheLuminance(data, w, h, { tilesX: 6, tilesY: 6, clipLimit: 2.2, blend: 0.32 });
+    applyClaheLuminance(data, w, h, { tilesX: 6, tilesY: 6, clipLimit: 2.3, blend: 0.34 });
   }
 
   const { mean, threshold } = computeSauvolaSurface(
@@ -248,7 +261,7 @@ export function applyScannerFilterToRgba(
     w,
     h,
     sauvolaRadius,
-    profile.isLowContrast ? 0.13 : 0.17,
+    profile.isLowContrast ? 0.13 : 0.16,
   );
 
   const total = w * h;
@@ -264,37 +277,43 @@ export function applyScannerFilterToRgba(
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
     const localDrop = mean[p] - lum;
 
-    // Protect thin pencil, table lines, faint photocopy text, signatures & stamps!
+    // Protect thin pencil, table borders, faint photocopy text, signatures & stamps!
     const isProtectedDetail =
-      lum < threshold[p] + 4 || localDrop > 9.5 || chroma >= 20;
+      lum < threshold[p] + 3 || localDrop > 9.5 || chroma >= 22;
 
-    if (!isProtectedDetail && !profile.isColoredDocument && lum >= 190 && chroma < 38) {
-      const whiteMix = smoothstep(190, 222, lum);
+    if (!isProtectedDetail && !profile.isColoredDocument && lum >= 180 && chroma < 38) {
+      // Aggressive CamScanner background whitening -> pure spotless #FFFFFF paper!
+      const whiteMix = smoothstep(180, 212, lum);
       r = r + (255 - r) * whiteMix;
       g = g + (255 - g) * whiteMix;
       b = b + (255 - b) * whiteMix;
     } else if (isProtectedDetail) {
-      // Deepen real ink & faint lines cleanly without harsh clipping
-      const norm = Math.max(0, Math.min(1, lum / 255));
-      const gamma = profile.isLowContrast ? 1.72 : 1.56;
-      const targetLum = Math.pow(norm, gamma) * 244;
-      const scale = lum > 1 ? targetLum / lum : 0;
-      r *= scale;
-      g *= scale;
-      b *= scale;
-
       if (chroma >= 20) {
-        // Keep wet stamps (blue/red/purple) and colored logos crisp & faithful
+        // Colored wet stamps (blue/red/purple), pen signatures & logos: stay bright & vivid on snow-white paper!
+        const norm = Math.max(0, Math.min(1, lum / 255));
+        const targetLum = Math.pow(norm, 1.22) * 252;
+        const scale = lum > 1 ? targetLum / lum : 0;
+        r *= scale;
+        g *= scale;
+        b *= scale;
         const avg = (r + g + b) / 3;
-        r = avg + (r - avg) * 1.28;
-        g = avg + (g - avg) * 1.28;
-        b = avg + (b - avg) * 1.28;
+        r = avg + (r - avg) * 1.45;
+        g = avg + (g - avg) * 1.45;
+        b = avg + (b - avg) * 1.45;
       } else {
-        // Neutralize faint color fringing on black ink for laser-sharp letter readability
+        // Black/gray text, lines & photocopy ink: CamScanner laser-crisp jet-black punch!
+        const norm = Math.max(0, Math.min(1, (lum - 14) / 236));
+        const gamma = profile.isLowContrast ? 1.85 : 1.68;
+        const targetLum = Math.pow(norm, gamma) * 240;
+        const scale = lum > 1 ? targetLum / lum : 0;
+        r *= scale;
+        g *= scale;
+        b *= scale;
+        // Neutralize sensor color-fringing on black text for print-grade clarity
         const mono = 0.299 * r + 0.587 * g + 0.114 * b;
-        r = r * 0.4 + mono * 0.6;
-        g = g * 0.4 + mono * 0.6;
-        b = b * 0.4 + mono * 0.6;
+        r = r * 0.25 + mono * 0.75;
+        g = g * 0.25 + mono * 0.75;
+        b = b * 0.25 + mono * 0.75;
       }
     }
 
@@ -304,7 +323,7 @@ export function applyScannerFilterToRgba(
   }
 
   removeIsolatedSpeckles(data, w, h);
-  applyDocumentDeblur(data, w, h, 0.48, 8);
+  applyDocumentDeblur(data, w, h, 0.54, 8);
 }
 
 /** Convenience wrapper applying any scanner filter directly to an HTMLCanvasElement */

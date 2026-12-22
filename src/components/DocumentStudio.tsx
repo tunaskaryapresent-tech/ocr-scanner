@@ -34,6 +34,8 @@ interface DocumentStudioProps {
   pages: ScannedPage[];
   activePage: ScannedPage;
   isScanning: boolean;
+  autoOpenCrop?: boolean;
+  onAutoOpenCropHandled?: () => void;
   onBackHome: () => void;
   onDocTitleChange: (title: string) => void;
   onSelectPage: (id: string) => void;
@@ -54,6 +56,8 @@ export function DocumentStudio({
   pages,
   activePage,
   isScanning,
+  autoOpenCrop = false,
+  onAutoOpenCropHandled,
   onBackHome,
   onDocTitleChange,
   onSelectPage,
@@ -72,6 +76,14 @@ export function DocumentStudio({
   const [showFilters, setShowFilters] = useState(true);
   const [isEditingPdf, setIsEditingPdf] = useState(false);
   const [isCropping, setIsCropping] = useState(false);
+
+  useEffect(() => {
+    if (autoOpenCrop) {
+      setShowOriginal(false);
+      setIsCropping(true);
+      onAutoOpenCropHandled?.();
+    }
+  }, [autoOpenCrop, onAutoOpenCropHandled]);
   const [editorTool, setEditorTool] = useState<EditorTool>('select');
   const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState(1);

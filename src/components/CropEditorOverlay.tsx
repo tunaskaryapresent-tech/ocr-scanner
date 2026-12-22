@@ -253,7 +253,7 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
         </button>
         <button type="button" className="kd-crop-foot-btn primary" onClick={() => onApply(quad)}>
           <Check size={15} />
-          <span>Terapkan</span>
+          <span>Selesai</span>
         </button>
       </div>
     </div>

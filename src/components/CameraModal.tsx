@@ -22,6 +22,7 @@ interface CameraModalProps {
   initialBatchMode?: boolean;
   onClose: () => void;
   onCaptureBatch: (files: File[], mode: CameraCaptureMode) => void;
+  onCameraReady?: () => void;
   onPickGallery?: () => void;
 }
 
@@ -30,6 +31,7 @@ export function CameraModal({
   initialBatchMode = false,
   onClose,
   onCaptureBatch,
+  onCameraReady,
 }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -73,14 +75,23 @@ export function CameraModal({
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: facingMode },
-            width: { ideal: 2560 },
-            height: { ideal: 1440 },
-          },
-          audio: false,
-        });
+        // Fast-boot Full HD sensor constraints (opens 2-3x faster than 2560x1440 QHD on Android & webcams!)
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: facingMode },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: facingMode } },
+            audio: false,
+          });
+        }
 
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -90,8 +101,14 @@ export function CameraModal({
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play();
+          videoRef.current.play().catch(() => {});
           setIsReady(true);
+          // Warm up AI corner detector quietly AFTER camera preview is live (zero camera open lag!)
+          if (onCameraReady) {
+            window.setTimeout(() => {
+              if (!cancelled) onCameraReady();
+            }, 550);
+          }
         }
       } catch (err) {
         if (cancelled) return;
@@ -116,9 +133,52 @@ export function CameraModal({
 
   if (!isOpen) return null;
 
-  const handleCapture = () => {
+  const handleCapture = async () => {
     const video = videoRef.current;
     if (!video || !isReady || video.videoWidth === 0) return;
+
+    setFlashActive(true);
+    window.setTimeout(() => setFlashActive(false), 140);
+
+    const finalizeBlob = (blob: Blob | null) => {
+      if (!blob) return;
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const idx = shots.length + 1;
+      const file = new File([blob], `KlikDo_${idx}_${stamp}.jpg`, { type: 'image/jpeg' });
+
+      if (!isBatch) {
+        onCaptureBatch([file], 'document');
+        onClose();
+      } else {
+        const thumbUrl = URL.createObjectURL(blob);
+        setShots((prev) => [
+          ...prev,
+          {
+            id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            file,
+            thumbUrl,
+          },
+        ]);
+      }
+    };
+
+    // Try full-resolution native sensor capture via ImageCapture if supported (crisper on Android Chrome!)
+    const track = streamRef.current?.getVideoTracks()?.[0];
+    const ImageCaptureCtor = (window as unknown as {
+      ImageCapture?: new (t: MediaStreamTrack) => { takePhoto: () => Promise<Blob> };
+    }).ImageCapture;
+    if (track && ImageCaptureCtor) {
+      try {
+        const ic = new ImageCaptureCtor(track);
+        const photoBlob = await ic.takePhoto();
+        if (photoBlob && photoBlob.size > 1024) {
+          finalizeBlob(photoBlob);
+          return;
+        }
+      } catch {
+        // Fall through cleanly to instant video-frame canvas capture
+      }
+    }
 
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
@@ -127,35 +187,7 @@ export function CameraModal({
     if (!ctx) return;
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-    setFlashActive(true);
-    window.setTimeout(() => setFlashActive(false), 140);
-
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) return;
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const idx = shots.length + 1;
-        const file = new File([blob], `KlikDo_${idx}_${stamp}.jpg`, { type: 'image/jpeg' });
-
-        if (!isBatch) {
-          onCaptureBatch([file], 'document');
-          onClose();
-        } else {
-          const thumbUrl = URL.createObjectURL(blob);
-          setShots((prev) => [
-            ...prev,
-            {
-              id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              file,
-              thumbUrl,
-            },
-          ]);
-        }
-      },
-      'image/jpeg',
-      0.95,
-    );
+    canvas.toBlob(finalizeBlob, 'image/jpeg', 0.94);
   };
 
   const handleRemoveShot = (id: string) => {
@@ -249,7 +281,14 @@ export function CameraModal({
           </div>
         ) : (
           <>
-            <video ref={videoRef} playsInline muted className="kd-cam-video" />
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              onLoadedMetadata={() => setIsReady(true)}
+              className="kd-cam-video"
+            />
 
             <div className="kd-cam-frame" aria-hidden="true">
               <span className="kd-corner tl" />
@@ -326,7 +365,7 @@ export function CameraModal({
           <button
             type="button"
             className="kd-shutter-btn"
-            onClick={handleCapture}
+            onClick={() => void handleCapture()}
             disabled={!isReady || Boolean(error)}
             aria-label="Jepret foto"
           >

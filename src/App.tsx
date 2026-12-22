@@ -85,6 +85,7 @@ export default function App() {
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [cameraBatchMode, setCameraBatchMode] = useState(false);
+  const [autoOpenCrop, setAutoOpenCrop] = useState(false);
   const [isPdfConverterOpen, setIsPdfConverterOpen] = useState(false);
   const [activeSmartTool, setActiveSmartTool] = useState<SmartPdfToolType | null>(null);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
@@ -144,11 +145,8 @@ export default function App() {
 
   useEffect(() => {
     const t = window.setTimeout(() => setShowSplash(false), 650);
-    // Warm up DocCornerNet AI neural model silently in background so first scan crops in ~30ms!
-    const warmTimer = window.setTimeout(() => prewarmDocumentDetector(), 1300);
     return () => {
       window.clearTimeout(t);
-      window.clearTimeout(warmTimer);
     };
   }, []);
 
@@ -309,7 +307,7 @@ export default function App() {
   }, []);
 
   const openCamera = useCallback((batch: boolean) => {
-    prewarmDocumentDetector();
+    // Do NOT prewarm WASM here — let CameraModal open hardware video stream instantly with zero lag!
     setCameraBatchMode(batch);
     setIsCameraOpen(true);
   }, []);
@@ -357,7 +355,7 @@ export default function App() {
   );
 
   const handleAddFiles = useCallback(
-    async (incoming: FileList | File[], _captureMode?: CameraCaptureMode, openOcrAfter = false) => {
+    async (incoming: FileList | File[], captureMode?: CameraCaptureMode, openOcrAfter = false) => {
       setErrorBanner(null);
       const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
       if (files.length === 0) return;
@@ -381,6 +379,9 @@ export default function App() {
         setScreen('studio');
         if (openOcrAfter) {
           setIsOcrOpen(true);
+        } else if (captureMode === 'document' && created.length === 1) {
+          // CamScanner single-photo flow: immediately show 4 AI-detected crop corners for 1-tap confirm/adjust!
+          setAutoOpenCrop(true);
         }
 
         const autoCount = created.filter((p) => p.autoDetected).length;
@@ -916,6 +917,8 @@ export default function App() {
           pages={pages}
           activePage={activePage}
           isScanning={isScanning}
+          autoOpenCrop={autoOpenCrop}
+          onAutoOpenCropHandled={() => setAutoOpenCrop(false)}
           onBackHome={() => setScreen('main')}
           onDocTitleChange={setDocTitle}
           onSelectPage={setActivePageId}
@@ -937,6 +940,7 @@ export default function App() {
         initialBatchMode={cameraBatchMode}
         onClose={() => setIsCameraOpen(false)}
         onCaptureBatch={(files, mode) => void handleAddFiles(files, mode)}
+        onCameraReady={prewarmDocumentDetector}
         onPickGallery={() => galleryInputRef.current?.click()}
       />
 
