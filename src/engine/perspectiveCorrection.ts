@@ -156,8 +156,8 @@ export function estimateProjectedDimensions(
           if (wSq > 1 && hSq > 1) {
             const ar = Math.sqrt(wSq / hSq);
             const rawAr = maxW / maxH;
-            // Accept projective aspect ratio only when within plausible bounds of raw geometry
-            if (ar > rawAr * 0.58 && ar < rawAr * 1.72) {
+            // Accept projective aspect ratio only within tight natural bounds so tilted shots never stretch/squish
+            if (ar > rawAr * 0.78 && ar < rawAr * 1.28) {
               targetAspect = ar;
             }
           }

@@ -17,6 +17,7 @@
     "pdfjs-dist": "^6.5.438",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "scanic": "^1.8.0",
     "tesseract.js": "^6.0.1",
     "write-excel-file": "^4.1.21"
   },

@@ -15,12 +15,18 @@ import {
   renderRotatedCanvas,
   warpPerspectiveCanvas,
 } from './perspectiveCorrection';
+import {
+  detectDocumentCornersNeural,
+  prewarmNeuralDocumentDetector,
+} from './neuralDocumentDetector';
+
+export { prewarmNeuralDocumentDetector };
 
 export interface AutoDetectResult {
   quad: DocumentQuad;
   detected: boolean;
   confidence: number;
-  method: 'canny' | 'color' | 'adaptive' | 'none';
+  method: 'neural' | 'neural-shadow' | 'wasm-canny' | 'canny' | 'color' | 'adaptive' | 'none';
 }
 
 /**
@@ -131,7 +137,50 @@ export function detectDocumentCornersFromRgba(
 }
 
 /**
- * Detects document corners on an HTMLImageElement at balanced fast working resolution (320px).
+ * CamScanner-Grade Hybrid Asynchronous Document Corner Detector:
+ * 1. DocCornerNet SimCC Deep Neural Network (30ms warm inference, handles cluttered desks,
+ *    white-on-white paper, fingers, close-up shots, skew & colored cards)
+ * 2. Automatic Shadow-Lifted Neural Retry for heavy diagonal shadows / dim lighting
+ * 3. Scanic Rust/WASM Classical Canny Contour detector
+ * 4. Pure-TS Multi-Hypothesis Color/Canny/Adaptive CV fallback
+ */
+export async function detectDocumentCornersAsync(
+  img: HTMLImageElement,
+  rotation: 0 | 90 | 180 | 270 = 0,
+): Promise<AutoDetectResult> {
+  const workCanvas = renderRotatedCanvas(img, rotation, 720);
+  const w = workCanvas.width;
+  const h = workCanvas.height;
+  if (w < 40 || h < 40) {
+    return { quad: FULL_QUAD, detected: false, confidence: 0, method: 'none' };
+  }
+
+  // Primary: CamScanner-style Neural Network + Shadow-Lift Retry + WASM Canny
+  const neural = await detectDocumentCornersNeural(workCanvas);
+  if (neural.detected) {
+    return {
+      quad: neural.quad,
+      detected: true,
+      confidence: neural.confidence,
+      method: neural.method,
+    };
+  }
+  // If neural confidently saw a full-frame sheet covering the entire photo, don't let classical CV over-crop an inner table!
+  if (neural.method !== 'none' && neural.confidence >= 0.72) {
+    return {
+      quad: FULL_QUAD,
+      detected: false,
+      confidence: neural.confidence,
+      method: neural.method,
+    };
+  }
+
+  // Fallback: Pure-TS Multi-Hypothesis Classical CV at 320px
+  return detectDocumentCorners(img, rotation);
+}
+
+/**
+ * Detects document corners synchronously on an HTMLImageElement at balanced working resolution (320px).
  */
 export function detectDocumentCorners(
   img: HTMLImageElement,

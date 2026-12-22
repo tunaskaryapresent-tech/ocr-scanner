@@ -34,8 +34,9 @@ import {
 } from './types/ocr';
 import {
   createThumbnailDataUrl,
-  detectDocumentQuad,
+  detectDocumentQuadAsync,
   loadImageFromSource,
+  prewarmDocumentDetector,
   renderDocumentCanvas,
 } from './utils/documentScanner';
 import {
@@ -143,7 +144,12 @@ export default function App() {
 
   useEffect(() => {
     const t = window.setTimeout(() => setShowSplash(false), 650);
-    return () => window.clearTimeout(t);
+    // Warm up DocCornerNet AI neural model silently in background so first scan crops in ~30ms!
+    const warmTimer = window.setTimeout(() => prewarmDocumentDetector(), 1300);
+    return () => {
+      window.clearTimeout(t);
+      window.clearTimeout(warmTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -303,6 +309,7 @@ export default function App() {
   }, []);
 
   const openCamera = useCallback((batch: boolean) => {
+    prewarmDocumentDetector();
     setCameraBatchMode(batch);
     setIsCameraOpen(true);
   }, []);
@@ -317,7 +324,7 @@ export default function App() {
     ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
-      const detected = detectDocumentQuad(img, 0);
+      const detected = await detectDocumentQuadAsync(img, 0);
 
       const options: PreprocessOptions = {
         filter: filterOverride ?? defaultFilter,
@@ -424,20 +431,23 @@ export default function App() {
     );
   };
 
-  const handleRotatePage = () => {
+  const handleRotatePage = async () => {
     if (!activePage) return;
-    const nextRot = ((activePage.options.rotation + 90) % 360) as 0 | 90 | 180 | 270;
-    const detected = detectDocumentQuad(activePage.image, nextRot);
+    const targetId = activePage.id;
+    const targetImg = activePage.image;
+    const prevOpts = activePage.options;
+    const nextRot = ((prevOpts.rotation + 90) % 360) as 0 | 90 | 180 | 270;
+    const detected = await detectDocumentQuadAsync(targetImg, nextRot);
     const nextOptions: PreprocessOptions = {
-      ...activePage.options,
+      ...prevOpts,
       rotation: nextRot,
       quad: detected.quad,
     };
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
+    const preview = renderDocumentCanvas(targetImg, nextOptions, 260);
     const thumbnailUrl = createThumbnailDataUrl(preview, 130);
     setPages((prev) =>
       prev.map((p) =>
-        p.id === activePage.id
+        p.id === targetId
           ? { ...p, options: nextOptions, autoDetected: detected.detected, thumbnailUrl }
           : p,
       ),
@@ -912,7 +922,7 @@ export default function App() {
           onMovePage={handleMovePage}
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
-          onRotatePage={handleRotatePage}
+          onRotatePage={() => void handleRotatePage()}
           onApplyCropQuad={handleApplyCropQuad}
           onAnnotationsChange={handleAnnotationsChange}
           onOpenCamera={openCamera}

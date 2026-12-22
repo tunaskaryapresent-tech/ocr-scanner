@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Eye, Maximize2, Sparkles, X } from 'lucide-react';
 import { FULL_QUAD, type DocumentQuad, type ScannedPage } from '../types/ocr';
-import { detectDocumentQuad, renderRotatedCanvas } from '../utils/documentScanner';
+import { detectDocumentQuadAsync, renderRotatedCanvas } from '../utils/documentScanner';
 import { warpPerspectiveCanvas } from '../engine/perspectiveCorrection';
 
 interface CropEditorOverlayProps {
@@ -35,6 +35,7 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
   );
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
+  const [isAutoDetecting, setIsAutoDetecting] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -128,9 +129,15 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
     });
   };
 
-  const handleAutoDetect = () => {
-    const detected = detectDocumentQuad(page.image, page.options.rotation);
-    setQuad(detected.quad.map((p) => ({ x: p.x, y: p.y })) as DocumentQuad);
+  const handleAutoDetect = async () => {
+    if (isAutoDetecting) return;
+    setIsAutoDetecting(true);
+    try {
+      const detected = await detectDocumentQuadAsync(page.image, page.options.rotation);
+      setQuad(detected.quad.map((p) => ({ x: p.x, y: p.y })) as DocumentQuad);
+    } finally {
+      setIsAutoDetecting(false);
+    }
   };
 
   const handleFull = () => {
@@ -227,9 +234,14 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
       </div>
 
       <div className="kd-crop-footer">
-        <button type="button" className="kd-crop-foot-btn" onClick={handleAutoDetect}>
+        <button
+          type="button"
+          className="kd-crop-foot-btn"
+          disabled={isAutoDetecting}
+          onClick={() => void handleAutoDetect()}
+        >
           <Sparkles size={15} />
-          <span>Auto</span>
+          <span>{isAutoDetecting ? 'AI...' : 'Auto'}</span>
         </button>
         <button type="button" className="kd-crop-foot-btn" onClick={toggleLivePreview}>
           <Eye size={15} />

@@ -7,12 +7,31 @@ import {
 import {
   autoCropDocumentCanvas,
   detectDocumentCorners,
+  detectDocumentCornersAsync,
   detectDocumentCornersFromRgba,
+  prewarmNeuralDocumentDetector,
 } from '../engine/autoCrop';
 import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
 import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
 
 export { renderRotatedCanvas };
+
+export function prewarmDocumentDetector(): void {
+  void prewarmNeuralDocumentDetector();
+}
+
+export async function detectDocumentQuadAsync(
+  img: HTMLImageElement,
+  rotation: 0 | 90 | 180 | 270 = 0,
+): Promise<{ quad: DocumentQuad; detected: boolean; confidence: number; method: string }> {
+  const res = await detectDocumentCornersAsync(img, rotation);
+  return {
+    quad: res.quad,
+    detected: res.detected,
+    confidence: res.confidence,
+    method: res.method,
+  };
+}
 
 export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
