@@ -1,3 +1,4 @@
+import { FULL_QUAD } from './types/ocr';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -310,7 +311,10 @@ export default function App() {
   const openCamera = useCallback((batch: boolean) => {
     // Do NOT prewarm WASM here — let CameraModal open hardware video stream instantly with zero lag!
     setCameraBatchMode(batch);
-    setIsCameraOpen(true);
+    const native = (window as unknown as { KlikDoAndroid?: { scanDocument?: () => void } })
+      .KlikDoAndroid;
+    if (native?.scanDocument) native.scanDocument();
+    else setIsCameraOpen(true);
   }, []);
 
   const buildPage = useCallback(
@@ -320,15 +324,19 @@ export default function App() {
       fileSize: number,
       isBlob: boolean,
       filterOverride?: FilterMode,
+      preCropped = false,
     ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
-      const detected = await detectDocumentQuadAsync(img, 0);
+      // Hasil ML Kit sudah di-crop & dibersihkan: jangan diproses ulang
+      const detected = preCropped
+        ? { quad: FULL_QUAD, detected: true }
+        : await detectDocumentQuadAsync(img, 0);
 
       const options: PreprocessOptions = {
-        filter: filterOverride ?? defaultFilter,
+        filter: preCropped ? 'none' : (filterOverride ?? defaultFilter),
         contrast: 0,
-        sharpness: 35,
+        sharpness: preCropped ? 0 : 35,
         rotation: 0,
         quad: detected.quad,
       };
@@ -356,7 +364,7 @@ export default function App() {
   );
 
   const handleAddFiles = useCallback(
-    async (incoming: FileList | File[], captureMode?: CameraCaptureMode, openOcrAfter = false) => {
+    async (incoming: FileList | File[], captureMode?: CameraCaptureMode, openOcrAfter = false, preCropped = false) => {
       setErrorBanner(null);
       const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
       if (files.length === 0) return;
@@ -365,7 +373,9 @@ export default function App() {
         const created: ScannedPage[] = [];
         for (const file of files) {
           const url = URL.createObjectURL(file);
-          created.push(await buildPage(url, file.name || 'KlikDo.jpg', file.size, true));
+          created.push(
+            await buildPage(url, file.name || 'KlikDo.jpg', file.size, true, undefined, preCropped),
+          );
           // Yield between pages so mobile/Android UI never freezes on multi-page imports
           await new Promise((r) => window.setTimeout(r, 0));
         }
@@ -380,7 +390,7 @@ export default function App() {
         setScreen('studio');
         if (openOcrAfter) {
           setIsOcrOpen(true);
-        } else if (captureMode === 'document' && created.length === 1) {
+        } else if (!preCropped && captureMode === 'document' && created.length === 1) {
           // CamScanner single-photo flow: immediately show 4 AI-detected crop corners for 1-tap confirm/adjust!
           setAutoOpenCrop(true);
         }
@@ -399,6 +409,26 @@ export default function App() {
     },
     [buildPage, notify, pages.length],
   );
+
+  useEffect(() => {
+    const onScan = () => {
+      const w = window as unknown as { __klikdoPages?: string[] };
+      const files = (w.__klikdoPages ?? []).map((b64, i) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        return new File([bytes], `KlikDo_${Date.now()}_${i + 1}.jpg`, { type: 'image/jpeg' });
+      });
+      w.__klikdoPages = [];
+      void handleAddFiles(files, 'document', false, true);
+    };
+    // Scanner Google gagal dibuka: pakai kamera lama
+    const onFail = () => setIsCameraOpen(true);
+    window.addEventListener('klikdo-scan', onScan);
+    window.addEventListener('klikdo-scan-failed', onFail);
+    return () => {
+      window.removeEventListener('klikdo-scan', onScan);
+      window.removeEventListener('klikdo-scan-failed', onFail);
+    };
+  }, [handleAddFiles]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {

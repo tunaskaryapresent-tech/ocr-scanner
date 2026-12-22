@@ -61,6 +61,13 @@ jobs:
             const fs = require("fs");
             const p = process.argv[1];
             let g = fs.readFileSync(p, "utf8");
+            if (!g.includes("play-services-mlkit-document-scanner")) {
+              g = g.replace(
+                "dependencies {",
+                "dependencies {\n    implementation \"com.google.android.gms:play-services-mlkit-document-scanner:16.0.0\""
+              );
+              fs.writeFileSync(p, g);
+            }
             if (!g.includes("com.google.mlkit:text-recognition")) {
               g = g.replace(
                 "dependencies {",
@@ -75,6 +82,14 @@ jobs:
           package com.klikdo.scanner;
 
           import android.Manifest;
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.IntentSenderRequest;
+          import androidx.activity.result.contract.ActivityResultContracts;
+          import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions;
+          import com.google.mlkit.vision.documentscanner.GmsDocumentScanning;
+          import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
           import android.content.ContentValues;
@@ -114,11 +129,20 @@ jobs:
               private static final int PERM_REQ_CODE = 1001;
               private static final String NOTIF_CHANNEL_ID = "klikdo_alerts";
               private TextRecognizer mlKitRecognizer;
+              private ActivityResultLauncher<IntentSenderRequest> scanLauncher;
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   mlKitRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                  scanLauncher = registerForActivityResult(
+                          new ActivityResultContracts.StartIntentSenderForResult(),
+                          res -> {
+                              GmsDocumentScanningResult scan =
+                                      GmsDocumentScanningResult.fromActivityResultIntent(res.getData());
+                              if (res.getResultCode() != RESULT_OK || scan == null || scan.getPages() == null) return;
+                              new Thread(() -> sendPages(scan.getPages())).start();
+                          });
 
                   List<String> needed = new ArrayList<>();
                   if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
@@ -150,6 +174,28 @@ jobs:
                   webView.addJavascriptInterface(new KlikDoFileBridge(), "KlikDoAndroid");
               }
 
+              private void emit(String js) {
+                  runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
+              }
+
+              private void sendPages(List<GmsDocumentScanningResult.Page> pages) {
+                  try {
+                      emit("window.__klikdoPages=[]");
+                      for (GmsDocumentScanningResult.Page page : pages) {
+                          try (InputStream in = getContentResolver().openInputStream(page.getImageUri());
+                               ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                              byte[] buf = new byte[16384];
+                              int n;
+                              while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                              emit("window.__klikdoPages.push('" + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP) + "')");
+                          }
+                      }
+                      emit("window.dispatchEvent(new Event('klikdo-scan'))");
+                  } catch (Exception e) {
+                      emit("window.dispatchEvent(new Event('klikdo-scan-failed'))");
+                  }
+              }
+
               @Override
               public void onDestroy() {
                   if (mlKitRecognizer != null) {
@@ -159,6 +205,24 @@ jobs:
               }
 
               class KlikDoFileBridge {
+              @JavascriptInterface
+              public void scanDocument() {
+                  runOnUiThread(() -> {
+                      GmsDocumentScannerOptions options = new GmsDocumentScannerOptions.Builder()
+                              .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                              .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                              .setGalleryImportAllowed(true)
+                              .setPageLimit(20)
+                              .build();
+                      GmsDocumentScanning.getClient(options)
+                              .getStartScanIntent(MainActivity.this)
+                              .addOnSuccessListener(sender ->
+                                      scanLauncher.launch(new IntentSenderRequest.Builder(sender).build()))
+                              .addOnFailureListener(e ->
+                                      emit("window.dispatchEvent(new Event('klikdo-scan-failed'))"));
+                  });
+              }
+
                   @JavascriptInterface
                   public String getDeviceModel() {
                       return Build.MANUFACTURER + " " + Build.MODEL;
