@@ -1,8 +1,18 @@
+import { isNotificationsEnabled } from './deviceNotifier';
+
 declare global {
   interface Window {
     KlikDoAndroid?: {
       saveBase64File: (base64: string, fileName: string, mimeType: string) => void;
+      saveBase64FileWithNotif?: (
+        base64: string,
+        fileName: string,
+        mimeType: string,
+        notifyFile: boolean,
+      ) => void;
       showNotification?: (title: string, body: string) => void;
+      scanDocument?: () => void;
+      scanDocumentWithLimit?: (pageLimit: number) => void;
       getDeviceModel?: () => string;
     };
   }
@@ -10,21 +20,24 @@ declare global {
 
 /**
  * Universal file saver:
- * - Inside KlikDo Android APK: writes directly into Android Downloads/KlikDo via native bridge.
+ * - Inside KlikDo Android APK: writes directly into Android Downloads/KlikDo via native bridge
+ *   and posts a clickable notification that directly opens the saved file.
  * - On Web / PWA: triggers standard browser download.
  */
 export function saveDownloadedBlob(blob: Blob, filename: string): void {
-  if (typeof window !== 'undefined' && window.KlikDoAndroid?.saveBase64File) {
+  const bridge = typeof window !== 'undefined' ? window.KlikDoAndroid : undefined;
+  if (bridge?.saveBase64FileWithNotif || bridge?.saveBase64File) {
     const reader = new FileReader();
     reader.onloadend = () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
       if (base64) {
-        window.KlikDoAndroid!.saveBase64File(
-          base64,
-          filename,
-          blob.type || 'application/octet-stream',
-        );
+        const mime = blob.type || 'application/octet-stream';
+        if (bridge.saveBase64FileWithNotif) {
+          bridge.saveBase64FileWithNotif(base64, filename, mime, isNotificationsEnabled());
+        } else {
+          bridge.saveBase64File(base64, filename, mime);
+        }
       }
     };
     reader.readAsDataURL(blob);

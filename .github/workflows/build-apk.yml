@@ -101,7 +101,9 @@ jobs:
           import java.io.InputStream;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
+          import android.app.PendingIntent;
           import android.content.ContentValues;
+          import android.content.Intent;
           import android.content.pm.PackageManager;
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
@@ -118,6 +120,7 @@ jobs:
           import androidx.core.app.ActivityCompat;
           import androidx.core.app.NotificationCompat;
           import androidx.core.content.ContextCompat;
+          import androidx.core.content.FileProvider;
           import com.getcapacitor.BridgeActivity;
           import com.google.android.gms.tasks.Tasks;
           import com.google.mlkit.vision.common.InputImage;
@@ -183,6 +186,73 @@ jobs:
                   webView.addJavascriptInterface(new KlikDoFileBridge(), "KlikDoAndroid");
               }
 
+              private int pendingIntentFlags() {
+                  return PendingIntent.FLAG_UPDATE_CURRENT
+                          | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+              }
+
+              private PendingIntent createOpenAppPendingIntent(int requestCode) {
+                  Intent intent = new Intent(MainActivity.this, MainActivity.class);
+                  intent.setAction(Intent.ACTION_MAIN);
+                  intent.addCategory(Intent.CATEGORY_LAUNCHER);
+                  intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
+                          | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                          | Intent.FLAG_ACTIVITY_NEW_TASK);
+                  return PendingIntent.getActivity(MainActivity.this, requestCode, intent, pendingIntentFlags());
+              }
+
+              private String resolveMimeType(String fileName, String mimeType) {
+                  if (mimeType != null && !mimeType.trim().isEmpty()
+                          && !"application/octet-stream".equalsIgnoreCase(mimeType.trim())) {
+                      return mimeType.trim();
+                  }
+                  String lower = fileName != null ? fileName.toLowerCase() : "";
+                  if (lower.endsWith(".pdf")) return "application/pdf";
+                  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+                  if (lower.endsWith(".png")) return "image/png";
+                  if (lower.endsWith(".webp")) return "image/webp";
+                  if (lower.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+                  if (lower.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+                  if (lower.endsWith(".txt")) return "text/plain";
+                  return "*/*";
+              }
+
+              private String resolveFileNotifTitle(String fileName) {
+                  String lower = fileName != null ? fileName.toLowerCase() : "";
+                  if (lower.endsWith(".pdf")) return "Dokumen PDF Tersimpan";
+                  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp")) {
+                      return "Gambar Tersimpan";
+                  }
+                  if (lower.endsWith(".docx")) return "Dokumen Word Tersimpan";
+                  if (lower.endsWith(".xlsx")) return "File Excel Tersimpan";
+                  if (lower.endsWith(".txt")) return "Teks OCR Tersimpan";
+                  return "Berkas Tersimpan — KlikDo";
+              }
+
+              private void postNotification(int notifId, String title, String body, PendingIntent contentIntent) {
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                              ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                                      != PackageManager.PERMISSION_GRANTED) {
+                          return;
+                      }
+                      NotificationManager nm = getSystemService(NotificationManager.class);
+                      if (nm == null) return;
+                      PendingIntent targetIntent = contentIntent != null
+                              ? contentIntent
+                              : createOpenAppPendingIntent(notifId);
+                      NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, NOTIF_CHANNEL_ID)
+                              .setSmallIcon(android.R.drawable.ic_menu_camera)
+                              .setContentTitle(title)
+                              .setContentText(body)
+                              .setContentIntent(targetIntent)
+                              .setAutoCancel(true)
+                              .setPriority(NotificationCompat.PRIORITY_DEFAULT);
+                      nm.notify(notifId, builder.build());
+                  } catch (Exception ignored) {
+                  }
+              }
+
               private void emit(String js) {
                   runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
               }
@@ -214,23 +284,29 @@ jobs:
               }
 
               class KlikDoFileBridge {
-              @JavascriptInterface
-              public void scanDocument() {
-                  runOnUiThread(() -> {
-                      GmsDocumentScannerOptions options = new GmsDocumentScannerOptions.Builder()
-                              .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-                              .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-                              .setGalleryImportAllowed(true)
-                              .setPageLimit(20)
-                              .build();
-                      GmsDocumentScanning.getClient(options)
-                              .getStartScanIntent(MainActivity.this)
-                              .addOnSuccessListener(sender ->
-                                      scanLauncher.launch(new IntentSenderRequest.Builder(sender).build()))
-                              .addOnFailureListener(e ->
-                                      emit("window.dispatchEvent(new Event('klikdo-scan-failed'))"));
-                  });
-              }
+                  @JavascriptInterface
+                  public void scanDocument() {
+                      scanDocumentWithLimit(1);
+                  }
+
+                  @JavascriptInterface
+                  public void scanDocumentWithLimit(int pageLimit) {
+                      final int clamped = Math.max(1, Math.min(20, pageLimit));
+                      runOnUiThread(() -> {
+                          GmsDocumentScannerOptions options = new GmsDocumentScannerOptions.Builder()
+                                  .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                                  .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                                  .setGalleryImportAllowed(true)
+                                  .setPageLimit(clamped)
+                                  .build();
+                          GmsDocumentScanning.getClient(options)
+                                  .getStartScanIntent(MainActivity.this)
+                                  .addOnSuccessListener(sender ->
+                                          scanLauncher.launch(new IntentSenderRequest.Builder(sender).build()))
+                                  .addOnFailureListener(e ->
+                                          emit("window.dispatchEvent(new Event('klikdo-scan-failed'))"));
+                      });
+                  }
 
                   @JavascriptInterface
                   public String getDeviceModel() {
@@ -287,34 +363,36 @@ jobs:
 
                   @JavascriptInterface
                   public void showNotification(String title, String body) {
-                      try {
-                          NotificationManager nm = getSystemService(NotificationManager.class);
-                          if (nm == null) return;
-                          NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, NOTIF_CHANNEL_ID)
-                                  .setSmallIcon(android.R.drawable.ic_menu_camera)
-                                  .setContentTitle(title)
-                                  .setContentText(body)
-                                  .setAutoCancel(true)
-                                  .setPriority(NotificationCompat.PRIORITY_DEFAULT);
-                          nm.notify((int) (System.currentTimeMillis() & 0xffff), builder.build());
-                      } catch (Exception ignored) {
-                      }
+                      int notifId = (int) (System.currentTimeMillis() & 0x7fffffff);
+                      postNotification(notifId, title, body, createOpenAppPendingIntent(notifId));
                   }
 
                   @JavascriptInterface
                   public void saveBase64File(String base64, String fileName, String mimeType) {
+                      saveBase64FileWithNotif(base64, fileName, mimeType, true);
+                  }
+
+                  @JavascriptInterface
+                  public void saveBase64FileWithNotif(String base64, String fileName, String mimeType, boolean notifyFile) {
                       try {
                           byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                          String resolvedMime = resolveMimeType(fileName, mimeType);
+                          Uri savedUri = null;
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                               ContentValues values = new ContentValues();
                               values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-                              values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+                              values.put(MediaStore.Downloads.MIME_TYPE, resolvedMime);
                               values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/KlikDo");
+                              values.put(MediaStore.Downloads.IS_PENDING, 1);
                               Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                               if (uri != null) {
                                   try (OutputStream out = getContentResolver().openOutputStream(uri)) {
                                       if (out != null) out.write(data);
                                   }
+                                  ContentValues done = new ContentValues();
+                                  done.put(MediaStore.Downloads.IS_PENDING, 0);
+                                  getContentResolver().update(uri, done, null, null);
+                                  savedUri = uri;
                               }
                           } else {
                               File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "KlikDo");
@@ -323,7 +401,40 @@ jobs:
                               try (FileOutputStream fos = new FileOutputStream(file)) {
                                   fos.write(data);
                               }
+                              try {
+                                  savedUri = FileProvider.getUriForFile(
+                                          MainActivity.this,
+                                          getPackageName() + ".fileprovider",
+                                          file
+                                  );
+                              } catch (Exception ignored) {
+                              }
                           }
+
+                          if (notifyFile) {
+                              int notifId = 2000 + ((String.valueOf(fileName).hashCode() & 0x7fffffff) % 40000);
+                              PendingIntent openFilePi = null;
+                              if (savedUri != null) {
+                                  Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                                  viewIntent.setDataAndType(savedUri, resolvedMime);
+                                  viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                                  openFilePi = PendingIntent.getActivity(
+                                          MainActivity.this,
+                                          notifId,
+                                          viewIntent,
+                                          pendingIntentFlags()
+                                  );
+                              }
+                              postNotification(
+                                      notifId,
+                                      resolveFileNotifTitle(fileName),
+                                      savedUri != null
+                                              ? fileName + " • Ketuk untuk membuka berkas"
+                                              : "Tersimpan di Downloads/KlikDo/" + fileName,
+                                      openFilePi
+                              );
+                          }
+
                           runOnUiThread(() -> Toast.makeText(
                                   MainActivity.this,
                                   "Tersimpan di Downloads/KlikDo/" + fileName,

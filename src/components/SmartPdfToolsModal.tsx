@@ -210,9 +210,11 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
         mergeFiles.map((m) => m.file),
         mergeName,
       );
+      const fileSysTitle = (t: string) =>
+        window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : t;
       onNotify(
         `Gabung PDF selesai (${res.pageCount} hal • ${formatBytes(res.byteLength)})`,
-        'Gabung PDF Selesai',
+        fileSysTitle('Gabung PDF Selesai'),
       );
       onClose();
     } catch (err) {
@@ -230,7 +232,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
       const res = await splitPdfPages(targetPdf, splitRange, outputName);
       onNotify(
         `${res.pageCount} halaman berhasil dipisah (${formatBytes(res.byteLength)})`,
-        'Pisah PDF Selesai',
+        window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'Pisah PDF Selesai',
       );
       onClose();
     } catch (err) {
@@ -256,7 +258,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
       });
       onNotify(
         `PDF berhasil diatur (${res.pageCount} halaman tersimpan)`,
-        'Atur Halaman PDF Selesai',
+        window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'Atur Halaman PDF Selesai',
       );
       onClose();
     } catch (err) {
@@ -281,7 +283,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
       );
       onNotify(
         `PDF dikompres menjadi ${formatBytes(res.compressedBytes)} (hemat ${savedPct}%)`,
-        'Kompres PDF Selesai',
+        window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'Kompres PDF Selesai',
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengompres PDF.');
@@ -306,7 +308,10 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
       const size = await protectPdfWithPassword(targetPdf, pdfPassword, outputName);
       setPdfPassword('');
       setPdfPasswordConfirm('');
-      onNotify(`PDF terkunci password tersimpan (${formatBytes(size)})`, 'PDF Terkunci Password');
+      onNotify(
+        `PDF terkunci password tersimpan (${formatBytes(size)})`,
+        window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'PDF Terkunci Password',
+      );
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengunci PDF.');
@@ -322,7 +327,10 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     setProgress(5);
     try {
       const count = await convertPdfToJpgImages(targetPdf, setProgress, outputName);
-      onNotify(`${count} gambar JPG jernih berhasil disimpan`, 'PDF ke JPG Selesai');
+      onNotify(
+        `${count} gambar JPG jernih berhasil disimpan`,
+        window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'PDF ke JPG Selesai',
+      );
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengonversi PDF ke JPG.');
@@ -349,7 +357,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
       );
       onNotify(
         `${res.pageCount} foto berhasil disatukan (${formatBytes(res.byteLength)})`,
-        'Foto ke PDF Selesai',
+        window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'Foto ke PDF Selesai',
       );
       onClose();
     } catch (err) {
@@ -374,7 +382,10 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
         position: watermarkPosition,
         outputName,
       });
-      onNotify('PDF dengan watermark berhasil disimpan', 'Watermark PDF Selesai');
+      onNotify(
+        'PDF dengan watermark berhasil disimpan',
+        window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'Watermark PDF Selesai',
+      );
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menambahkan watermark.');

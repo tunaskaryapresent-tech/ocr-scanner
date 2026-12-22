@@ -102,7 +102,7 @@ export function ShareSheet({
         freeLimitDegraded
           ? `Tersimpan ${safeTitle}.pdf (kuota gratis habis — ber-watermark)`
           : `Berhasil simpan ${safeTitle}.pdf (${pages.length} hal)`,
-        'Dokumen PDF Tersimpan',
+        window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'Dokumen PDF Tersimpan',
       );
       onClose();
     } catch (err) {

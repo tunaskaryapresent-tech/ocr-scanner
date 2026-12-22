@@ -185,10 +185,18 @@ export async function sendDeviceNotification(title: string, body: string): Promi
   }
 
   try {
-    new Notification(title, {
+    const notif = new Notification(title, {
       body,
       icon: '/favicon.svg',
     });
+    notif.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // ignore
+      }
+      notif.close();
+    };
   } catch {
     // ignore if browser blocks constructor
   }

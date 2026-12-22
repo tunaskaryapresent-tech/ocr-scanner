@@ -142,6 +142,7 @@ export default function App() {
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const objectUrlsRef = useRef<Set<string>>(new Set());
+  const pendingAppendModeRef = useRef<boolean>(false);
 
   const activePage = pages.find((p) => p.id === activePageId) || pages[0] || null;
 
@@ -308,13 +309,18 @@ export default function App() {
     };
   }, []);
 
-  const openCamera = useCallback((batch: boolean) => {
+  const openCamera = useCallback((batch: boolean, appendToCurrent = false) => {
     // Do NOT prewarm WASM here — let CameraModal open hardware video stream instantly with zero lag!
     setCameraBatchMode(batch);
-    const native = (window as unknown as { KlikDoAndroid?: { scanDocument?: () => void } })
-      .KlikDoAndroid;
-    if (native?.scanDocument) native.scanDocument();
-    else setIsCameraOpen(true);
+    pendingAppendModeRef.current = appendToCurrent;
+    const native = window.KlikDoAndroid;
+    if (native?.scanDocumentWithLimit) {
+      native.scanDocumentWithLimit(batch ? 20 : 1);
+    } else if (native?.scanDocument) {
+      native.scanDocument();
+    } else {
+      setIsCameraOpen(true);
+    }
   }, []);
 
   const buildPage = useCallback(
@@ -364,7 +370,13 @@ export default function App() {
   );
 
   const handleAddFiles = useCallback(
-    async (incoming: FileList | File[], captureMode?: CameraCaptureMode, openOcrAfter = false, preCropped = false) => {
+    async (
+      incoming: FileList | File[],
+      captureMode?: CameraCaptureMode,
+      openOcrAfter = false,
+      preCropped = false,
+      appendToCurrent = false,
+    ) => {
       setErrorBanner(null);
       const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
       if (files.length === 0) return;
@@ -381,10 +393,22 @@ export default function App() {
         }
 
         const wasEmpty = pages.length === 0;
-        setPages((prev) => [...prev, ...created]);
+        if (appendToCurrent) {
+          setPages((prev) => [...prev, ...created]);
+        } else {
+          setPages((prev) => {
+            prev.forEach((p) => {
+              if (objectUrlsRef.current.has(p.sourceUrl)) {
+                URL.revokeObjectURL(p.sourceUrl);
+                objectUrlsRef.current.delete(p.sourceUrl);
+              }
+            });
+            return created;
+          });
+        }
         const target = created.length > 1 ? created[0] : created[created.length - 1];
         setActivePageId(target.id);
-        if (wasEmpty) {
+        if (!appendToCurrent || wasEmpty) {
           setDocTitle(makeDefaultTitle('KlikDo'));
         }
         setScreen('studio');
@@ -418,7 +442,9 @@ export default function App() {
         return new File([bytes], `KlikDo_${Date.now()}_${i + 1}.jpg`, { type: 'image/jpeg' });
       });
       w.__klikdoPages = [];
-      void handleAddFiles(files, 'document', false, true);
+      const shouldAppend = pendingAppendModeRef.current;
+      pendingAppendModeRef.current = false;
+      void handleAddFiles(files, 'document', false, true, shouldAppend);
     };
     // Scanner Google gagal dibuka: pakai kamera lama
     const onFail = () => setIsCameraOpen(true);
@@ -441,7 +467,7 @@ export default function App() {
             e.preventDefault();
             const ext = item.type.split('/')[1] || 'png';
             const file = new File([blob], `Clipboard_${Date.now()}.${ext}`, { type: item.type });
-            void handleAddFiles([file]);
+            void handleAddFiles([file], undefined, false, false, screen === 'studio');
             break;
           }
         }
@@ -449,7 +475,7 @@ export default function App() {
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [handleAddFiles]);
+  }, [handleAddFiles, screen]);
 
   const handleFilterChange = (filter: FilterMode) => {
     if (!activePage) return;
@@ -777,7 +803,11 @@ export default function App() {
         multiple
         className="sr-only"
         onChange={(e) => {
-          if (e.target.files?.length) void handleAddFiles(e.target.files);
+          if (e.target.files?.length) {
+            const shouldAppend = pendingAppendModeRef.current;
+            pendingAppendModeRef.current = false;
+            void handleAddFiles(e.target.files, undefined, false, false, shouldAppend);
+          }
           e.target.value = '';
         }}
       />
@@ -866,11 +896,11 @@ export default function App() {
                 historyCount={history.length}
                 license={license}
                 usage={usage}
-                onOpenCamera={openCamera}
-                onAddFiles={(files) => void handleAddFiles(files)}
+                onOpenCamera={(batch) => openCamera(batch, false)}
+                onAddFiles={(files) => void handleAddFiles(files, undefined, false, false, false)}
                 onOpenOcrFromHome={(files) => {
                   if (files && files.length > 0) {
-                    void handleAddFiles(files, undefined, true);
+                    void handleAddFiles(files, undefined, true, false, false);
                   } else {
                     setScreen('studio');
                     setIsOcrOpen(true);
@@ -981,8 +1011,8 @@ export default function App() {
           onRotatePage={() => void handleRotatePage()}
           onApplyCropQuad={handleApplyCropQuad}
           onAnnotationsChange={handleAnnotationsChange}
-          onOpenCamera={openCamera}
-          onAddFiles={(files) => void handleAddFiles(files)}
+          onOpenCamera={(batch) => openCamera(batch, true)}
+          onAddFiles={(files) => void handleAddFiles(files, undefined, false, false, true)}
           onOpenOcr={() => setIsOcrOpen(true)}
           onOpenShare={() => setIsShareOpen(true)}
         />
@@ -992,7 +1022,11 @@ export default function App() {
         isOpen={isCameraOpen}
         initialBatchMode={cameraBatchMode}
         onClose={() => setIsCameraOpen(false)}
-        onCaptureBatch={(files, mode) => void handleAddFiles(files, mode)}
+        onCaptureBatch={(files, mode) => {
+          const shouldAppend = pendingAppendModeRef.current;
+          pendingAppendModeRef.current = false;
+          void handleAddFiles(files, mode, false, false, shouldAppend);
+        }}
         onCameraReady={prewarmDocumentDetector}
         onPickGallery={() => galleryInputRef.current?.click()}
       />
