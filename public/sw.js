@@ -1,4 +1,4 @@
-const CACHE_NAME = 'klikdo-offline-v1';
+const CACHE_NAME = 'klikdo-offline-v2';
 const PRECACHE_URLS = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -22,6 +22,9 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+  // Never intercept API, Auth, or Admin requests in Service Worker
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin')) return;
+
   // Cache same-origin app assets + OCR language/WASM files for offline use
   const isCacheable =
     url.origin === self.location.origin ||
