@@ -316,3 +316,146 @@ export function mapMidtransStatus(
   if (s === 'deny' || s === 'failure') return 'failed';
   return 'pending';
 }
+
+export interface MidtransPaymentDetails {
+  paymentType?: string | null;
+  transactionId?: string | null;
+  rawPayload?: unknown;
+}
+
+/**
+ * Marks an order as paid and grants its Pro period in ONE database transaction
+ * (see settle_paid_transaction in supabase/schema.sql). Either both happen or neither,
+ * and repeating the call for an already paid order never adds the period twice.
+ * Throws when it fails; the order then stays unpaid in our database, so it can be retried.
+ */
+export async function settlePaidTransaction(
+  supabase: SupabaseClient,
+  tx: Pick<TransactionRow, 'order_id' | 'plan'>,
+  details: MidtransPaymentDetails = {},
+): Promise<ProfileRow> {
+  const { data, error } = await supabase
+    .rpc('settle_paid_transaction', {
+      p_order_id: tx.order_id,
+      p_days: PLAN_CATALOG[tx.plan].days,
+      p_payment_type: details.paymentType || null,
+      p_midtrans_transaction_id: details.transactionId || null,
+      p_raw_payload: details.rawPayload ?? null,
+    })
+    .single<ProfileRow>();
+
+  if (error || !data) {
+    throw new Error(
+      `Gagal mengaktifkan Pro untuk order ${tx.order_id}: ${error?.message || 'profil tidak ditemukan'}`,
+    );
+  }
+  return data;
+}
+
+interface MidtransStatusResponse {
+  transaction_status?: string;
+  fraud_status?: string;
+  transaction_id?: string;
+  payment_type?: string;
+}
+
+/**
+ * Asks Midtrans for the current state of a pending order and applies it.
+ * `profile` is set only when the order turned out to be paid.
+ */
+export async function reconcilePendingTransaction(
+  supabase: SupabaseClient,
+  tx: TransactionRow,
+): Promise<{ status: TransactionRow['status']; profile: ProfileRow | null }> {
+  const res = await fetch(
+    `${getMidtransBaseUrl()}/v2/${encodeURIComponent(tx.order_id)}/status`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        Authorization: getMidtransAuthHeader(),
+      },
+      signal: AbortSignal.timeout(5000),
+    },
+  );
+  if (!res.ok) return { status: tx.status, profile: null };
+
+  const mt = (await res.json()) as MidtransStatusResponse;
+  const mapped = mapMidtransStatus(mt.transaction_status, mt.fraud_status);
+
+  if (mapped === 'paid') {
+    const profile = await settlePaidTransaction(supabase, tx, {
+      paymentType: mt.payment_type,
+      transactionId: mt.transaction_id,
+      rawPayload: mt,
+    });
+    return { status: 'paid', profile };
+  }
+
+  if (mapped !== 'pending') {
+    const { error } = await supabase
+      .from('transactions')
+      .update({
+        status: mapped,
+        midtrans_transaction_id: mt.transaction_id || tx.midtrans_transaction_id,
+        raw_payload: mt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', tx.id)
+      .eq('status', 'pending');
+    if (error) throw new Error(error.message);
+  }
+  return { status: mapped, profile: null };
+}
+
+/**
+ * Safety net for payers whose webhook never got through and who closed the QRIS screen:
+ * re-checks their recent pending orders. Never throws, so it cannot block loading the account.
+ */
+export async function recoverPendingPayments(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<ProfileRow | null> {
+  if (!(process.env.MIDTRANS_SERVER_KEY || '').trim()) return null;
+
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const { data: pending, error } = await supabase
+    .from('transactions')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('status', 'pending')
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(5)
+    .returns<TransactionRow[]>();
+  if (error) {
+    console.error('[klikdo-billing] Failed to load pending orders:', error);
+    return null;
+  }
+
+  const results = await Promise.allSettled(
+    (pending || []).map((tx) => reconcilePendingTransaction(supabase, tx)),
+  );
+  let recovered = false;
+  for (const r of results) {
+    if (r.status === 'rejected') {
+      console.error('[klikdo-billing] Failed to recover pending order:', r.reason);
+    } else if (r.value.profile) {
+      recovered = true;
+    }
+  }
+  return recovered ? fetchProfile(supabase, userId) : null;
+}
+
+export async function fetchProfile(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<ProfileRow | null> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle<ProfileRow>();
+  if (error) throw new Error(error.message);
+  return data;
+}

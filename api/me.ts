@@ -2,6 +2,7 @@ import {
   computeEffectivePlan,
   jsonResponse,
   optionsResponse,
+  recoverPendingPayments,
   verifyAuthenticatedProfile,
 } from './_lib/server.js';
 
@@ -16,7 +17,11 @@ export async function GET(req: Request): Promise<Response> {
     const auth = await verifyAuthenticatedProfile(req, deviceHint);
     if (auth instanceof Response) return auth;
 
-    const effective = computeEffectivePlan(auth.profile);
+    const recovered = await recoverPendingPayments(auth.supabase, auth.profile.id).catch((err) => {
+      console.error('[api/me] Payment recovery error:', err);
+      return null;
+    });
+    const effective = computeEffectivePlan(recovered || auth.profile);
     return jsonResponse({
       user: {
         id: auth.profile.id,
