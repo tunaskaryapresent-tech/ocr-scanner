@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
+import { useBackButton } from '../utils/backButton';
 import { formatBytes } from '../utils/documentScanner';
 import {
   addWatermarkToPdf,
@@ -104,6 +105,10 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     setCompressStats(null);
     setProgress(0);
   }, [tool]);
+
+  useBackButton(tool !== null, () => {
+    if (!busy) onClose();
+  });
 
   if (!tool) return null;
 
@@ -216,6 +221,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
         `Gabung PDF selesai (${res.pageCount} hal • ${formatBytes(res.byteLength)})`,
         fileSysTitle('Gabung PDF Selesai'),
       );
+      setMergeFiles([]);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menggabungkan PDF.');
@@ -277,12 +283,18 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
     try {
       const res = await compressPdfFile(targetPdf, compressLevel, setProgress, outputName);
       setCompressStats({ before: res.originalBytes, after: res.compressedBytes });
-      const savedPct = Math.max(
-        0,
-        Math.round((1 - res.compressedBytes / Math.max(1, res.originalBytes)) * 100),
+      const savedPct = Math.round(
+        (1 - res.compressedBytes / Math.max(1, res.originalBytes)) * 100,
       );
+      if (!res.reachedTarget) {
+        setError(
+          `Ukuran terkecil yang bisa dicapai ${formatBytes(res.compressedBytes)}, belum di bawah target. Coba pisah halamannya dulu.`,
+        );
+      }
       onNotify(
-        `PDF dikompres menjadi ${formatBytes(res.compressedBytes)} (hemat ${savedPct}%)`,
+        savedPct < 1
+          ? `PDF ini sudah kecil (${formatBytes(res.compressedBytes)}), isinya tidak diubah`
+          : `PDF dikompres menjadi ${formatBytes(res.compressedBytes)} (hemat ${savedPct}%)`,
         window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'Kompres PDF Selesai',
       );
     } catch (err) {
@@ -359,6 +371,7 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
         `${res.pageCount} foto berhasil disatukan (${formatBytes(res.byteLength)})`,
         window.KlikDoAndroid?.saveBase64FileWithNotif ? undefined : 'Foto ke PDF Selesai',
       );
+      setImgFiles([]);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat PDF dari foto.');
@@ -799,7 +812,9 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               className="sr-only"
               onChange={(e) => {
                 if (e.target.files?.length) {
-                  setImgFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
+                  // Read the list now: it is emptied below, before React may run the update
+                  const picked = Array.from(e.target.files);
+                  setImgFiles((prev) => [...prev, ...picked]);
                 }
                 e.target.value = '';
               }}

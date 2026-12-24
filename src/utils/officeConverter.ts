@@ -4,6 +4,7 @@ import { detectPageLines } from '../engine/tableGrid';
 import { saveDownloadedBlob } from './fileDownload';
 import { buildStructuredDocument } from './layoutReconstructor';
 import { runOcrOnCanvas } from './ocrEngine';
+import { openPdfForReading } from './pdfFile';
 import { isKeyValueTable, parseIndonesianNumber } from './structuredText';
 
 export interface ExtractedPdfPage {
@@ -63,16 +64,7 @@ export async function extractPdfDocument(
 ): Promise<ExtractedPdfPage[]> {
   onProgress({ status: 'Memuat pembaca PDF...', progress: 5 });
 
-  const [pdfjsLib, workerMod] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ]);
-
-  pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
-
-  const arrayBuffer = await file.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
-  const pdf = await loadingTask.promise;
+  const pdf = await openPdfForReading(file);
   const totalPages = pdf.numPages;
   const results: ExtractedPdfPage[] = [];
 

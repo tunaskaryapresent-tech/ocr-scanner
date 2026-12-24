@@ -17,6 +17,7 @@ import {
   extractPdfDocument,
   type ExtractedPdfPage,
 } from '../utils/officeConverter';
+import { useBackButton } from '../utils/backButton';
 import { applyPageTextEdits, pagesToText } from '../utils/structuredText';
 
 interface PdfConverterSheetProps {
@@ -52,6 +53,10 @@ export function PdfConverterSheet({
     }
   }, [isOpen, defaultLanguage]);
 
+  useBackButton(isOpen, () => {
+    if (!isProcessing) onClose();
+  });
+
   if (!isOpen) return null;
 
   const processFile = async (file: File, lang: OcrLanguage) => {
@@ -75,7 +80,7 @@ export function PdfConverterSheet({
     } catch (err) {
       setError(
         err instanceof Error
-          ? `Gagal membaca PDF: ${err.message}`
+          ? err.message
           : 'Gagal membaca file PDF. Pastikan file tidak terenkripsi password.',
       );
     } finally {

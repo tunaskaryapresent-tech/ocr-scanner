@@ -27,6 +27,7 @@ import {
   type PdfAnnotation,
   type ScannedPage,
 } from '../types/ocr';
+import { useBackButton } from '../utils/backButton';
 import { generateFilterPreviews } from '../utils/documentScanner';
 import { CropEditorOverlay } from './CropEditorOverlay';
 import { PdfAnnotationCanvas, type EditorTool } from './PdfAnnotationCanvas';
@@ -88,6 +89,7 @@ export function DocumentStudio({
   const [showEraserBar, setShowEraserBar] = useState(false);
   const [isEditingPdf, setIsEditingPdf] = useState(false);
   const [isCropping, setIsCropping] = useState(false);
+  useBackButton(isCropping, () => setIsCropping(false));
   const activeEraser: HandwritingEraserMode = activePage.options.eraserMode ?? 'off';
 
   const handleSelectEraserMode = (mode: HandwritingEraserMode) => {

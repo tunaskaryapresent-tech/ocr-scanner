@@ -72,7 +72,7 @@ export function detectDeviceInfo(): DeviceInfo {
     }
   } else if (os === 'Android') {
     const match = ua.match(/Android\s[\d.]+;\s*([^;)]+)/i);
-    if (match?.[1] && !/wv|K/i.test(match[1].trim())) {
+    if (match?.[1] && !/^(wv|K)$/i.test(match[1].trim())) {
       modelHint = match[1].trim();
     }
   }

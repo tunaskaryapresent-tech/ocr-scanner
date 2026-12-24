@@ -139,6 +139,17 @@ function normalizeWords(
   }));
 }
 
+/** Words read on a turned copy of the page go back to where they are on the page itself. */
+function turnWordsBack(words: OcrWordBox[], angle: 0 | 90 | 180 | 270): OcrWordBox[] {
+  if (angle === 0) return words;
+  return words.map((w) => {
+    if (angle === 180) return { ...w, x0: 1 - w.x1, y0: 1 - w.y1, x1: 1 - w.x0, y1: 1 - w.y0 };
+    return angle === 90
+      ? { ...w, x0: w.y0, y0: 1 - w.x1, x1: w.y1, y1: 1 - w.x0 }
+      : { ...w, x0: 1 - w.y1, y0: w.x0, x1: 1 - w.y0, y1: w.x1 };
+  });
+}
+
 function wordsFromBlocks(blocks: Block[] | null): LayoutWord[] {
   return (blocks || []).flatMap((block) =>
     (block.paragraphs || []).flatMap((para) =>
@@ -315,6 +326,7 @@ export async function runOcrOnCanvas(
 
   // Table borders make Tesseract misread whole rows, so it gets a copy of the page without them
   let bestCanvas = pre.canvas;
+  let bestAngle: 0 | 90 | 180 | 270 = 0;
   let bestLines = detectPageLines(pre.canvas, pre.pad);
   let bestRes = await cachedWorker.recognize(flattenPaperForTesseract(bestLines.cleanCanvas), {}, { text: true, blocks: true });
   let bestConf = Math.round(bestRes.data.confidence || 0);
@@ -336,6 +348,7 @@ export async function runOcrOnCanvas(
         retryConf > bestConf + 14
       ) {
         bestCanvas = rotCanvas;
+        bestAngle = angle;
         bestLines = rotLines;
         bestRes = retry;
         bestConf = retryConf;
@@ -365,11 +378,14 @@ export async function runOcrOnCanvas(
 
   return {
     text,
-    wordsList: normalizeWords(
-      words,
-      pre.pad,
-      bestCanvas.width - pre.pad * 2,
-      bestCanvas.height - pre.pad * 2,
+    wordsList: turnWordsBack(
+      normalizeWords(
+        words,
+        pre.pad,
+        bestCanvas.width - pre.pad * 2,
+        bestCanvas.height - pre.pad * 2,
+      ),
+      bestAngle,
     ),
     lowConfidenceCount: countLowConfidence(words),
     engineUsed: 'tesseract',

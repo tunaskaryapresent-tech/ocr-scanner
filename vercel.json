@@ -33,7 +33,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|ocr-data/).*)",
+      "source": "/((?!api/|ocr-data/|assets/|ml-scanner/).*)",
       "destination": "/index.html"
     }
   ]

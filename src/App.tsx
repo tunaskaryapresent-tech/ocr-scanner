@@ -38,10 +38,14 @@ import {
 import {
   createThumbnailDataUrl,
   detectDocumentQuadAsync,
+  flattenTransparentImage,
   loadImageFromSource,
   prewarmDocumentDetector,
   renderDocumentCanvas,
 } from './utils/documentScanner';
+import { useBackButton } from './utils/backButton';
+import { movePageContent, rotateQuadClockwise } from './engine/pageGeometry';
+import { renderPageForOcr } from './utils/pdfBuilder';
 import {
   detectDeviceInfo,
   isNotificationsEnabled,
@@ -83,7 +87,16 @@ import {
   type DocumentSnapshot,
   type DocumentSummary,
 } from './utils/documentLibrary';
-import { loadHistory, loadTheme, saveHistory, saveTheme } from './utils/storage';
+import {
+  loadDefaultFilter,
+  loadHistory,
+  loadOcrLanguage,
+  loadTheme,
+  saveDefaultFilter,
+  saveHistory,
+  saveOcrLanguage,
+  saveTheme,
+} from './utils/storage';
 
 type MainTab = 'home' | 'files' | 'tools' | 'settings';
 type AppScreen = 'main' | 'studio' | 'admin';
@@ -111,13 +124,13 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [screen, setScreen] = useState<AppScreen>(() => (isAdminRoutePath() ? 'admin' : 'main'));
 
-  const [defaultFilter, setDefaultFilter] = useState<FilterMode>('ai_clean');
+  const [defaultFilter, setDefaultFilter] = useState<FilterMode>(() => loadDefaultFilter());
   const [docTitle, setDocTitle] = useState<string>(() => makeDefaultTitle());
   const [pages, setPages] = useState<ScannedPage[]>([]);
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [documentId, setDocumentId] = useState<string | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
-  const [language, setLanguage] = useState<OcrLanguage>('ind+eng');
+  const [language, setLanguage] = useState<OcrLanguage>(() => loadOcrLanguage());
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [cameraBatchMode, setCameraBatchMode] = useState(false);
@@ -137,6 +150,7 @@ export default function App() {
   const [historyOcrText, setHistoryOcrText] = useState('');
   const [historyOcrConfidence, setHistoryOcrConfidence] = useState<number | null>(null);
   const [historyOcrTitle, setHistoryOcrTitle] = useState('');
+  const [historyOcrId, setHistoryOcrId] = useState<string | null>(null);
 
   const [history, setHistory] = useState<ScanHistoryItem[]>(() => loadHistory());
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -182,8 +196,10 @@ export default function App() {
       return;
     }
     try {
-      const { data } = await supabase.auth.getSession();
+      const { data, error } = await supabase.auth.getSession();
       if (!data.session) {
+        // Offline with an expired token is not a sign-out: keep the Pro status saved on this device
+        if (error) return;
         setAuthUser(null);
         setLicense(FREE_LICENSE_STATUS);
         clearCachedLicense();
@@ -237,8 +253,10 @@ export default function App() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!session) {
+        // Only a real sign-out ends the session here; syncCloudAccount handles the first check
+        if (event !== 'SIGNED_OUT') return;
         setAuthUser(null);
         setLicense(FREE_LICENSE_STATUS);
         clearCachedLicense();
@@ -257,6 +275,11 @@ export default function App() {
       }
     };
     window.addEventListener('klikdo-auth-callback', onNativeAuth);
+    // Android may have closed the app while the browser was open: pick up the login it started with
+    const pendingAuth = window.KlikDoAndroid?.consumeAuthCallback?.();
+    if (pendingAuth) {
+      window.dispatchEvent(new CustomEvent('klikdo-auth-callback', { detail: pendingAuth }));
+    }
 
     return () => {
       subscription.unsubscribe();
@@ -492,6 +515,16 @@ export default function App() {
     saveTheme(theme);
   }, [theme]);
 
+  useEffect(() => saveDefaultFilter(defaultFilter), [defaultFilter]);
+  useEffect(() => saveOcrLanguage(language), [language]);
+
+  useBackButton(screen === 'studio', () => setScreen('main'));
+  useBackButton(isCameraOpen, () => setIsCameraOpen(false));
+  useBackButton(isOcrOpen, () => setIsOcrOpen(false));
+  useBackButton(isShareOpen, () => setIsShareOpen(false));
+  useBackButton(upgradeModal.isOpen, () => setUpgradeModal((prev) => ({ ...prev, isOpen: false })));
+  useBackButton(legalDoc !== null, () => setLegalDoc(null));
+
   useEffect(() => {
     return () => {
       objectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
@@ -570,18 +603,45 @@ export default function App() {
       appendToCurrent = false,
     ) => {
       setErrorBanner(null);
-      const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
-      if (files.length === 0) return;
+      // Some Android file pickers leave the type empty
+      const files = Array.from(incoming).filter(
+        (f) => f.type.startsWith('image/') || (!f.type && /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)),
+      );
+      if (files.length === 0) {
+        if (Array.from(incoming).length > 0) notify('Pilih file gambar (JPG, PNG atau WebP).');
+        return;
+      }
+      if (files.length > 1) notify(`Memproses ${files.length} foto...`);
 
       try {
         const created: ScannedPage[] = [];
+        const failedNames: string[] = [];
         for (const file of files) {
-          const url = URL.createObjectURL(file);
-          created.push(
-            await buildPage(url, file.name || 'KlikDo.jpg', file.size, true, undefined, preCropped, file),
-          );
+          let url = '';
+          try {
+            const photo = await flattenTransparentImage(file);
+            url = URL.createObjectURL(photo);
+            created.push(
+              await buildPage(url, file.name || 'KlikDo.jpg', photo.size, true, undefined, preCropped, photo),
+            );
+          } catch (err) {
+            // One unreadable photo must not throw away the others
+            console.error('[klikdo-import] Photo failed:', err);
+            URL.revokeObjectURL(url);
+            objectUrlsRef.current.delete(url);
+            failedNames.push(file.name || 'foto');
+          }
           // Yield between pages so mobile/Android UI never freezes on multi-page imports
           await new Promise((r) => window.setTimeout(r, 0));
+        }
+
+        const failedText =
+          failedNames.length > 0
+            ? `Gagal membuka ${failedNames.join(', ')}. Pakai foto JPG atau PNG.`
+            : '';
+        if (created.length === 0) {
+          notify(failedText);
+          return;
         }
 
         const wasEmpty = pages.length === 0;
@@ -613,7 +673,9 @@ export default function App() {
         }
 
         const autoCount = created.filter((p) => p.autoDetected).length;
-        if (created.length > 1) {
+        if (failedText) {
+          notify(failedText);
+        } else if (created.length > 1) {
           notify(`${created.length} halaman otomatis dirapikan & sejajar!`);
         } else if (autoCount > 0) {
           notify('Dokumen otomatis sejajar, rapi & dijernihkan!');
@@ -621,7 +683,8 @@ export default function App() {
           notify('Dokumen siap diedit & disimpan');
         }
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : 'Gagal memuat gambar.');
+        // The error banner only shows on the main screen, so use the toast
+        notify(err instanceof Error ? err.message : 'Gagal memuat gambar.');
       }
     },
     [buildPage, notify, pages.length],
@@ -701,24 +764,22 @@ export default function App() {
     }
   };
 
-  const handleRotatePage = async () => {
+  const handleRotatePage = () => {
     if (!activePage) return;
-    const targetId = activePage.id;
-    const targetImg = activePage.image;
     const prevOpts = activePage.options;
     const nextRot = ((prevOpts.rotation + 90) % 360) as 0 | 90 | 180 | 270;
-    const detected = await detectDocumentQuadAsync(targetImg, nextRot);
+    // The crop turns with the photo, so corners the user adjusted are kept
     const nextOptions: PreprocessOptions = {
       ...prevOpts,
       rotation: nextRot,
-      quad: detected.quad,
+      quad: rotateQuadClockwise(prevOpts.quad ?? FULL_QUAD),
     };
-    const preview = renderDocumentCanvas(targetImg, nextOptions, 260);
+    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
     const thumbnailUrl = createThumbnailDataUrl(preview, 130);
     setPages((prev) =>
       prev.map((p) =>
-        p.id === targetId
-          ? { ...p, options: nextOptions, autoDetected: detected.detected, thumbnailUrl }
+        p.id === activePage.id
+          ? { ...p, ...movePageContent(p, prevOpts, nextOptions), options: nextOptions, thumbnailUrl }
           : p,
       ),
     );
@@ -731,7 +792,14 @@ export default function App() {
     const thumbnailUrl = createThumbnailDataUrl(preview, 130);
     setPages((prev) =>
       prev.map((p) =>
-        p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
+        p.id === activePage.id
+          ? {
+              ...p,
+              ...movePageContent(p, p.options, nextOptions),
+              options: nextOptions,
+              thumbnailUrl,
+            }
+          : p,
       ),
     );
     notify('Crop dokumen berhasil diterapkan');
@@ -739,6 +807,13 @@ export default function App() {
 
   const handleAnnotationsChange = (annotations: PdfAnnotation[]) => {
     if (!activePage) return;
+    const countBlocks = (list: PdfAnnotation[]) => list.filter((a) => a.type === 'redact').length;
+    if (
+      activePage.ocrText.trim() &&
+      countBlocks(annotations) > countBlocks(activePage.annotations)
+    ) {
+      notify('Teks OCR dibaca sebelum disensor. Tekan OCR lalu Scan Ulang agar Word & Excel ikut disensor.');
+    }
     setPages((prev) =>
       prev.map((p) => (p.id === activePage.id ? { ...p, annotations } : p)),
     );
@@ -845,11 +920,7 @@ export default function App() {
 
     try {
       // Feed the high-res cropped document (un-binarized) directly into our dedicated 8-stage OCR pipeline
-      const croppedHighRes = renderDocumentCanvas(
-        activePage.image,
-        { ...activePage.options, filter: 'none' },
-        2400,
-      );
+      const croppedHighRes = renderPageForOcr(activePage);
       const result = await runOcrOnCanvas(croppedHighRes, language, (p) => setProgress(p));
 
       setPages((prev) =>
@@ -922,11 +993,7 @@ export default function App() {
           status: `Membaca halaman ${idx + 1} dari ${pages.length}...`,
           progress: Math.round((idx / pages.length) * 100),
         });
-        const croppedHighRes = renderDocumentCanvas(
-          target.image,
-          { ...target.options, filter: 'none' },
-          2400,
-        );
+        const croppedHighRes = renderPageForOcr(target);
         const result = await runOcrOnCanvas(croppedHighRes, language, (p) => {
           const base = (idx / pages.length) * 100;
           const slice = p.progress / pages.length;
@@ -979,12 +1046,14 @@ export default function App() {
     await cancelActiveOcr();
     setIsScanning(false);
     setProgress(null);
+    notify('OCR dibatalkan');
   };
 
   const handleSelectHistory = (item: ScanHistoryItem) => {
     setHistoryOcrText(item.text);
     setHistoryOcrConfidence(item.confidence);
     setHistoryOcrTitle(item.fileName);
+    setHistoryOcrId(item.id);
     setIsOcrOpen(true);
   };
 
@@ -1014,7 +1083,7 @@ export default function App() {
       });
   };
 
-  const isViewingHistoryOcr = screen === 'main' && !activePage;
+  const isViewingHistoryOcr = screen !== 'studio' || !activePage;
   const ocrText = isViewingHistoryOcr ? historyOcrText : activePage?.ocrText ?? historyOcrText;
   const ocrConfidence = isViewingHistoryOcr
     ? historyOcrConfidence
@@ -1028,6 +1097,11 @@ export default function App() {
       );
     } else {
       setHistoryOcrText(val);
+      setHistory((prev) => {
+        const next = prev.map((item) => (item.id === historyOcrId ? { ...item, text: val } : item));
+        saveHistory(next);
+        return next;
+      });
     }
   };
 
@@ -1277,7 +1351,7 @@ export default function App() {
           onFilterChange={handleFilterChange}
           onEraserModeChange={handleEraserModeChange}
           onRequirePro={(reason) => openUpgradeModal(reason)}
-          onRotatePage={() => void handleRotatePage()}
+          onRotatePage={handleRotatePage}
           onApplyCropQuad={handleApplyCropQuad}
           onAnnotationsChange={handleAnnotationsChange}
           onOpenCamera={(batch) => openCamera(batch, true)}

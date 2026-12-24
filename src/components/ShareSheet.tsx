@@ -13,7 +13,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
-import { printImageDataUrls } from '../utils/fileDownload';
+import { printImageDataUrls, printPdfInApp } from '../utils/fileDownload';
 import type { MonthlyUsage } from '../utils/licenseManager';
 import {
   exportStructuredLayoutToPdf,
@@ -22,6 +22,7 @@ import {
 import { exportStructuredDocumentToExcel } from '../utils/officeConverter';
 import { applyTextEdits, documentFromText } from '../utils/structuredText';
 import {
+  buildHybridEditablePdfBlob,
   exportHybridEditablePdf,
   exportPageAsJpg,
   renderAnnotatedPageCanvas,
@@ -138,15 +139,29 @@ export function ShareSheet({
     }
   };
 
-  const handlePrintDirect = () => {
+  const handlePrintDirect = async () => {
     if (pages.length === 0) return;
     setBusy('print');
     try {
+      if (window.KlikDoAndroid?.printBase64Pdf) {
+        const { blob } = await buildHybridEditablePdfBlob(pages, {
+          fileName: safeTitle,
+          pageSize,
+          jpgQuality: 0.91,
+          embedSearchableOcr: false,
+          addPageNumbers,
+          twoUpLayout: twoUpLayout && pages.length >= 2,
+        });
+        await printPdfInApp(blob, safeTitle);
+        return;
+      }
       const urls = pages.map((p) =>
         renderAnnotatedPageCanvas(p, 1800).toDataURL('image/jpeg', 0.92),
       );
       printImageDataUrls(urls, safeTitle);
       onNotify('Membuka dialog cetak dokumen...');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal mencetak dokumen.');
     } finally {
       setBusy(null);
     }
@@ -370,7 +385,7 @@ export function ShareSheet({
             type="button"
             className="cs-btn cs-btn-secondary"
             disabled={busy !== null || pages.length === 0}
-            onClick={handlePrintDirect}
+            onClick={() => void handlePrintDirect()}
           >
             <Printer size={15} />
             <span>Cetak (Print)</span>

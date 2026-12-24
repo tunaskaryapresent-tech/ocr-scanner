@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
+import type { CSSProperties, PointerEvent } from 'react';
 import {
   Type,
   Eraser,
@@ -11,11 +11,11 @@ import {
   Undo2,
   Trash2,
 } from 'lucide-react';
-import type { PdfAnnotation, Point2D, ScannedPage } from '../types/ocr';
+import { FULL_QUAD, type PdfAnnotation, type Point2D, type ScannedPage } from '../types/ocr';
 import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
 import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
 import { renderWarpedDocumentCanvas } from '../utils/documentScanner';
-import { drawAnnotationsOnCanvas } from '../utils/pdfBuilder';
+import { drawAnnotationsOnCanvas, measureTextAnnotation } from '../utils/pdfBuilder';
 
 export type EditorTool = 'select' | 'text' | 'whiteout' | 'redact' | 'highlight' | 'draw';
 
@@ -96,7 +96,7 @@ export function PdfAnnotationCanvas({
   // Re-render flattened + enhanced base scan with cached perspective warp so filter switching is near-instant!
   useEffect(() => {
     try {
-      const quadForWarp = showOriginal ? null : page.options.quad;
+      const quadForWarp = showOriginal ? FULL_QUAD : page.options.quad;
       const quadKey = quadForWarp
         ? quadForWarp.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join('|')
         : 'full';
@@ -226,6 +226,15 @@ export function PdfAnnotationCanvas({
 
   const selectedAnnotation = page.annotations.find((a) => a.id === selectedId) || null;
 
+  /** Text grows with what is typed, so its real size decides where it can be tapped */
+  const getAnnotationSize = (ann: PdfAnnotation): { width: number; height: number } => {
+    const base = baseCanvasRef.current;
+    const ctx = canvasRef.current?.getContext('2d');
+    if (ann.type !== 'text' || !base || !ctx) return { width: ann.width, height: ann.height };
+    const size = measureTextAnnotation(ctx, ann, base.width, base.height);
+    return { width: Math.max(0.06, size.width), height: Math.max(0.03, size.height) };
+  };
+
   const getRelPoint = (e: PointerEvent<HTMLDivElement>): Point2D => {
     const stage = stageRef.current;
     if (!stage) return { x: 0, y: 0 };
@@ -279,8 +288,7 @@ export function PdfAnnotationCanvas({
       for (let i = page.annotations.length - 1; i >= 0; i--) {
         const ann = page.annotations[i];
         if (ann.type === 'draw') continue;
-        const hitW = ann.type === 'text' ? Math.max(0.22, ann.width) : ann.width;
-        const hitH = ann.type === 'text' ? Math.max(0.06, ann.height) : ann.height;
+        const { width: hitW, height: hitH } = getAnnotationSize(ann);
         if (pt.x >= ann.x && pt.x <= ann.x + hitW && pt.y >= ann.y && pt.y <= ann.y + hitH) {
           e.currentTarget.setPointerCapture(e.pointerId);
           setSelectedId(ann.id);
@@ -378,6 +386,14 @@ export function PdfAnnotationCanvas({
       return;
     }
 
+    setMovingOffset(null);
+  };
+
+  // The browser took over the gesture (scroll, incoming call): drop the unfinished shape
+  const handlePointerCancel = () => {
+    setDragStart(null);
+    setDraftRect(null);
+    setDraftPoints(null);
     setMovingOffset(null);
   };
 
@@ -558,11 +574,14 @@ export function PdfAnnotationCanvas({
 
       <div
         ref={stageRef}
-        className={`cs-paper-stage ${showToolbar && !showOriginal ? `tool-${activeTool}` : ''}`}
-        style={{ transform: zoom !== 1 ? `scale(${zoom})` : undefined }}
+        className={`cs-paper-stage ${showToolbar && !showOriginal ? `is-editing tool-${activeTool}` : ''} ${
+          page.annotations.length > 0 ? 'has-annotations' : ''
+        }`}
+        style={{ '--kd-zoom': zoom } as CSSProperties}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
       >
         <canvas ref={canvasRef} className="cs-paper-canvas" />
 
@@ -572,8 +591,8 @@ export function PdfAnnotationCanvas({
             style={{
               left: `${selectedAnnotation.x * 100}%`,
               top: `${selectedAnnotation.y * 100}%`,
-              width: `${Math.max(selectedAnnotation.type === 'text' ? 22 : 3, selectedAnnotation.width * 100)}%`,
-              height: `${Math.max(selectedAnnotation.type === 'text' ? 6 : 3, selectedAnnotation.height * 100)}%`,
+              width: `${Math.max(3, getAnnotationSize(selectedAnnotation).width * 100)}%`,
+              height: `${Math.max(3, getAnnotationSize(selectedAnnotation).height * 100)}%`,
             }}
           />
         )}
