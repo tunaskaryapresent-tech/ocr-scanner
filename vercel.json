@@ -33,7 +33,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|ocr-data/).*)",
       "destination": "/index.html"
     }
   ]

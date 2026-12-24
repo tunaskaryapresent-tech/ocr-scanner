@@ -761,7 +761,8 @@ export default function App() {
       if (err instanceof DOMException && err.name === 'AbortError') {
         notify('OCR dibatalkan');
       } else {
-        setErrorBanner(
+        // errorBanner only renders on the main screen, so use the toast here
+        notify(
           err instanceof Error
             ? `Gagal membaca teks: ${err.message}`
             : 'Gagal memproses OCR.',
@@ -828,7 +829,7 @@ export default function App() {
       if (err instanceof DOMException && err.name === 'AbortError') {
         notify('OCR dibatalkan');
       } else {
-        setErrorBanner(
+        notify(
           err instanceof Error ? `Gagal memproses OCR: ${err.message}` : 'Gagal memproses OCR.',
         );
       }

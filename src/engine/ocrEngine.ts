@@ -84,6 +84,11 @@ export async function cancelActiveOcr(): Promise<void> {
   }
 }
 
+/** SPA hosts answer missing files with index.html (200), so `ok` alone does not prove the file exists. */
+function isRealAsset(res: Response | null): boolean {
+  return Boolean(res?.ok) && !(res?.headers.get('content-type') || '').includes('text/html');
+}
+
 async function resolveOfflineOcrPaths(language: OcrLanguage): Promise<{
   langPath?: string;
   workerPath?: string;
@@ -96,8 +101,8 @@ async function resolveOfflineOcrPaths(language: OcrLanguage): Promise<{
       fetch(`/ocr-data/${primary}.traineddata.gz`, { method: 'HEAD' }).catch(() => null),
       fetch('/ocr-data/worker.min.js', { method: 'HEAD' }).catch(() => null),
     ]);
-    if (langRes?.ok) result.langPath = '/ocr-data';
-    if (workerRes?.ok) {
+    if (isRealAsset(langRes)) result.langPath = '/ocr-data';
+    if (isRealAsset(workerRes)) {
       result.workerPath = '/ocr-data/worker.min.js';
       result.corePath = '/ocr-data';
     }
@@ -442,9 +447,21 @@ export async function runOcrOnCanvas(
       cachedLanguage = null;
     }
 
-    const worker = await createWorker(language, 1, {
+    // Tesseract.js never settles createWorker() when language data fails to load, so surface it ourselves
+    let rejectInit: (reason: Error) => void = () => {};
+    const initFailure = new Promise<never>((_, reject) => {
+      rejectInit = reject;
+    });
+
+    const workerInit = createWorker(language, 1, {
       ...offlinePaths,
       cacheMethod: 'write',
+      errorHandler: (error: unknown) => {
+        console.error('[klikdo-ocr] Tesseract error:', error);
+        rejectInit(
+          new Error('Data OCR gagal dimuat. Periksa koneksi internet lalu coba lagi.'),
+        );
+      },
       logger: (message) => {
         if (!activeProgressHandler || runId !== currentRunId) return;
         const pct = typeof message.progress === 'number' ? Math.round(message.progress * 100) : 0;
@@ -454,6 +471,7 @@ export async function runOcrOnCanvas(
         });
       },
     });
+    const worker = await Promise.race([workerInit, initFailure]);
 
     await worker.setParameters({
       preserve_interword_spaces: '1',
