@@ -172,12 +172,12 @@ export const LANGUAGE_OPTIONS: { value: OcrLanguage; label: string }[] = [
   { value: 'ara', label: 'Arab (العربية)' },
 ];
 
-/** 6 professional scanner filter modes with distinct ink-preserving CV pipelines */
+/** 6 professional scanner filter modes */
 export const FILTER_OPTIONS: { value: FilterMode; label: string; desc: string }[] = [
-  { value: 'ai_clean', label: 'Document Clear', desc: 'Optimasi surat resmi, formulir & fotokopi — kertas bersih tanpa hapus tinta tipis' },
-  { value: 'magic', label: 'Magic Color', desc: 'Kertas putih bersih sambil menjaga warna asli stempel, TTD & tulisan' },
-  { value: 'color', label: 'Auto Enhance', desc: 'Perbaiki pencahayaan, kontras (CLAHE) & warna alami secara otomatis' },
-  { value: 'grayscale', label: 'Grayscale', desc: 'Dokumen abu-abu jernih dengan detail pensil & fotokopi yang tajam' },
-  { value: 'bw', label: 'Black & White', desc: 'Hitam putih adaptif (Sauvola) tajam dengan latar bersih' },
+  { value: 'ai_clean', label: 'Document Clear', desc: 'Untuk surat, formulir & fotokopi: kertas paling putih, teks paling tegas, bayangan hilang' },
+  { value: 'magic', label: 'Magic Color', desc: 'Kertas putih bersih dengan warna stempel, tanda tangan & foto yang hidup' },
+  { value: 'color', label: 'Auto Enhance', desc: 'Cahaya merata tanpa bayangan, kertas dan warna tetap alami' },
+  { value: 'grayscale', label: 'Grayscale', desc: 'Abu-abu bersih, pensil dan foto tetap terbaca' },
+  { value: 'bw', label: 'Black & White', desc: 'Teks hitam pekat di kertas putih, hemat tinta saat dicetak' },
   { value: 'none', label: 'Original', desc: 'Foto asli hasil crop tanpa enhancement' },
 ];

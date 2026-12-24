@@ -135,8 +135,15 @@ export function DocumentStudio({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       if (cancelled) return;
-      const thumbs = generateFilterPreviews(activePage.image, activePage.options);
-      if (!cancelled) setFilterThumbs(thumbs);
+      setFilterThumbs({});
+      void generateFilterPreviews(
+        activePage.image,
+        activePage.options,
+        (mode, dataUrl) => {
+          if (!cancelled) setFilterThumbs((prev) => ({ ...prev, [mode]: dataUrl }));
+        },
+        () => cancelled,
+      );
     }, 24);
     return () => {
       cancelled = true;
