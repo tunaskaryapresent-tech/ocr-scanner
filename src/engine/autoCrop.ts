@@ -137,6 +137,79 @@ export function detectDocumentCornersFromRgba(
 }
 
 /**
+ * Tells a bordered table on a page from a sheet of paper on a desk. Around a table the surface is the
+ * same paper on both sides of the outline, and there is more text outside it.
+ */
+function isTableInsidePage(canvas: HTMLCanvasElement, quad: DocumentQuad): boolean {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return false;
+  const { width: w, height: h } = canvas;
+  const d = ctx.getImageData(0, 0, w, h).data;
+  const lum = (x: number, y: number) => {
+    const i = (Math.round(y) * w + Math.round(x)) * 4;
+    return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  };
+  const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
+
+  const corners = quad.map((p) => ({ x: p.x * (w - 1), y: p.y * (h - 1) }));
+  const cx = corners.reduce((sum, p) => sum + p.x, 0) / 4;
+  const cy = corners.reduce((sum, p) => sum + p.y, 0) / 4;
+  const offset = Math.max(w, h) * 0.014;
+  let comparable = 0;
+  let similar = 0;
+  let paperOutside = 0;
+  for (let side = 0; side < 4; side++) {
+    const a = corners[side];
+    const b = corners[(side + 1) % 4];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length < 20) return false;
+    let nx = -(b.y - a.y) / length;
+    let ny = (b.x - a.x) / length;
+    if ((cx - a.x) * nx + (cy - a.y) * ny > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const inside: number[] = [];
+    const outside: number[] = [];
+    for (let t = 0.06; t < 0.95; t += 0.02) {
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      const ox = x + nx * offset;
+      const oy = y + ny * offset;
+      if (ox < 0 || oy < 0 || ox > w - 1 || oy > h - 1) continue;
+      outside.push(lum(ox, oy));
+      inside.push(lum(x - nx * offset, y - ny * offset));
+    }
+    if (outside.length < 20) continue;
+    comparable++;
+    // A header fill just inside the outline makes the page look brighter outside, a desk does not
+    const difference = median(outside) - median(inside);
+    if (difference > -13) paperOutside++;
+    if (Math.abs(difference) < 13) similar++;
+  }
+  if (comparable < 3 || paperOutside < 3 || similar < 2) return false;
+
+  // Count small dark marks on light paper outside the outline
+  const isInside = (x: number, y: number) =>
+    corners.every((a, i) => {
+      const b = corners[(i + 1) % 4];
+      const side = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+      const center = (b.x - a.x) * (cy - a.y) - (b.y - a.y) * (cx - a.x);
+      return side * center >= 0 || Math.abs(side) / Math.hypot(b.x - a.x, b.y - a.y) < offset;
+    });
+  let marks = 0;
+  for (let y = 6; y < h - 6; y += 2) {
+    for (let x = 6; x < w - 6; x += 2) {
+      if (isInside(x, y)) continue;
+      const here = lum(x, y);
+      const around = [lum(x, y - 6), lum(x, y + 6), lum(x - 6, y), lum(x + 6, y)];
+      if (around.filter((v) => v - here > 28).length >= 2) marks++;
+    }
+  }
+  return marks >= 25;
+}
+
+/**
  * CamScanner-Grade Hybrid Asynchronous Document Corner Detector:
  * 1. DocCornerNet SimCC Deep Neural Network (30ms warm inference, handles cluttered desks,
  *    white-on-white paper, fingers, close-up shots, skew & colored cards)
@@ -155,9 +228,17 @@ export async function detectDocumentCornersAsync(
     return { quad: FULL_QUAD, detected: false, confidence: 0, method: 'none' };
   }
 
+  const fullPage: AutoDetectResult = {
+    quad: FULL_QUAD,
+    detected: false,
+    confidence: 0,
+    method: 'none',
+  };
+
   // Primary: CamScanner-style Neural Network + Shadow-Lift Retry + WASM Canny
   const neural = await detectDocumentCornersNeural(workCanvas);
   if (neural.detected) {
+    if (isTableInsidePage(workCanvas, neural.quad)) return fullPage;
     return {
       quad: neural.quad,
       detected: true,
@@ -176,7 +257,8 @@ export async function detectDocumentCornersAsync(
   }
 
   // Fallback: Pure-TS Multi-Hypothesis Classical CV at 320px
-  return detectDocumentCorners(img, rotation);
+  const classical = detectDocumentCorners(img, rotation);
+  return classical.detected && isTableInsidePage(workCanvas, classical.quad) ? fullPage : classical;
 }
 
 /**
