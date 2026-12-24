@@ -31,7 +31,6 @@ import {
   Sun,
   Trash2,
   Wrench,
-  Zap,
 } from 'lucide-react';
 import {
   FILTER_OPTIONS,
@@ -91,7 +90,7 @@ export function ToolsView({
             <p>
               {isPro
                 ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'} • Semua 10 alat PDF terbuka`
-                : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini • Aktivasi otomatis via QRIS`}
+                : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dokumen bulan ini`}
             </p>
           </div>
         </div>
@@ -126,26 +125,18 @@ export function ToolsView({
           </button>
         )}
 
-        <div className="kd-pro-sub-btns">
-          {!isPro ? (
-            <button
-              type="button"
-              className="kd-pro-glass-btn"
-              onClick={() => onOpenUpgradeModal()}
-            >
-              <Zap size={14} />
-              <span>
-                Bulanan {formatRupiah(PAYMENT_CONFIG.monthlyPrice)} • Tahunan{' '}
-                {formatRupiah(PAYMENT_CONFIG.yearlyPrice)}
-              </span>
-            </button>
-          ) : (
+        {isPro ? (
+          <div className="kd-pro-sub-btns">
             <button type="button" className="kd-pro-glass-btn" onClick={onOpenBatchCamera}>
               <Layers size={15} />
               <span>Scan Banyak Halaman</span>
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <p className="kd-pro-hero-note">
+            Atau {formatRupiah(PAYMENT_CONFIG.yearlyPrice)}/tahun, bayar lewat QRIS
+          </p>
+        )}
       </div>
 
       <div className="kd-section-heading">
@@ -400,13 +391,17 @@ export function SettingsView({
                   ? `KlikDo ${formatPlanLabel(license.plan)}`
                   : 'Mode Tamu (Gratis)'}
             </h3>
+            {authUser && (
+              <p>
+                {authUser.email.split('@')[0]}
+                <wbr />@{authUser.email.split('@')[1]}
+              </p>
+            )}
             <p>
               {authUser
-                ? `${authUser.email} • ${
-                    isPro
-                      ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
-                      : `Sisa ${usage.remaining}/${usage.limit} dokumen HD bulan ini`
-                  }`
+                ? isPro
+                  ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
+                  : `Sisa ${usage.remaining}/${usage.limit} dokumen HD bulan ini`
                 : `${usage.remaining > 0 ? `Sisa ${usage.remaining}` : 'Kuota habis'} dari ${usage.limit} dokumen HD bulan ini`}
             </p>
           </div>
@@ -441,8 +436,6 @@ export function SettingsView({
               {deviceInfo.runtime} • {deviceInfo.browser}
             </span>
           </div>
-
-          <div className="kd-account-device-divider" aria-hidden="true" />
 
           <div className="kd-account-device-cell">
             <small>ID Perangkat</small>
@@ -483,7 +476,7 @@ export function SettingsView({
             onClick={onOpenUpgradeModal}
           >
             <QrCode size={15} />
-            <span>{isPro ? 'Perpanjang Pro' : 'Upgrade Pro (QRIS)'}</span>
+            <span>{isPro ? 'Perpanjang Pro' : 'Upgrade Pro'}</span>
           </button>
 
           {!authUser ? (
@@ -599,7 +592,7 @@ export function SettingsView({
 
       {/* Official Install PWA & Download Android APK */}
       {deviceInfo.runtime !== 'APK Android' && (
-        <div className="kd-settings-card" style={{ marginTop: '0.85rem' }}>
+        <div className="kd-settings-card">
           {canInstallPwa && (
             <div className="kd-setting-row">
               <div>
@@ -633,7 +626,7 @@ export function SettingsView({
       )}
 
       {/* Official Legal & Support Links */}
-      <div className="kd-settings-card" style={{ marginTop: '0.85rem' }}>
+      <div className="kd-settings-card">
         <button type="button" className="kd-link-row" onClick={() => onOpenLegalDoc('privacy')}>
           <ShieldCheck size={17} />
           <span>Kebijakan Privasi</span>

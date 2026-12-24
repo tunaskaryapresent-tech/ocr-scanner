@@ -445,8 +445,8 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
             <CheckCircle2 size={16} className="cs-teal-icon" />
             <strong>{targetPdf.name}</strong>
             <span>
-              ({formatBytes(targetPdf.size)}
-              {targetPages ? ` • ${targetPages} hal` : ''})
+              {formatBytes(targetPdf.size)}
+              {targetPages ? ` • ${targetPages} hal` : ''}
             </span>
           </div>
           <button
@@ -952,13 +952,13 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
 
             {renderOutputNameInput('.pdf')}
 
-            <div className="kd-level-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+            <div className="kd-level-grid cols-4">
               {(
                 [
                   [0, 'Tetap'],
-                  [90, 'Putar 90°'],
-                  [180, 'Putar 180°'],
-                  [270, 'Putar 270°'],
+                  [90, '90°'],
+                  [180, '180°'],
+                  [270, '270°'],
                 ] as const
               ).map(([deg, label]) => (
                 <button

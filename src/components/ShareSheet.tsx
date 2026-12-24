@@ -311,8 +311,11 @@ export function ShareSheet({
 
         <div className="kd-name-card">
           <div className="kd-name-card-head">
-            <label htmlFor="kd-save-doc-name">Nama Dokumen Sebelum Simpan</label>
-            <span className="kd-name-preview-badge">{safeTitle}.pdf</span>
+            <label htmlFor="kd-save-doc-name">Nama Dokumen</label>
+            {/* The name used when the field is left empty */}
+            {!docTitle.trim() && (
+              <span className="kd-name-preview-badge">{safeTitle}.pdf</span>
+            )}
           </div>
 
           <div className="kd-name-input-wrap">

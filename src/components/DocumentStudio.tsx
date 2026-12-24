@@ -225,7 +225,7 @@ export function DocumentStudio({
               title="Tambah halaman dari kamera"
             >
               <Plus size={13} />
-              <span>+ Hal</span>
+              <span>Halaman</span>
             </button>
 
             <button

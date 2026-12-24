@@ -443,7 +443,7 @@ export function UpgradeProModal({
                 <div className="kd-pay-card">
                   <div className="kd-pay-header">
                     <QrCode size={16} />
-                    <strong>Aktivasi Otomatis via Akun Google</strong>
+                    <strong>Masuk untuk Lanjut</strong>
                     <span className="kd-pay-nominal">{formatRupiah(selectedPrice)}</span>
                   </div>
                   <p className="kd-qris-setup-note">
@@ -471,7 +471,6 @@ export function UpgradeProModal({
                       <strong>{authUser.fullName}</strong>
                       <span>{authUser.email}</span>
                     </div>
-                    <span className="kd-qris-auto-tag">Aktif Otomatis</span>
                   </div>
 
                   <button
