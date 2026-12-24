@@ -1,14 +1,11 @@
 import {
-  FULL_QUAD,
   type DocumentQuad,
   type FilterMode,
   type PreprocessOptions,
 } from '../types/ocr';
 import {
   autoCropDocumentCanvas,
-  detectDocumentCorners,
   detectDocumentCornersAsync,
-  detectDocumentCornersFromRgba,
   prewarmNeuralDocumentDetector,
 } from '../engine/autoCrop';
 import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
@@ -24,14 +21,8 @@ export function prewarmDocumentDetector(): void {
 export async function detectDocumentQuadAsync(
   img: HTMLImageElement,
   rotation: 0 | 90 | 180 | 270 = 0,
-): Promise<{ quad: DocumentQuad; detected: boolean; confidence: number; method: string }> {
-  const res = await detectDocumentCornersAsync(img, rotation);
-  return {
-    quad: res.quad,
-    detected: res.detected,
-    confidence: res.confidence,
-    method: res.method,
-  };
+): Promise<{ quad: DocumentQuad; detected: boolean; confidence: number }> {
+  return detectDocumentCornersAsync(img, rotation);
 }
 
 export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
@@ -42,36 +33,6 @@ export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error('Gagal memuat gambar. Pastikan format file valid.'));
     img.src = src;
   });
-}
-
-export function detectDocumentQuad(
-  img: HTMLImageElement,
-  rotation: 0 | 90 | 180 | 270 = 0,
-): { quad: DocumentQuad; detected: boolean } {
-  const res = detectDocumentCorners(img, rotation);
-  return { quad: res.quad, detected: res.detected };
-}
-
-export function detectDocumentQuadFromVideo(
-  video: HTMLVideoElement,
-  scratchCanvas: HTMLCanvasElement,
-): { quad: DocumentQuad; detected: boolean } {
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
-  if (!vw || !vh) return { quad: FULL_QUAD, detected: false };
-
-  const scale = Math.min(1, 240 / Math.max(vw, vh));
-  const w = Math.max(40, Math.round(vw * scale));
-  const h = Math.max(40, Math.round(vh * scale));
-  scratchCanvas.width = w;
-  scratchCanvas.height = h;
-  const ctx = scratchCanvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return { quad: FULL_QUAD, detected: false };
-
-  ctx.drawImage(video, 0, 0, w, h);
-  const rgba = ctx.getImageData(0, 0, w, h).data;
-  const res = detectDocumentCornersFromRgba(rgba, w, h);
-  return { quad: res.quad, detected: res.detected };
 }
 
 /**
