@@ -17,6 +17,8 @@ export interface AccountMeResponse {
     monthlyExports: number;
     exportMonth: string | null;
   };
+  /** False until the server has the keys for Google Drive backup */
+  driveBackupReady?: boolean;
 }
 
 export interface QrisOrderData {

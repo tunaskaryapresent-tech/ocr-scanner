@@ -2,7 +2,8 @@ import type { ScannedPage } from '../types/ocr';
 import { loadImageFromSource } from './documentScanner';
 
 /**
- * Local document library ("Dokumen Saya"), kept in IndexedDB on this device only.
+ * Local document library ("Dokumen Saya"), kept in IndexedDB on this device.
+ * A copy goes to the user's own Google Drive only if they connect it (driveBackup.ts).
  * - summaries: small rows for the list
  * - contents:  page settings, OCR results and annotations
  * - images:    original page photos, written once per page
@@ -27,7 +28,7 @@ export interface DocumentSnapshot {
   pages: ScannedPage[];
 }
 
-type StoredPage = Omit<ScannedPage, 'image' | 'sourceUrl' | 'sourceBlob'>;
+export type StoredPage = Omit<ScannedPage, 'image' | 'sourceUrl' | 'sourceBlob'>;
 
 interface StoredContent {
   id: string;
@@ -98,6 +99,7 @@ function enqueue<T>(job: () => Promise<T>): Promise<T> {
 }
 
 export async function listDocuments(): Promise<DocumentSummary[]> {
+  await writeQueue;
   const db = await openDb();
   const rows = await result<DocumentSummary[]>(
     db.transaction('summaries').objectStore('summaries').getAll(),
@@ -192,6 +194,57 @@ export async function openDocument(id: string): Promise<ScannedPage[]> {
     throw err;
   }
   return pages;
+}
+
+/** A document as stored, without decoding its photos */
+export interface StoredDocument {
+  summary: DocumentSummary;
+  pages: StoredPage[];
+  photos: Map<string, Blob>;
+}
+
+export async function readStoredDocument(id: string): Promise<StoredDocument | null> {
+  await writeQueue;
+  const db = await openDb();
+  const tx = db.transaction(ALL_STORES);
+  const [summary, content, images] = await Promise.all([
+    result<DocumentSummary | undefined>(tx.objectStore('summaries').get(id)),
+    result<StoredContent | undefined>(tx.objectStore('contents').get(id)),
+    result<StoredImage[]>(tx.objectStore('images').index('docId').getAll(id)),
+  ]);
+  if (!summary || !content) return null;
+  return {
+    summary,
+    pages: content.pages,
+    photos: new Map(images.map((img) => [img.pageId, img.blob])),
+  };
+}
+
+/** Stores a document from a backup, dates included. Returns false if this device has a newer one. */
+export function importDocument({ summary, pages, photos }: StoredDocument): Promise<boolean> {
+  return enqueue(async () => {
+    const db = await openDb();
+    const tx = db.transaction(ALL_STORES, 'readwrite');
+    const done = finished(tx);
+    const images = tx.objectStore('images');
+    const [existing, storedKeys] = await Promise.all([
+      result<DocumentSummary | undefined>(tx.objectStore('summaries').get(summary.id)),
+      result(images.index('docId').getAllKeys(summary.id)),
+    ]);
+    const isNewer = !existing || existing.updatedAt < summary.updatedAt;
+    if (isNewer) {
+      storedKeys.forEach((key) => images.delete(key));
+      photos.forEach((blob, pageId) => {
+        const row: StoredImage = { pageId, docId: summary.id, blob };
+        images.put(row);
+      });
+      const content: StoredContent = { id: summary.id, pages };
+      tx.objectStore('contents').put(content);
+      tx.objectStore('summaries').put(summary);
+    }
+    await done;
+    return isNewer;
+  });
 }
 
 export function deleteDocument(id: string): Promise<void> {

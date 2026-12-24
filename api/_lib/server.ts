@@ -103,6 +103,13 @@ export function getSupabaseAdmin(): SupabaseClient {
   });
 }
 
+/** The Google login client that Supabase also uses. Google Drive backup stays off until both are set. */
+export function getGoogleOAuthClient(): { id: string; secret: string } | null {
+  const id = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const secret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  return id && secret ? { id, secret } : null;
+}
+
 export function getAdminEmailSet(): Set<string> {
   const raw = process.env.ADMIN_EMAILS || '';
   return new Set(

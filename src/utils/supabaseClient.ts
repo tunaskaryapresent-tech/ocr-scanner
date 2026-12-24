@@ -46,12 +46,26 @@ export function getApiBaseUrl(): string {
   return '';
 }
 
-export async function signInWithGoogle(): Promise<void> {
+/** Asks for Google Drive on top of the normal login, for the account that is already signed in */
+export interface DriveAccessRequest {
+  scope: string;
+  email: string;
+}
+
+export async function signInWithGoogle(drive?: DriveAccessRequest): Promise<void> {
   if (!supabase) {
     throw new Error(
       'Login Google belum dikonfigurasi. Tambahkan VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY di Vercel.',
     );
   }
+
+  const googleOptions: { scopes?: string; queryParams: Record<string, string> } = drive
+    ? {
+        scopes: drive.scope,
+        // Google only hands out a refresh token with these two
+        queryParams: { access_type: 'offline', prompt: 'consent', login_hint: drive.email },
+      }
+    : { queryParams: { prompt: 'select_account' } };
 
   const nativeBridge =
     typeof window !== 'undefined'
@@ -66,9 +80,7 @@ export async function signInWithGoogle(): Promise<void> {
       options: {
         redirectTo: 'com.klikdo.scanner://auth-callback',
         skipBrowserRedirect: true,
-        queryParams: {
-          prompt: 'select_account',
-        },
+        ...googleOptions,
       },
     });
     if (error) throw error;
@@ -84,9 +96,7 @@ export async function signInWithGoogle(): Promise<void> {
     provider: 'google',
     options: {
       redirectTo,
-      queryParams: {
-        prompt: 'select_account',
-      },
+      ...googleOptions,
     },
   });
   if (error) throw error;
