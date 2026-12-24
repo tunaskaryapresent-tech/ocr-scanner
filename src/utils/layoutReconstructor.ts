@@ -2,6 +2,8 @@ import type { LayoutAlign, StructuredBlock, StructuredOcrDocument } from '../typ
 import {
   analyzeLayout,
   groupWordsIntoLines,
+  isNoise,
+  takeSideHeadings,
   type LayoutWord,
   type PageFrame,
   type VisualLine,
@@ -117,10 +119,11 @@ async function detectAndCropKopLogo(
  */
 export async function buildStructuredDocument(
   canvas: HTMLCanvasElement,
-  words: LayoutWord[],
+  allWords: LayoutWord[],
   pageLines: PageLines,
   pad: number,
 ): Promise<StructuredOcrDocument> {
+  const words = allWords.filter((w) => !isNoise(w));
   const frame: PageFrame = { left: pad, right: canvas.width - pad };
   const { grids, rules } = pageLines;
   const blocks: StructuredBlock[] = [];
@@ -130,8 +133,10 @@ export async function buildStructuredDocument(
   // Kop surat: a rule in the top third of the page with one to six text lines above it
   const kopRule = rules.find((r) => r.y < pad + (canvas.height - pad * 2) * 0.34);
   const isAboveTables = kopRule && grids.every((g) => g.y0 > kopRule.y);
-  const kopWords =
+  const wordsAboveRule =
     kopRule && isAboveTables ? words.filter((w) => (w.y0 + w.y1) / 2 < kopRule.y) : [];
+  // A title beside an address, as on invoices, is not a centred letterhead
+  const kopWords = takeSideHeadings(wordsAboveRule).headings.length > 0 ? [] : wordsAboveRule;
   const kopLines = groupWordsIntoLines(kopWords);
   if (kopRule && kopLines.length >= 1 && kopLines.length <= 6) {
     const bodyLines = groupWordsIntoLines(words.filter((w) => !kopWords.includes(w)));

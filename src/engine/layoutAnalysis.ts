@@ -39,7 +39,7 @@ function median(values: number[], fallback: number): number {
 }
 
 /** Drops specks that recognizers report as text: leftover border strokes and unreadable single marks. */
-function isNoise(word: LayoutWord): boolean {
+export function isNoise(word: LayoutWord): boolean {
   if (/^[|¦_~`]+$/.test(word.text)) return true;
   return (
     word.confidence < 30 &&
@@ -469,6 +469,23 @@ function lineAlignment(line: VisualLine, frame: PageFrame): LayoutAlign {
   return isCentered && leftMargin > width * 0.07 && rightMargin > width * 0.07 ? 'center' : 'left';
 }
 
+/** Lines that end at the same place but start at different ones, such as a company address on the right. */
+function isRightAligned(lines: VisualLine[], index: number, frame: PageFrame): boolean {
+  const from = frame.left + (frame.right - frame.left) * 0.35;
+  const continues = (a: VisualLine | undefined, b: VisualLine | undefined) =>
+    a !== undefined &&
+    b !== undefined &&
+    Math.min(a.x0, b.x0) > from &&
+    Math.abs(a.x1 - b.x1) < a.height * 0.5 &&
+    b.y0 - a.y1 < a.height * 2;
+  let first = index;
+  let last = index;
+  while (continues(lines[first - 1], lines[first])) first--;
+  while (continues(lines[last], lines[last + 1])) last++;
+  const starts = lines.slice(first, last + 1).map((l) => l.x0);
+  return Math.max(...starts) - Math.min(...starts) > lines[index].height;
+}
+
 /** Turns free text lines into headings and paragraphs, joining lines that were only wrapped. */
 function linesToTextBlocks(
   lines: VisualLine[],
@@ -494,7 +511,7 @@ function linesToTextBlocks(
   };
 
   lines.forEach((line, index) => {
-    const align = lineAlignment(line, frame);
+    const align = isRightAligned(lines, index, frame) ? 'right' : lineAlignment(line, frame);
     const isCaps =
       line.text.length <= 80 && line.text === line.text.toUpperCase() && /[A-Z]{2}/.test(line.text);
     const ratio = line.height / bodyHeight;
@@ -553,6 +570,36 @@ function linesToTextBlocks(
   return blocks;
 }
 
+/** Shadows and paper texture come back as whole lines of low-confidence scraps. */
+function isTrustedLine(line: VisualLine): boolean {
+  const letters = line.words.reduce((n, w) => n + w.text.length, 0);
+  const confidence = line.words.reduce((n, w) => n + w.confidence * w.text.length, 0) / letters;
+  return confidence >= (letters <= 2 ? 80 : letters < 6 ? 60 : 40);
+}
+
+/**
+ * Takes out large headings that stand beside several lines of small text, such as "INVOICE" next to an
+ * address. Sorted by height on the page, such a heading would end up inside one of those lines.
+ */
+export function takeSideHeadings(words: LayoutWord[]): { headings: VisualLine[]; rest: LayoutWord[] } {
+  const typical = median(
+    words.map((w) => w.y1 - w.y0),
+    22,
+  );
+  const isLarge = (w: LayoutWord) => w.y1 - w.y0 >= typical * 1.6;
+  const smallLines = groupWordsIntoLines(words.filter((w) => !isLarge(w)));
+  const headings = groupWordsIntoLines(words.filter(isLarge)).filter((heading) => {
+    if (!/\p{L}{2}/u.test(heading.text)) return false;
+    const beside = smallLines.filter((l) => {
+      const overlap = Math.min(l.y1, heading.y1) - Math.max(l.y0, heading.y0);
+      return overlap > l.height * 0.3 && (l.x0 >= heading.x1 || l.x1 <= heading.x0);
+    });
+    return beside.length >= 2;
+  });
+  const taken = new Set(headings.flatMap((h) => h.words));
+  return { headings, rest: words.filter((w) => !taken.has(w)) };
+}
+
 /**
  * Builds the ordered document blocks for a page from recognized words, table grids and rules.
  * The same code serves Tesseract, ML Kit and the text layer of digital PDFs.
@@ -574,12 +621,9 @@ export function analyzeLayout(
     else freeWords.push(word);
   }
 
-  // Shadows and paper texture come back as whole lines of low-confidence scraps
-  const lines = groupWordsIntoLines(freeWords).filter((line) => {
-    const letters = line.words.reduce((n, w) => n + w.text.length, 0);
-    const confidence = line.words.reduce((n, w) => n + w.confidence * w.text.length, 0) / letters;
-    return confidence >= (letters <= 2 ? 80 : letters < 6 ? 60 : 40);
-  });
+  const { headings, rest } = takeSideHeadings(freeWords);
+  const sideHeadings = headings.filter(isTrustedLine);
+  const lines = groupWordsIntoLines(rest).filter(isTrustedLine);
   const bodyHeight = median(
     lines.map((l) => l.height),
     22,
@@ -588,7 +632,7 @@ export function analyzeLayout(
   const textFrame: PageFrame = {
     left: Math.max(
       frame.left,
-      Math.min(frame.right, ...lines.map((l) => l.x0), ...grids.map((g) => g.x0)),
+      Math.min(frame.right, ...[...lines, ...sideHeadings].map((l) => l.x0), ...grids.map((g) => g.x0)),
     ),
     right: Math.min(
       frame.right,
@@ -606,6 +650,15 @@ export function analyzeLayout(
     const inside = gridWords.get(grid) || [];
     if (inside.length > 0)
       items.push({ y: (grid.y0 + grid.y1) / 2, blocks: [gridToTable(grid, inside)] });
+  }
+
+  for (const heading of sideHeadings) {
+    // It comes before all the lines beside it
+    const beside = lines.filter((l) => l.y1 > heading.y0 && l.y0 < heading.y1);
+    items.push({
+      y: Math.min(heading.y0, ...beside.map((l) => (l.y0 + l.y1) / 2 - 1)),
+      blocks: linesToTextBlocks([heading], textFrame, bodyHeight),
+    });
   }
 
   const breaks = [...grids.map((g) => (g.y0 + g.y1) / 2), ...rules.map((r) => r.y)];
