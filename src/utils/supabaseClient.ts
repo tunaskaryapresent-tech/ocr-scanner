@@ -20,6 +20,16 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
     })
   : null;
 
+/** Whether this device holds a saved login, known at once without waiting for Supabase */
+export function hasStoredSession(): boolean {
+  if (!supabase) return false;
+  try {
+    return Object.keys(localStorage).some((key) => /^sb-.+-auth-token$/.test(key));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Returns same-origin '' on Vercel Web/PWA, or full Vercel API URL when running inside Capacitor Android APK.
  */

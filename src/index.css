@@ -5833,3 +5833,95 @@ textarea {
 
 
 
+
+/* First screen: sign in with Google or go on without an account */
+.kd-welcome {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.75rem;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem
+    max(1.5rem, env(safe-area-inset-bottom));
+  background: radial-gradient(circle at 80% 90%, rgba(25, 103, 255, 0.16), transparent 52%),
+    radial-gradient(circle at 12% 18%, rgba(56, 148, 255, 0.12), transparent 46%), var(--bg);
+}
+
+.kd-welcome-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.kd-welcome-title {
+  margin: 0;
+  font-size: 2.4rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: var(--text);
+}
+
+.kd-welcome-title strong {
+  color: var(--kd-blue);
+  font-weight: 800;
+}
+
+.kd-welcome-actions {
+  width: 100%;
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.kd-welcome .kd-google-btn,
+.kd-welcome-guest {
+  height: 52px;
+  font-size: 0.95rem;
+}
+
+.kd-welcome-guest {
+  width: 100%;
+  border: none;
+  border-radius: 14px;
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.kd-welcome-note,
+.kd-welcome-legal {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.kd-welcome-note {
+  margin-top: 0.35rem;
+}
+
+.kd-welcome-legal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.kd-welcome-legal button {
+  padding: 0.4rem 0;
+  border: none;
+  background: none;
+  font-weight: 700;
+  color: var(--kd-blue);
+  cursor: pointer;
+}
+
+.kd-welcome .kd-splash-tagline {
+  color: var(--text-muted);
+}

@@ -10,6 +10,7 @@ const HISTORY_KEY = 'scanringan_ocr_history_v1';
 const FILTER_KEY = 'klikdo_default_filter_v1';
 const LANGUAGE_KEY = 'klikdo_ocr_language_v1';
 const THEME_KEY = 'scanringan_ocr_theme_v1';
+const WELCOME_KEY = 'klikdo_welcome_done_v1';
 export const MAX_HISTORY_ITEMS = 20;
 
 export function loadHistory(): ScanHistoryItem[] {
@@ -85,3 +86,12 @@ export const saveDefaultFilter = (filter: FilterMode) => saveOption(FILTER_KEY, 
 export const loadOcrLanguage = () =>
   loadOption<OcrLanguage>(LANGUAGE_KEY, LANGUAGE_OPTIONS, 'ind+eng');
 export const saveOcrLanguage = (language: OcrLanguage) => saveOption(LANGUAGE_KEY, language);
+
+export function loadWelcomeDone(): boolean {
+  try {
+    return localStorage.getItem(WELCOME_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+export const saveWelcomeDone = () => saveOption(WELCOME_KEY, '1');

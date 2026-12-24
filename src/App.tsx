@@ -25,6 +25,7 @@ import { SmartPdfToolsModal, type SmartPdfToolType } from './components/SmartPdf
 import { FOUND_QUAD_MS, ScanProgressOverlay, type ScanJob } from './components/ScanProgressOverlay';
 import { SettingsView, ToolsView } from './components/ToolsAndSettings';
 import { UpgradeProModal } from './components/UpgradeProModal';
+import { WelcomeView } from './components/WelcomeView';
 import {
   type DocumentQuad,
   type FilterMode,
@@ -74,6 +75,7 @@ import {
 } from './utils/licenseManager';
 import {
   handleNativeAuthCallback,
+  hasStoredSession,
   signInWithGoogle,
   signOutGoogle,
   supabase,
@@ -93,10 +95,12 @@ import {
   loadHistory,
   loadOcrLanguage,
   loadTheme,
+  loadWelcomeDone,
   saveDefaultFilter,
   saveHistory,
   saveOcrLanguage,
   saveTheme,
+  saveWelcomeDone,
 } from './utils/storage';
 
 type MainTab = 'home' | 'files' | 'tools' | 'settings';
@@ -168,6 +172,13 @@ export default function App() {
   const [authUser, setAuthUser] = useState<KlikDoAuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(supabase));
   const [authBusy, setAuthBusy] = useState(false);
+  // The sign-in choice is asked once per device; anyone already signed in never sees it
+  const [welcomeDone, setWelcomeDone] = useState<boolean>(
+    () => loadWelcomeDone() || hasStoredSession(),
+  );
+  const [returnedFromGoogle] = useState<boolean>(() =>
+    new URLSearchParams(window.location.search).has('code'),
+  );
   const [license, setLicense] = useState<LicenseStatus>(() => loadCachedLicense());
   const [usage, setUsage] = useState<MonthlyUsage>(() => getMonthlyUsage());
   const [upgradeModal, setUpgradeModal] = useState<{
@@ -201,6 +212,15 @@ export default function App() {
       window.clearTimeout(t);
     };
   }, []);
+
+  const finishWelcome = useCallback(() => {
+    saveWelcomeDone();
+    setWelcomeDone(true);
+  }, []);
+
+  useEffect(() => {
+    if (authUser) finishWelcome();
+  }, [authUser, finishWelcome]);
 
   const syncCloudAccount = useCallback(async () => {
     if (!supabase) {
@@ -1259,7 +1279,16 @@ export default function App() {
         }}
       />
 
-      {screen === 'main' && (
+      {screen === 'main' && !welcomeDone && (
+        <WelcomeView
+          authBusy={authBusy || (returnedFromGoogle && authLoading)}
+          onSignInGoogle={() => void handleSignInGoogle()}
+          onContinueAsGuest={finishWelcome}
+          onOpenLegal={setLegalDoc}
+        />
+      )}
+
+      {screen === 'main' && welcomeDone && (
         <div className="kd-shell">
           {/* Desktop Sidebar matching KlikDo Blue & White theme */}
           <aside className="kd-sidebar" aria-label="Navigasi utama">
