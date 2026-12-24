@@ -37,7 +37,7 @@ import { printCardSheet, printPdfInApp, saveDownloadedBlob, shareFileBlob } from
 import { CameraModal } from './CameraModal';
 import { CropEditorOverlay } from './CropEditorOverlay';
 
-type PhotoSource = 'camera' | 'gallery' | 'scanner';
+type PhotoSource = 'camera' | 'gallery';
 
 interface CardSide {
   image: HTMLImageElement;
@@ -51,17 +51,9 @@ interface CardSide {
 
 type Sides = [CardSide | null, CardSide | null];
 
-/** Receives the pages of Google's scanner in the Android app */
-export interface NativeScanTarget {
-  onFiles: (files: File[]) => void;
-  onFail: () => void;
-}
-
 interface IdCardSheetProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Opens Google's scanner; false when this device does not have it */
-  onNativeScan: (pageLimit: number, target: NativeScanTarget) => boolean;
   onNotify: (msg: string, systemTitle?: string) => void;
 }
 
@@ -94,10 +86,9 @@ async function readSide(file: File, source: PhotoSource, mode: CardColorMode): P
       quad: FULL_QUAD,
     };
 
-    // Google's scanner has cropped already, and a picture from the gallery can be just the card
+    // A picture from the gallery can be just the card
     let options = whole;
-    let cropped =
-      source !== 'camera' && isCardRatio(croppedRatio(image, whole), source === 'scanner' ? 0.12 : 0.03);
+    let cropped = source === 'gallery' && isCardRatio(croppedRatio(image, whole), 0.03);
     if (!cropped) {
       const found = await detectDocumentQuadAsync(image);
       const candidate = { ...whole, quad: found.quad };
@@ -118,7 +109,7 @@ async function readSide(file: File, source: PhotoSource, mode: CardColorMode): P
  * Puts the front and back of a KTP, SIM or bank card on one A4 page at their real size. The photos stay in
  * memory only: they are not added to Dokumen Saya and are gone once the app is closed.
  */
-export function IdCardSheet({ isOpen, onClose, onNativeScan, onNotify }: IdCardSheetProps) {
+export function IdCardSheet({ isOpen, onClose, onNotify }: IdCardSheetProps) {
   const galleryRef = useRef<HTMLInputElement | null>(null);
   const [sides, setSides] = useState<Sides>([null, null]);
   const [mode, setMode] = useState<CardColorMode>('color');
@@ -190,11 +181,7 @@ export function IdCardSheet({ isOpen, onClose, onNativeScan, onNotify }: IdCardS
   const takePhotos = (targets: number[]) => {
     setError(null);
     setWanted(targets);
-    const started = onNativeScan(targets.length, {
-      onFiles: (files) => void addPhotos(files, targets, 'scanner'),
-      onFail: () => setIsCameraOpen(true),
-    });
-    if (!started) setIsCameraOpen(true);
+    setIsCameraOpen(true);
   };
 
   const pickPhotos = (targets: number[]) => {

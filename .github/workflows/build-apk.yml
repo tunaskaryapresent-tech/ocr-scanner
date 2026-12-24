@@ -83,13 +83,6 @@ jobs:
             const fs = require("fs");
             const p = process.argv[1];
             let g = fs.readFileSync(p, "utf8");
-            if (!g.includes("play-services-mlkit-document-scanner")) {
-              g = g.replace(
-                "dependencies {",
-                "dependencies {\n    implementation \"com.google.android.gms:play-services-mlkit-document-scanner:16.0.0\""
-              );
-              fs.writeFileSync(p, g);
-            }
             if (!g.includes("com.google.mlkit:text-recognition")) {
               g = g.replace(
                 "dependencies {",
@@ -105,14 +98,6 @@ jobs:
 
           import android.Manifest;
           import androidx.activity.OnBackPressedCallback;
-          import androidx.activity.result.ActivityResultLauncher;
-          import androidx.activity.result.IntentSenderRequest;
-          import androidx.activity.result.contract.ActivityResultContracts;
-          import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions;
-          import com.google.mlkit.vision.documentscanner.GmsDocumentScanning;
-          import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult;
-          import java.io.ByteArrayOutputStream;
-          import java.io.InputStream;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
           import android.app.PendingIntent;
@@ -163,25 +148,12 @@ jobs:
               private static final int PERM_REQ_CODE = 1001;
               private static final String NOTIF_CHANNEL_ID = "klikdo_alerts";
               private TextRecognizer mlKitRecognizer;
-              private ActivityResultLauncher<IntentSenderRequest> scanLauncher;
               private String pendingAuthUrl = "";
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   mlKitRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-                  scanLauncher = registerForActivityResult(
-                          new ActivityResultContracts.StartIntentSenderForResult(),
-                          res -> {
-                              GmsDocumentScanningResult scan =
-                                      GmsDocumentScanningResult.fromActivityResultIntent(res.getData());
-                              if (res.getResultCode() != RESULT_OK || scan == null || scan.getPages() == null) {
-                                  emit("window.dispatchEvent(new Event('klikdo-scan-cancelled'))");
-                                  return;
-                              }
-                              new Thread(() -> sendPages(scan.getPages())).start();
-                          });
-
                   List<String> needed = new ArrayList<>();
                   if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                           != PackageManager.PERMISSION_GRANTED) {
@@ -354,24 +326,6 @@ jobs:
                   runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
               }
 
-              private void sendPages(List<GmsDocumentScanningResult.Page> pages) {
-                  try {
-                      emit("window.__klikdoPages=[]");
-                      for (GmsDocumentScanningResult.Page page : pages) {
-                          try (InputStream in = getContentResolver().openInputStream(page.getImageUri());
-                               ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                              byte[] buf = new byte[16384];
-                              int n;
-                              while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                              emit("window.__klikdoPages.push('" + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP) + "')");
-                          }
-                      }
-                      emit("window.dispatchEvent(new Event('klikdo-scan'))");
-                  } catch (Exception e) {
-                      emit("window.dispatchEvent(new Event('klikdo-scan-failed'))");
-                  }
-              }
-
               @Override
               public void onDestroy() {
                   if (mlKitRecognizer != null) {
@@ -440,30 +394,6 @@ jobs:
                           } catch (Exception e) {
                               showError("Gagal mencetak: " + e.getMessage());
                           }
-                      });
-                  }
-
-                  @JavascriptInterface
-                  public void scanDocument() {
-                      scanDocumentWithLimit(1);
-                  }
-
-                  @JavascriptInterface
-                  public void scanDocumentWithLimit(int pageLimit) {
-                      final int clamped = Math.max(1, Math.min(20, pageLimit));
-                      runOnUiThread(() -> {
-                          GmsDocumentScannerOptions options = new GmsDocumentScannerOptions.Builder()
-                                  .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-                                  .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-                                  .setGalleryImportAllowed(true)
-                                  .setPageLimit(clamped)
-                                  .build();
-                          GmsDocumentScanning.getClient(options)
-                                  .getStartScanIntent(MainActivity.this)
-                                  .addOnSuccessListener(sender ->
-                                          scanLauncher.launch(new IntentSenderRequest.Builder(sender).build()))
-                                  .addOnFailureListener(e ->
-                                          emit("window.dispatchEvent(new Event('klikdo-scan-failed'))"));
                       });
                   }
 
@@ -638,3 +568,35 @@ jobs:
             - Semua hasil PDF, JPG, Word (`.docx`), dan Excel (`.xlsx`) tersimpan otomatis ke folder **Downloads/KlikDo/**.
           files: KlikDo.apk
           make_latest: true
+
+  # SEMENTARA: uji kamera di emulator, dihapus sebelum digabung
+  emulator-test:
+    needs: build-apk
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: KlikDo-APK
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          mkdir -p /tmp/pw out && cd /tmp/pw && npm init -y >/dev/null && npm i playwright-core@1.55 >/dev/null
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
+          script: node tmp-emulator-test.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-out
+          path: out

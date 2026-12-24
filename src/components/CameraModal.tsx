@@ -6,10 +6,53 @@ import {
   Image as ImageIcon,
   Check,
   Trash2,
+  Flashlight,
+  FlashlightOff,
   Focus,
   Zap,
 } from 'lucide-react';
 import { analyzeVideoFrameFocusAndMotion } from '../engine/cameraFocusAnalyzer';
+
+const IS_ANDROID = /android/i.test(navigator.userAgent);
+/** Android gives photos as small as the preview unless asked. Pages are processed at up to 2600 px. */
+const PHOTO_SIZE = { width: 3264, height: 2448 };
+/** Some phones never answer a photo request; the preview frame is used then */
+const PHOTO_TIMEOUT_MS = 6000;
+
+interface PhotoRange {
+  min: number;
+  max: number;
+}
+
+interface PhotoCapabilities {
+  imageWidth?: PhotoRange;
+  imageHeight?: PhotoRange;
+}
+
+interface PhotoTaker {
+  takePhoto: (settings?: { imageWidth: number; imageHeight: number }) => Promise<Blob>;
+  getPhotoCapabilities: () => Promise<PhotoCapabilities>;
+}
+
+function photoTakerFor(track: MediaStreamTrack): PhotoTaker | null {
+  const Ctor = (window as unknown as { ImageCapture?: new (t: MediaStreamTrack) => PhotoTaker })
+    .ImageCapture;
+  try {
+    return Ctor ? new Ctor(track) : null;
+  } catch {
+    return null;
+  }
+}
+
+function photoSettingsFrom({ imageWidth, imageHeight }: PhotoCapabilities) {
+  if (!IS_ANDROID || !imageWidth?.max || !imageHeight?.max) return undefined;
+  const within = (size: number, range: PhotoRange) =>
+    Math.max(range.min, Math.min(range.max, size));
+  return {
+    imageWidth: within(PHOTO_SIZE.width, imageWidth),
+    imageHeight: within(PHOTO_SIZE.height, imageHeight),
+  };
+}
 
 export type CameraCaptureMode = 'document' | 'batch';
 
@@ -55,6 +98,8 @@ export function CameraModal({
   const cooldownUntilRef = useRef(0);
   const capturingRef = useRef(false);
   const isOpenRef = useRef(isOpen);
+  const photoTakerRef = useRef<PhotoTaker | null>(null);
+  const photoSettingsRef = useRef<ReturnType<typeof photoSettingsFrom>>(undefined);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [captureMode, setCaptureMode] = useState<CameraCaptureMode>(
@@ -66,6 +111,10 @@ export function CameraModal({
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
+  /** Null when this camera has no light */
+  const [isTorchOn, setIsTorchOn] = useState<boolean | null>(null);
+  /** Counts restarts of the camera */
+  const [startCount, setStartCount] = useState(0);
   const [autoShutter, setAutoShutter] = useState(false);
   const [autoHint, setAutoHint] = useState<{
     state: 'idle' | 'blurry' | 'moving' | 'locking' | 'waiting_turn';
@@ -100,6 +149,9 @@ export function CameraModal({
     let cancelled = false;
     setError(null);
     setIsReady(false);
+    setIsTorchOn(null);
+    photoTakerRef.current = null;
+    photoSettingsRef.current = undefined;
 
     async function startCamera() {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -132,6 +184,19 @@ export function CameraModal({
         }
 
         streamRef.current = stream;
+        const track = stream.getVideoTracks()[0];
+        const photoTaker = photoTakerFor(track);
+        photoTakerRef.current = photoTaker;
+        photoTaker
+          ?.getPhotoCapabilities()
+          .then((caps) => {
+            if (cancelled) return;
+            photoSettingsRef.current = photoSettingsFrom(caps);
+            const { torch } = track.getCapabilities() as MediaTrackCapabilities & { torch?: boolean };
+            setIsTorchOn(torch ? false : null);
+          })
+          .catch(() => undefined);
+
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(() => {});
@@ -147,7 +212,9 @@ export function CameraModal({
         if (cancelled) return;
         const msg =
           err instanceof Error && err.name === 'NotAllowedError'
-            ? 'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser Anda.'
+            ? window.KlikDoAndroid
+              ? 'Izin kamera ditolak. Buka Pengaturan HP > Aplikasi > KlikDo > Izin, lalu izinkan Kamera.'
+              : 'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser Anda.'
             : 'Tidak dapat membuka kamera. Pastikan kamera tidak sedang digunakan aplikasi lain.';
         setError(msg);
       }
@@ -162,7 +229,33 @@ export function CameraModal({
         streamRef.current = null;
       }
     };
-  }, [isOpen, facingMode]);
+  }, [isOpen, facingMode, startCount]);
+
+  // Android ends the camera while the app is in the background, for example during the gallery picker
+  useEffect(() => {
+    if (!isOpen) return;
+    const onVisible = () => {
+      const track = streamRef.current?.getVideoTracks()[0];
+      if (document.visibilityState === 'visible' && track?.readyState === 'ended') {
+        setStartCount((n) => n + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [isOpen]);
+
+  const handleToggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: !isTorchOn } as MediaTrackConstraintSet],
+      });
+      setIsTorchOn(!isTorchOn);
+    } catch {
+      setIsTorchOn(null);
+    }
+  };
 
   const handleCapture = useCallback(async () => {
     const video = videoRef.current;
@@ -198,15 +291,13 @@ export function CameraModal({
       }
     };
 
-    // Try full-resolution native sensor capture via ImageCapture if supported (crisper on Android Chrome!)
-    const track = streamRef.current?.getVideoTracks()?.[0];
-    const ImageCaptureCtor = (window as unknown as {
-      ImageCapture?: new (t: MediaStreamTrack) => { takePhoto: () => Promise<Blob> };
-    }).ImageCapture;
-    if (track && ImageCaptureCtor) {
+    // A photo from the camera sensor is much sharper than a frame of the preview
+    if (photoTakerRef.current) {
       try {
-        const ic = new ImageCaptureCtor(track);
-        const photoBlob = await ic.takePhoto();
+        const photoBlob = await Promise.race([
+          photoTakerRef.current.takePhoto(photoSettingsRef.current),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), PHOTO_TIMEOUT_MS)),
+        ]);
         if (photoBlob && photoBlob.size > 1024) {
           finalizeBlob(photoBlob);
           return;
@@ -403,15 +494,29 @@ export function CameraModal({
           </span>
         </button>
 
-        <button
-          type="button"
-          className="kd-cam-circle-btn"
-          onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
-          disabled={Boolean(error)}
-          aria-label="Ganti kamera"
-        >
-          <RefreshCw size={18} />
-        </button>
+        <div className="kd-cam-top-right">
+          {isTorchOn !== null && (
+            <button
+              type="button"
+              className={`kd-cam-circle-btn ${isTorchOn ? 'active' : ''}`}
+              onClick={() => void handleToggleTorch()}
+              disabled={isCapturing}
+              aria-label="Lampu"
+              aria-pressed={isTorchOn}
+            >
+              {isTorchOn ? <Flashlight size={18} /> : <FlashlightOff size={18} />}
+            </button>
+          )}
+          <button
+            type="button"
+            className="kd-cam-circle-btn"
+            onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
+            disabled={Boolean(error)}
+            aria-label="Ganti kamera"
+          >
+            <RefreshCw size={18} />
+          </button>
+        </div>
       </div>
 
       {/* Calm, Distraction-Free Camera Viewport (Auto-Crop runs automatically AFTER capture) */}
@@ -423,6 +528,14 @@ export function CameraModal({
             <button
               type="button"
               className="kd-btn kd-btn-primary"
+              onClick={() => setStartCount((n) => n + 1)}
+            >
+              <RefreshCw size={16} />
+              <span>Coba Lagi</span>
+            </button>
+            <button
+              type="button"
+              className="cs-btn cs-btn-secondary"
               onClick={() => galleryInputRef.current?.click()}
             >
               <ImageIcon size={16} />
