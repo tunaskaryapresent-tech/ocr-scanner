@@ -5,7 +5,7 @@ import type { DocumentQuad, Point2D } from '../types/ocr';
  *
  * The neural detector finds the sheet but is only accurate to a few percent, and it guesses when the sheet
  * runs out of the frame. Here its corners are only a starting point: straight edges are collected from the
- * photo, combined into quads, and a quad is accepted only when every side is backed by an edge with a
+ * photo, combined into quads, and the quad is chosen whose sides are best backed by an edge with a
  * different surface on its two sides. All coordinates are pixels, because angles measured in 0..1
  * coordinates are wrong for photos that are not square.
  */
@@ -25,7 +25,9 @@ interface Line {
 
 export interface PaperFit {
   quad: DocumentQuad;
-  /** 0.5..1, how sure the choice of this outline is */
+  /** Around 0 the outline is right about half of the time, from 1 it is almost always right */
+  trust: number;
+  /** The same as a probability */
   confidence: number;
 }
 
@@ -450,26 +452,23 @@ interface Candidate {
 /**
  * Weights of the measurements in `rate`, from logistic fits on about 2500 labelled photos: SmartDoc 2015 phone
  * photos, and documents, receipts and cards pasted on photos of desks and held up in front of people. The first set picks the best outline
- * of a photo, the second decides whether that outline is good enough to crop. Refit both when a measurement
+ * of a photo, the second says how sure that choice is. Refit both when a measurement
  * changes.
  */
 const CHOICE_WEIGHTS = [
   5.464, 12.064, 8.972, 14.227, 1.105, 0.329, -0.347, 4.824, 3.177, 8.202, -9.449, 0.555,
   3.107, 3.641, 3.886, -1.144, -2.46, 0.474,
 ];
-const ACCEPT_WEIGHTS = [
+const TRUST_WEIGHTS = [
   2.243, 6.854, 5.284, 6.903, 0.725, 0.298, 0.24, -0.972, -0.257, 3.169, -0.121, 1.802,
   4.706, 5.554, 3.104, -1.704, -0.073, 1.193,
 ];
-const ACCEPT_BIAS = -26.104;
-/** Higher crops fewer photos and makes fewer wrong crops */
-const ACCEPT_LEVEL = 1.05;
+const TRUST_BIAS = -26.104;
 
 /** What is known about a candidate outline, in the order of the weights */
 export interface RatedOutline {
   corners: Point2D[];
   features: number[];
-  frameSides: number;
 }
 
 const byValue = (a: number, b: number) => a - b;
@@ -493,7 +492,6 @@ function rate(field: EdgeField, c: Candidate): RatedOutline {
   const frameSides = c.sides.filter((s) => s.frame >= 0).length;
   return {
     corners: c.corners,
-    frameSides,
     features: [
       cover[0],
       cover[1],
@@ -628,26 +626,10 @@ export function ratePaperOutlines(
   return found.slice(0, 120).map((c) => rate(fields[0], c));
 }
 
-/** A side cut by the frame is not parallel to the sheet when the photo is tilted, and would skew the page */
-function isSkewedByFrame(outline: RatedOutline): boolean {
-  if (outline.frameSides === 0) return false;
-  const q = outline.corners;
-  const angle = (i: number) => {
-    const a = q[i];
-    const b = q[(i + 1) % 4];
-    return Math.atan2(b.y - a.y, b.x - a.x);
-  };
-  const between = (i: number) => {
-    const turn = Math.abs(angle(i) - angle(i + 2)) % (2 * Math.PI);
-    return Math.abs(turn - Math.PI);
-  };
-  return Math.max(between(0), between(1)) > (12 * Math.PI) / 180;
-}
-
 const weigh = (features: number[], weights: number[]) =>
   features.reduce((sum, v, i) => sum + v * weights[i], 0);
 
-/** Best outline of the sheet, or null when no outline is convincing enough to crop */
+/** Best outline of the sheet, or null when no four edges form one. `trust` says how convincing it is. */
 export function fitPaperEdges(
   rgba: Uint8ClampedArray,
   w: number,
@@ -663,12 +645,12 @@ export function fitPaperEdges(
       bestScore = score;
     }
   }
-  if (!best || isSkewedByFrame(best)) return null;
-  const trust = weigh(best.features, ACCEPT_WEIGHTS) + ACCEPT_BIAS;
-  if (trust < ACCEPT_LEVEL) return null;
+  if (!best) return null;
+  const trust = weigh(best.features, TRUST_WEIGHTS) + TRUST_BIAS;
   const unit = (v: number, size: number) => Math.max(0, Math.min(1, v / (size - 1)));
   return {
     quad: best.corners.map((p) => ({ x: unit(p.x, w), y: unit(p.y, h) })) as DocumentQuad,
+    trust,
     confidence: 1 / (1 + Math.exp(-trust)),
   };
 }

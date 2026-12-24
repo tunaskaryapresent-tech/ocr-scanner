@@ -14,43 +14,118 @@ function getMlAssetBaseUrl(): string {
   return '/ml-scanner/';
 }
 
-let prewarmPromise: Promise<void> | null = null;
+interface DetectorFiles {
+  scanic: typeof import('scanic');
+  modelBytes: Uint8Array;
+  wasmUrl: string;
+  runtimeUrl: string;
+}
+
+const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+/** Downloads a file completely, trying again when the connection drops or stalls */
+async function download(name: string): Promise<ArrayBuffer> {
+  for (let attempt = 1; ; attempt++) {
+    const stalled = new AbortController();
+    let timer = 0;
+    // Slow is fine, as long as something keeps coming in
+    const alive = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => stalled.abort(), 30000);
+    };
+    try {
+      alive();
+      const res = await fetch(`${getMlAssetBaseUrl()}${name}`, { signal: stalled.signal });
+      if (!res.ok || !res.body) throw new Error(`${name}: HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const chunks: BlobPart[] = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        alive();
+      }
+      return await new Blob(chunks).arrayBuffer();
+    } catch (err) {
+      if (attempt >= 4 || !navigator.onLine) throw err;
+      await wait(500 * 2 ** attempt);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+let filesPromise: Promise<DetectorFiles> | null = null;
 
 /**
- * Lazily pre-warms the DocCornerNet SimCC neural network (1.88 MB .ort + 1.49 MB custom WASM)
- * in the background so auto-crop runs in ~30ms the instant a photo is captured or imported!
+ * Downloads the network and its runtime (3.4 MB). They are handed over from memory, because the runtime stays
+ * broken until the page is reloaded once it fails to download a file by itself.
  */
+export function downloadNeuralDocumentDetector(): Promise<DetectorFiles> {
+  filesPromise ??= Promise.all([
+    import('scanic'),
+    download('doccornernet_lean.ort'),
+    download('ort-wasm-simd-threaded.wasm'),
+    download('ort-wasm-simd-threaded.mjs'),
+  ])
+    .then(([scanic, model, wasm, runtime]) => ({
+      scanic,
+      modelBytes: new Uint8Array(model),
+      wasmUrl: URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })),
+      runtimeUrl: URL.createObjectURL(new Blob([runtime], { type: 'text/javascript' })),
+    }))
+    .catch((err) => {
+      // The next photo tries again
+      filesPromise = null;
+      throw err;
+    });
+  return filesPromise;
+}
+
+async function runNetwork(canvas: HTMLCanvasElement) {
+  const { scanic, modelBytes, wasmUrl, runtimeUrl } = await downloadNeuralDocumentDetector();
+  return scanic.scanDocument(canvas, {
+    mode: 'detect',
+    detector: 'ml',
+    ml: {
+      modelBytes,
+      // Passed on as is to ONNX Runtime, which also takes one address per file
+      wasmPaths: { wasm: wasmUrl, mjs: runtimeUrl } as unknown as string,
+      numThreads: 1,
+      minScore: 0,
+    },
+  });
+}
+
+let prewarmPromise: Promise<void> | null = null;
+
+/** Starts the network in the background, so that the first photo does not have to wait for it */
 export function prewarmNeuralDocumentDetector(): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
-  if (!prewarmPromise) {
-    prewarmPromise = (async () => {
-      try {
-        const { scanDocument } = await import('scanic');
-        // Tiny 64x64 warmup canvas initializes the ONNX Runtime WASM session once
-        const tiny = document.createElement('canvas');
-        tiny.width = 64;
-        tiny.height = 64;
-        const ctx = tiny.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, 64, 64);
-        }
-        await scanDocument(tiny, {
-          mode: 'detect',
-          detector: 'ml',
-          ml: {
-            assetBaseUrl: getMlAssetBaseUrl(),
-            numThreads: 1,
-            minScore: 0.45,
-          },
-        });
-      } catch {
-        // Silently allow fallback if WASM/ML fails to prewarm
-        prewarmPromise = null;
+  prewarmPromise ??= (async () => {
+    try {
+      const tiny = document.createElement('canvas');
+      tiny.width = 64;
+      tiny.height = 64;
+      const ctx = tiny.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, 64, 64);
       }
-    })();
-  }
+      await runNetwork(tiny);
+    } catch {
+      prewarmPromise = null;
+    }
+  })();
   return prewarmPromise;
+}
+
+/** How long a photo waits for the network. After that its edges are searched without it. */
+const NETWORK_WAIT_MS = 10000;
+
+async function isNetworkReady(): Promise<boolean> {
+  const giveUp = wait(NETWORK_WAIT_MS).then(() => false);
+  return Promise.race([prewarmNeuralDocumentDetector().then(() => prewarmPromise !== null), giveUp]);
 }
 
 /**
@@ -134,12 +209,7 @@ async function askNetwork(
   canvas: HTMLCanvasElement,
   region: Region,
 ): Promise<{ quad: DocumentQuad; score: number } | null> {
-  const { scanDocument } = await import('scanic');
-  const res = await scanDocument(canvas, {
-    mode: 'detect',
-    detector: 'ml',
-    ml: { assetBaseUrl: getMlAssetBaseUrl(), numThreads: 1, modelFetchTimeoutMs: 15000, minScore: 0 },
-  });
+  const res = await runNetwork(canvas);
   const c = res.corners;
   if (!c) return null;
   const quad = [c.topLeft, c.topRight, c.bottomRight, c.bottomLeft].map((p) => ({
@@ -177,15 +247,18 @@ function closerLooks(aspect: number): Region[] {
 }
 
 export const PRESENT = 0.5;
-const POSSIBLE = 0.2;
+const POSSIBLE = 0.02;
 
 /**
  * Asks DocCornerNet whether there is a document and roughly where. The network sees the photo at 224x224,
  * so it is asked again on the part around its first answer, where the sheet is larger.
- * Returns null when there is no document in the photo or the network could not be loaded.
+ * Returns null when there is no document in the photo, and 'unavailable' when the network could not be used.
  */
-export async function locateDocumentNeural(source: HTMLCanvasElement): Promise<NeuralGuess | null> {
+export async function locateDocumentNeural(
+  source: HTMLCanvasElement,
+): Promise<NeuralGuess | null | 'unavailable'> {
   try {
+    if (!(await isNetworkReady())) return 'unavailable';
     let first = await askNetwork(cutRegion(source, WHOLE_PHOTO, 640), WHOLE_PHOTO);
     if (!first || first.score < PRESENT) {
       const lifted = await askNetwork(
@@ -210,6 +283,6 @@ export async function locateDocumentNeural(source: HTMLCanvasElement): Promise<N
     }
     return { quads, score: first.score };
   } catch {
-    return null;
+    return 'unavailable';
   }
 }
