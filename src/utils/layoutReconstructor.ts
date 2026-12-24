@@ -4,6 +4,7 @@ import {
   groupWordsIntoLines,
   isNoise,
   takeSideHeadings,
+  withoutDrawings,
   type LayoutWord,
   type PageFrame,
   type VisualLine,
@@ -123,7 +124,7 @@ export async function buildStructuredDocument(
   pageLines: PageLines,
   pad: number,
 ): Promise<StructuredOcrDocument> {
-  const words = allWords.filter((w) => !isNoise(w));
+  const words = withoutDrawings(allWords.filter((w) => !isNoise(w)));
   const frame: PageFrame = { left: pad, right: canvas.width - pad };
   const { grids, rules } = pageLines;
   const blocks: StructuredBlock[] = [];

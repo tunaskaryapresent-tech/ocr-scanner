@@ -47,6 +47,20 @@ export function isNoise(word: LayoutWord): boolean {
   );
 }
 
+/** Drops logos and drawings that were read as a few odd characters, such as "(A;", much taller than the text. */
+export function withoutDrawings(words: LayoutWord[]): LayoutWord[] {
+  const typical = median(
+    words.map((w) => w.y1 - w.y0),
+    22,
+  );
+  return words.filter(
+    (w) =>
+      w.y1 - w.y0 < typical * 2.2 ||
+      w.confidence >= 85 ||
+      /[\p{L}\d]{2}/u.test(w.text),
+  );
+}
+
 function makeLine(words: LayoutWord[]): VisualLine {
   const sorted = [...words].sort((a, b) => a.x0 - b.x0);
   const heights = sorted.map((w) => w.y1 - w.y0).sort((a, b) => a - b);
