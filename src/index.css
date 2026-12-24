@@ -4128,6 +4128,103 @@ textarea {
   background: linear-gradient(135deg, #2b86ff, #1967ff);
 }
 
+/* === PHOTO PROCESSING SCREEN (between the camera and the editor) === */
+.kd-scan-progress {
+  position: fixed;
+  inset: 0;
+  z-index: 115;
+  background: #070b14;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+
+.kd-scan-progress-close {
+  position: absolute;
+  top: max(0.85rem, env(safe-area-inset-top));
+  left: 1rem;
+  z-index: 1;
+}
+
+.kd-scan-progress-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4.2rem 1.1rem 1rem;
+}
+
+.kd-scan-progress-photo {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.kd-scan-progress-photo img {
+  display: block;
+  max-width: calc(100vw - 2.4rem);
+  max-height: calc(100dvh - 210px);
+}
+
+.kd-scan-progress-photo svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Animates only transform, so it keeps moving while the corner detection uses the main thread */
+.kd-scan-progress-beam {
+  position: absolute;
+  inset: 0;
+  border-bottom: 3px solid #60a5fa;
+  background: linear-gradient(180deg, transparent 72%, rgba(25, 103, 255, 0.42));
+  animation: kdPhotoBeam 1.3s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes kdPhotoBeam {
+  from {
+    transform: translateY(-96%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.kd-scan-progress-foot {
+  min-height: 104px;
+  padding: 0.6rem 1.5rem max(1.4rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.kd-scan-progress-foot strong {
+  font-size: 0.98rem;
+  color: #ffffff;
+}
+
+.kd-scan-progress-bar {
+  width: min(240px, 70vw);
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.kd-scan-progress-bar i {
+  display: block;
+  height: 100%;
+  background: #1967ff;
+  transform-origin: left;
+  transition: transform 0.25s ease;
+}
+
 /* === v2.0 FEATURES: SHARE BUTTON, PASSWORD INPUT, SAVED SIGNATURES, REDACT === */
 .icon-slate {
   background: linear-gradient(135deg, #475569, #1e293b);

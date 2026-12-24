@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -101,7 +101,8 @@ export function DocumentStudio({
     onEraserModeChange(mode);
   };
 
-  useEffect(() => {
+  // Before the first paint, so the crop screen follows the photo without a flash of the editor
+  useLayoutEffect(() => {
     if (autoOpenCrop) {
       setShowOriginal(false);
       setIsCropping(true);
