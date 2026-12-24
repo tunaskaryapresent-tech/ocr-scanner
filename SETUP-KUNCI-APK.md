@@ -6,17 +6,16 @@ Android hanya mau memasang versi baru di atas versi lama jika keduanya ditandata
 
 ## Membuat kunci (sekali saja, di Windows)
 
-1. Buka [halaman GitHub Secrets](https://github.com/tunaskaryapresent-tech/ocr-scanner/settings/secrets/actions).
-2. Buka PowerShell dari menu Start, lalu jalankan:
+1. Buka PowerShell dari menu Start, lalu jalankan:
 
    ```powershell
    irm https://raw.githubusercontent.com/tunaskaryapresent-tech/ocr-scanner/main/scripts/buat-kunci-apk.ps1 | iex
    ```
 
-3. Skrip menyalin dua nilai bergantian. Untuk masing-masing, klik **New repository secret**, isi namanya, lalu tempel nilainya:
+2. Skrip membuka halaman GitHub dua kali dan menyalin nilainya ke clipboard. Isi nama yang ditampilkan, tempel nilainya, lalu klik **Add secret**:
    - `ANDROID_KEYSTORE_BASE64`
    - `ANDROID_KEYSTORE_PASSWORD`
-4. Cadangkan folder `Documents\KlikDo-Kunci-APK` ke tempat pribadi, misalnya flashdisk. GitHub tidak bisa menampilkan kembali isi secret.
+3. Cadangkan folder `Documents\KlikDo-Kunci-APK` ke tempat pribadi, misalnya flashdisk. GitHub tidak bisa menampilkan kembali isi secret.
 
 Menjalankan skrip lagi di komputer yang sama memakai kunci yang sudah ada, bukan membuat yang baru.
 

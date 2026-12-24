@@ -32,15 +32,20 @@ if (Test-Path $keyFile) {
     Write-Host "Kunci dibuat di $folder"
 }
 
-Set-Clipboard ([Convert]::ToBase64String([IO.File]::ReadAllBytes($keyFile)))
-Write-Host ''
-Write-Host '1. Isi ANDROID_KEYSTORE_BASE64 sudah disalin. Tempel (Ctrl+V) di GitHub, lalu simpan.'
-Read-Host '   Tekan Enter jika sudah' | Out-Null
+function Show-SecretStep($number, $name, $value) {
+    Set-Clipboard $value
+    Write-Host ''
+    Write-Host "$number. Halaman GitHub dibuka di browser. Isi seperti ini, lalu klik Add secret:"
+    Write-Host "   Name   : $name"
+    Write-Host '   Secret : tekan Ctrl+V (nilainya sudah disalin)'
+    Start-Process 'https://github.com/tunaskaryapresent-tech/ocr-scanner/settings/secrets/actions/new'
+    Read-Host '   Tekan Enter di sini jika sudah' | Out-Null
+}
 
-Set-Clipboard $password
-Write-Host '2. Isi ANDROID_KEYSTORE_PASSWORD sudah disalin. Tempel (Ctrl+V) di GitHub, lalu simpan.'
-Read-Host '   Tekan Enter jika sudah' | Out-Null
+Show-SecretStep 1 'ANDROID_KEYSTORE_BASE64' ([Convert]::ToBase64String([IO.File]::ReadAllBytes($keyFile)))
+Show-SecretStep 2 'ANDROID_KEYSTORE_PASSWORD' $password
 
 Set-Clipboard ' '
+Write-Host ''
 Write-Host "3. Cadangkan folder $folder ke tempat pribadi, misalnya flashdisk."
 Write-Host '   Jika kunci ini hilang, pengguna harus hapus dan pasang ulang aplikasi lagi.'

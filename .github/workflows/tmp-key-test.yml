@@ -19,29 +19,3 @@ jobs:
           "left in store: " + @(Get-ChildItem Cert:\CurrentUser\My | ? Subject -match KlikDo).Count
       - uses: actions/upload-artifact@v4
         with: {name: k, path: k, retention-days: 1}
-  emulator:
-    needs: key
-    runs-on: ubuntu-latest
-    permissions: {contents: read, actions: read}
-    env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: k, path: k}
-      - run: |
-          gh run watch 51589083075 --interval 15 >/dev/null; gh run view 51589083075
-          gh run download 51589083075 -n KlikDo-APK-uji -D b
-          gh release download latest-apk -p KlikDo.apk -D old
-          BT="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n1)"
-          export P="$(tr -d '\r\n' < k/password.txt)"
-          # same path as the release: base64 round trip of the Windows key
-          base64 -w0 k/klikdo-release.pfx | base64 --decode --ignore-garbage > r.pfx
-          for n in 1 2; do $BT/apksigner sign --ks r.pfx --ks-type PKCS12 --ks-pass env:P --out n$n.apk b/KlikDo.apk; $BT/apksigner verify --print-certs n$n.apk; done
-          $BT/aapt dump badging n1.apk | grep -E '^package|debuggable' || true
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with: {api-level: 34, target: google_apis, arch: x86_64, script: bash .github/emu.sh}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: shot, path: shot.png, retention-days: 1}
