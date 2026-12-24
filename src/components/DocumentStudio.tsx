@@ -56,6 +56,9 @@ interface DocumentStudioProps {
   onOpenShare: () => void;
 }
 
+const ERASER_PRO_REASON =
+  'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Bayar via QRIS otomatis mulai Rp 9.900/bln!';
+
 export function DocumentStudio({
   docTitle,
   pages,
@@ -89,9 +92,7 @@ export function DocumentStudio({
 
   const handleSelectEraserMode = (mode: HandwritingEraserMode) => {
     if (mode !== 'off' && !isPro) {
-      onRequirePro(
-        'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Coba Gratis 3 Hari sekarang!',
-      );
+      onRequirePro(ERASER_PRO_REASON);
       return;
     }
     setShowOriginal(false);
@@ -232,9 +233,7 @@ export function DocumentStudio({
               className={`kd-mini-pill ${activeEraser !== 'off' || showEraserBar ? 'active' : ''}`}
               onClick={() => {
                 if (!isPro) {
-                  onRequirePro(
-                    'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Coba Gratis 3 Hari sekarang!',
-                  );
+                  onRequirePro(ERASER_PRO_REASON);
                   return;
                 }
                 setShowEraserBar((v) => !v);
