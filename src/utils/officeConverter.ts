@@ -1,6 +1,8 @@
 import type { OcrLanguage, OcrProgress, StructuredOcrDocument } from '../types/ocr';
 import type { LayoutWord } from '../engine/layoutAnalysis';
+import { textWidth } from '../engine/printedLook';
 import { detectPageLines } from '../engine/tableGrid';
+import { buildExcelPage, printSetup } from './excelPage';
 import { saveDownloadedBlob } from './fileDownload';
 import { buildStructuredDocument } from './layoutReconstructor';
 import { runOcrOnCanvas } from './ocrEngine';
@@ -13,7 +15,7 @@ export interface ExtractedPdfPage {
   structured: StructuredOcrDocument;
 }
 
-/** Splits a PDF text item into words, sharing its width out by character count. */
+/** Splits a PDF text item into words, sharing its width out as the letters of a common font would. */
 function pdfItemToWords(
   text: string,
   x: number,
@@ -21,11 +23,12 @@ function pdfItemToWords(
   width: number,
   height: number,
 ): LayoutWord[] {
-  const perChar = width / Math.max(1, text.length);
+  const scale = width / Math.max(0.01, textWidth(text, 'Arial', false));
+  const at = (index: number) => x + textWidth(text.slice(0, index), 'Arial', false) * scale;
   return [...text.matchAll(/\S+/g)].map((m) => ({
     text: m[0],
-    x0: x + m.index * perChar,
-    x1: x + (m.index + m[0].length) * perChar,
+    x0: at(m.index),
+    x1: at(m.index + m[0].length),
     y0: baseline - height * 0.78,
     y1: baseline + height * 0.22,
     confidence: 100,
@@ -107,6 +110,7 @@ export async function extractPdfDocument(
         joinTouchingWords(words),
         detectPageLines(canvas, 0),
         0,
+        { widthMm: (base.width / 72) * 25.4, heightMm: (base.height / 72) * 25.4 },
       );
       results.push({ pageNumber: pageNum, source: 'digital', structured });
     } else {
@@ -140,8 +144,9 @@ export function documentToRows(doc: StructuredOcrDocument): string[][] {
 }
 
 /**
- * Writes scanned pages to a Microsoft Excel (.xlsx) workbook. Tables keep their columns, borders and
- * merged cells, and amounts become real numbers that formulas can use.
+ * Writes scanned pages to a Microsoft Excel (.xlsx) workbook, one sheet per page. A sheet copies the
+ * paper: sizes, borders, colours, fonts and the place of every text. Amounts become real numbers that
+ * formulas can use. Pages without measurements, or merged into one sheet, get a plain list of rows.
  */
 export async function exportStructuredDocumentToExcel(
   docs: StructuredOcrDocument[],
@@ -230,11 +235,24 @@ export async function exportStructuredDocumentToExcel(
     };
   };
 
-  const sheets =
-    mergeIntoSingleSheet || docs.length <= 1
-      ? [buildSheet(docs, 'Data')]
-      : docs.map((doc, i) => buildSheet([doc], `Halaman ${i + 1}`));
-  const blob = await writeXlsxFile(sheets).toBlob();
+  const isMerged = mergeIntoSingleSheet && docs.length > 1;
+  const copies = isMerged ? [] : docs.map(buildExcelPage);
+  const sheets = isMerged
+    ? [buildSheet(docs, 'Data')]
+    : docs.map((doc, i) => {
+        const name = docs.length > 1 ? `Halaman ${i + 1}` : 'Data';
+        const copy = copies[i];
+        if (!copy) return buildSheet([doc], name);
+        const { data, columns, images } = copy;
+        return {
+          sheet: name,
+          data,
+          columns,
+          images: images.length > 0 ? images : undefined,
+          showGridLines: false,
+        };
+      });
+  const blob = await writeXlsxFile(sheets, { features: [printSetup(copies)] }).toBlob();
   const safeName = (fileName || 'dokumen-excel').replace(/\.(xlsx|pdf)$/i, '');
   saveDownloadedBlob(blob, `${safeName}.xlsx`);
 }

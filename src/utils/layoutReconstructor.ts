@@ -1,8 +1,11 @@
+import { applyPrintedLook, type PageSizeMm } from '../engine/printedLook';
 import type { LayoutAlign, StructuredBlock, StructuredOcrDocument } from '../types/ocr';
 import {
   analyzeLayout,
   groupWordsIntoLines,
   isNoise,
+  placeRule,
+  placeText,
   takeSideHeadings,
   withoutDrawings,
   type LayoutWord,
@@ -123,9 +126,14 @@ export async function buildStructuredDocument(
   allWords: LayoutWord[],
   pageLines: PageLines,
   pad: number,
+  pageSize?: PageSizeMm,
 ): Promise<StructuredOcrDocument> {
-  const words = withoutDrawings(allWords.filter((w) => !isNoise(w)));
   const frame: PageFrame = { left: pad, right: canvas.width - pad };
+  // The edge of the paper on a photo is sometimes read as a lone colon or dash
+  const edge = (frame.right - frame.left) * 0.035;
+  const isEdgeScrap = (w: LayoutWord) =>
+    !/[\p{L}\d]/u.test(w.text) && (w.x1 < frame.left + edge || w.x0 > frame.right - edge);
+  const words = withoutDrawings(allWords.filter((w) => !isNoise(w) && !isEdgeScrap(w)));
   const { grids, rules } = pageLines;
   const blocks: StructuredBlock[] = [];
   let bodyWords = words;
@@ -154,19 +162,23 @@ export async function buildStructuredDocument(
           text: l.text,
           bold: !isAddress && (ratio >= 1.08 || l.text === l.text.toUpperCase() || idx === 0),
           sizePt: isAddress ? 9.5 : Math.max(11, Math.min(16, Math.round(11 * ratio))),
+          printed: placeText([l], 1),
         };
       }),
       ruleStyle: kopRule.style,
       logoPng: logo?.png,
       logoSide: logo?.side,
+      printedRule: placeRule(kopRule),
     });
     bodyWords = words.filter((w) => !kopWords.includes(w));
     bodyRules = rules.filter((r) => r !== kopRule);
   }
 
   blocks.push(...analyzeLayout(bodyWords, grids, bodyRules, frame));
+  const page = await applyPrintedLook(blocks, canvas, words, pageLines, pad, pageSize);
   return {
     blocks,
+    page,
     hasKopSurat: blocks[0]?.kind === 'kop',
     ruleCount: blocks.filter((b) => b.kind === 'rule' || b.kind === 'kop').length,
     tableCount: blocks.filter((b) => b.kind === 'table').length,

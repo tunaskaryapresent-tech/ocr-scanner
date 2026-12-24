@@ -5,6 +5,7 @@ import { documentToText } from '../utils/structuredText';
 import type { LayoutWord } from './layoutAnalysis';
 import { flattenPaperForTesseract, preprocessCanvasForOcr, rotateCanvasByQuarterTurns } from './ocrPreprocessing';
 import { readHeadings } from './headingReader';
+import { rereadEmptyRows } from './emptyRowReread';
 import { rereadNumbers } from './numberReread';
 import { detectPageLines } from './tableGrid';
 
@@ -368,10 +369,15 @@ export async function runOcrOnCanvas(
 
   onProgress({ status: 'Menyusun paragraf, tabel & kop surat...', progress: 96 });
 
-  const words = [
-    ...bestHeadings.words,
-    ...(await rereadNumbers(cachedWorker, bestHeadings.page, wordsFromBlocks(bestRes.data.blocks))),
-  ];
+  const words = await rereadEmptyRows(
+    cachedWorker,
+    bestHeadings.page,
+    [
+      ...bestHeadings.words,
+      ...(await rereadNumbers(cachedWorker, bestHeadings.page, wordsFromBlocks(bestRes.data.blocks))),
+    ],
+    bestLines.grids,
+  );
   const structured = await buildStructuredDocument(bestCanvas, words, bestLines, pre.pad);
   const text = documentToText(structured) || cleanOcrText(bestRes.data.text || '');
 
