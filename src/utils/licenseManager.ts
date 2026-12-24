@@ -14,7 +14,7 @@ export interface MonthlyUsage {
   isExceeded: boolean;
 }
 
-export const FREE_MONTHLY_LIMIT = 20;
+export const FREE_MONTHLY_LIMIT = 10;
 
 export const PAYMENT_CONFIG = {
   whatsappIntl: '6285798261576',

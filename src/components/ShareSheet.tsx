@@ -284,7 +284,7 @@ export function ShareSheet({
               className="kd-quota-upgrade-btn"
               onClick={() => {
                 onClose();
-                onRequirePro('Kuota gratis 20 dokumen bulan ini sudah habis. Upgrade ke KlikDo Pro agar tanpa batas, HD & tanpa watermark!');
+                onRequirePro(`Kuota gratis ${usage.limit} dokumen bulan ini sudah habis. Upgrade ke KlikDo Pro agar tanpa batas, HD & tanpa watermark!`);
               }}
             >
               Upgrade

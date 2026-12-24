@@ -2,7 +2,7 @@ import { BookOpen, FileCheck, ShieldCheck, X } from 'lucide-react';
 import { FREE_MONTHLY_LIMIT, PAYMENT_CONFIG, formatRupiah } from '../utils/licenseManager';
 import { MAX_HISTORY_ITEMS } from '../utils/storage';
 
-const LEGAL_LAST_UPDATED = '24 Desember 2026';
+const LEGAL_LAST_UPDATED = '25 Desember 2026';
 
 export type LegalDocKind = 'privacy' | 'terms' | 'guide' | null;
 
