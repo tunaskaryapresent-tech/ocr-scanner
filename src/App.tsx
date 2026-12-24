@@ -17,6 +17,7 @@ import { CameraModal, type CameraCaptureMode } from './components/CameraModal';
 import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
+import { IdCardSheet, type NativeScanTarget } from './components/IdCardSheet';
 import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
 import { OcrSheet } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
@@ -146,6 +147,7 @@ export default function App() {
   const [scanJob, setScanJob] = useState<ScanJob | null>(null);
   const [isPdfConverterOpen, setIsPdfConverterOpen] = useState(false);
   const [activeSmartTool, setActiveSmartTool] = useState<SmartPdfToolType | null>(null);
+  const [isIdCardOpen, setIsIdCardOpen] = useState(false);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocKind>(null);
@@ -190,6 +192,8 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const pendingAppendModeRef = useRef<boolean>(false);
+  // Set while Google's scanner is open for the card sheet instead of a document
+  const cardScanRef = useRef<NativeScanTarget | null>(null);
   // Pages being prepared one after another, keyed by their photo
   const preparedPagesRef = useRef<Map<File, Promise<ScannedPage>>>(new Map());
   const prepareQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -392,6 +396,24 @@ export default function App() {
     setIsPdfConverterOpen(true);
   }, [license.isPro, openUpgradeModal]);
 
+  const handleOpenIdCard = useCallback(() => {
+    if (!license.isPro) {
+      openUpgradeModal(
+        'KTP & Kartu ke A4 ukuran asli adalah fitur KlikDo Pro (Rp 9.900/bln atau Rp 99.000/thn).',
+      );
+      return;
+    }
+    setIsIdCardOpen(true);
+  }, [license.isPro, openUpgradeModal]);
+
+  const handleCardNativeScan = useCallback((pageLimit: number, target: NativeScanTarget): boolean => {
+    const native = window.KlikDoAndroid;
+    if (!native?.scanDocumentWithLimit) return false;
+    cardScanRef.current = target;
+    native.scanDocumentWithLimit(pageLimit);
+    return true;
+  }, []);
+
   const handleOpenSmartTool = useCallback(
     (tool: SmartPdfToolType) => {
       // Gabung PDF & Foto->PDF Gratis; sisanya khusus KlikDo Pro
@@ -580,6 +602,7 @@ export default function App() {
     // Do NOT prewarm WASM here — let CameraModal open hardware video stream instantly with zero lag!
     setCameraBatchMode(batch);
     pendingAppendModeRef.current = appendToCurrent;
+    cardScanRef.current = null;
     const native = window.KlikDoAndroid;
     if (native?.scanDocumentWithLimit || native?.scanDocument) {
       // Already in place behind Google's scanner, so the dashboard does not show when the scanner closes
@@ -822,6 +845,12 @@ export default function App() {
         return new File([bytes], `KlikDo_${Date.now()}_${i + 1}.jpg`, { type: 'image/jpeg' });
       });
       w.__klikdoPages = [];
+      const cardScan = cardScanRef.current;
+      cardScanRef.current = null;
+      if (cardScan) {
+        cardScan.onFiles(files);
+        return;
+      }
       const shouldAppend = pendingAppendModeRef.current;
       pendingAppendModeRef.current = false;
       if (files.length === 0) setScanJob(null);
@@ -829,10 +858,19 @@ export default function App() {
     };
     // Scanner Google gagal dibuka: pakai kamera lama
     const onFail = () => {
+      const cardScan = cardScanRef.current;
+      cardScanRef.current = null;
+      if (cardScan) {
+        cardScan.onFail();
+        return;
+      }
       setScanJob(null);
       setIsCameraOpen(true);
     };
-    const onCancel = () => setScanJob(null);
+    const onCancel = () => {
+      cardScanRef.current = null;
+      setScanJob(null);
+    };
     window.addEventListener('klikdo-scan', onScan);
     window.addEventListener('klikdo-scan-failed', onFail);
     window.addEventListener('klikdo-scan-cancelled', onCancel);
@@ -1419,6 +1457,7 @@ export default function App() {
                 onOpenUpgradeModal={(reason) => openUpgradeModal(reason ?? null)}
                 onOpenPdfConverter={handleOpenPdfConverter}
                 onOpenSmartTool={handleOpenSmartTool}
+                onOpenIdCard={handleOpenIdCard}
                 onOpenBatchCamera={() => openCamera(true)}
               />
             )}
@@ -1541,6 +1580,13 @@ export default function App() {
       <SmartPdfToolsModal
         tool={activeSmartTool}
         onClose={() => setActiveSmartTool(null)}
+        onNotify={notify}
+      />
+
+      <IdCardSheet
+        isOpen={isIdCardOpen}
+        onClose={() => setIsIdCardOpen(false)}
+        onNativeScan={handleCardNativeScan}
         onNotify={notify}
       />
 

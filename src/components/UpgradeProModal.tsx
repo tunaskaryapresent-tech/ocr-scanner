@@ -418,7 +418,7 @@ export function UpgradeProModal({
                 </div>
                 <div className="kd-pro-benefit-chip">
                   <Wrench size={15} />
-                  <span>Semua 9 Alat PDF</span>
+                  <span>Semua 10 Alat PDF</span>
                 </div>
                 <div className="kd-pro-benefit-chip">
                   <ScanText size={15} />

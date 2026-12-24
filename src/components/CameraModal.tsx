@@ -30,6 +30,8 @@ interface CameraModalProps {
   onCapturingChange?: (capturing: boolean) => void;
   onCameraReady?: () => void;
   onPickGallery?: () => void;
+  /** Card mode: the sides still to photograph. The camera asks for them in turn and closes after the last one */
+  cardSides?: string[];
 }
 
 export function CameraModal({
@@ -41,6 +43,7 @@ export function CameraModal({
   onShotRemoved,
   onCapturingChange,
   onCameraReady,
+  cardSides,
 }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -260,7 +263,7 @@ export function CameraModal({
         } else {
           setAutoHint({
             state: 'waiting_turn',
-            text: 'Ganti ke halaman berikutnya...',
+            text: cardSides ? 'Balik kartu ke sisi berikutnya...' : 'Ganti ke halaman berikutnya...',
             progress: 0,
           });
           return;
@@ -306,7 +309,22 @@ export function CameraModal({
     }, 175);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, isReady, autoShutter, error, showQueue, isBatch, handleCapture]);
+  }, [isOpen, isReady, autoShutter, error, showQueue, isBatch, cardSides, handleCapture]);
+
+  const handleFinishBatch = () => {
+    if (shots.length === 0) return;
+    const files = shots.map((s) => s.file);
+    shots.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
+    setShots([]);
+    onCaptureBatch(files, 'batch');
+    onClose();
+  };
+
+  const hasAllCardSides = isOpen && cardSides !== undefined && shots.length >= cardSides.length;
+  useEffect(() => {
+    if (hasAllCardSides) handleFinishBatch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasAllCardSides]);
 
   if (!isOpen) return null;
 
@@ -341,15 +359,7 @@ export function CameraModal({
     }
   };
 
-  const handleFinishBatch = () => {
-    if (shots.length === 0) return;
-    const files = shots.map((s) => s.file);
-    shots.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
-    setShots([]);
-    onCaptureBatch(files, 'batch');
-    onClose();
-  };
-
+  const cardSide = cardSides?.[shots.length];
   const latestShot = shots[shots.length - 1] || null;
 
   return (
@@ -387,7 +397,7 @@ export function CameraModal({
               ? isBatch
                 ? `Auto-Jepret ON (${shots.length})`
                 : 'Auto-Jepret ON'
-              : isBatch
+              : isBatch && !cardSides
                 ? `Banyak Hal (${shots.length}) • Auto`
                 : 'Auto-Jepret'}
           </span>
@@ -430,7 +440,14 @@ export function CameraModal({
               className="kd-cam-video"
             />
 
-            <div className="kd-cam-frame" aria-hidden="true">
+            {cardSide && isReady && !showQueue && (
+              <div className="kd-cam-card-hint" role="status">
+                {shots.length > 0 ? 'Balik kartu, foto sisi ' : 'Foto sisi '}
+                <strong>{cardSide}</strong>
+              </div>
+            )}
+
+            <div className={`kd-cam-frame ${cardSides ? 'idcard' : ''}`} aria-hidden="true">
               <span className="kd-corner tl" />
               <span className="kd-corner tr" />
               <span className="kd-corner bl" />
@@ -552,26 +569,28 @@ export function CameraModal({
         </div>
 
         {/* Simplified 2-Mode Switcher: Satu Halaman | Banyak Halaman */}
-        <div className="kd-cam-modes" role="tablist" aria-label="Mode pindai">
-          {(
-            [
-              ['document', 'Satu Halaman'],
-              ['batch', 'Banyak Halaman'],
-            ] as [CameraCaptureMode, string][]
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              role="tab"
-              aria-selected={captureMode === mode}
-              className={`kd-cam-mode-btn ${captureMode === mode ? 'active' : ''}`}
-              disabled={shots.length > 0 && mode !== 'batch'}
-              onClick={() => setCaptureMode(mode)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {!cardSides && (
+          <div className="kd-cam-modes" role="tablist" aria-label="Mode pindai">
+            {(
+              [
+                ['document', 'Satu Halaman'],
+                ['batch', 'Banyak Halaman'],
+              ] as [CameraCaptureMode, string][]
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                role="tab"
+                aria-selected={captureMode === mode}
+                className={`kd-cam-mode-btn ${captureMode === mode ? 'active' : ''}`}
+                disabled={shots.length > 0 && mode !== 'batch'}
+                onClick={() => setCaptureMode(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

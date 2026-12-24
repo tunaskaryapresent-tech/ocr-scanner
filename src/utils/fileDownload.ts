@@ -1,3 +1,4 @@
+import { A4_WIDTH, CARD_HEIGHT, CARD_WIDTH, cardPosition } from '../engine/idCardSheet';
 import { isNotificationsEnabled } from './deviceNotifier';
 
 declare global {
@@ -124,7 +125,35 @@ export async function printPdfInApp(blob: Blob, title: string): Promise<boolean>
  */
 export function printImageDataUrls(dataUrls: string[], title = 'Dokumen KlikDo'): void {
   if (dataUrls.length === 0) return;
+  printHtml(
+    title,
+    `@page { margin: 8mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #fff; }
+    .p { page-break-after: always; display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; }
+    .p:last-child { page-break-after: auto; }
+    img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }`,
+    dataUrls.map((url) => `<div class="p"><img src="${url}" /></div>`).join(''),
+  );
+}
 
+/** Prints cards on one A4 page. Sizes are in millimetres, so that they come out at their real size. */
+export function printCardSheet(cards: string[], title: string): void {
+  const images = cards.map((url, index) => {
+    const { left, top } = cardPosition(index);
+    return `<img src="${url}" style="left:${left}mm;top:${top}mm" />`;
+  });
+  printHtml(
+    title,
+    `@page { size: A4 portrait; margin: 0; }
+    * { margin: 0; padding: 0; }
+    body { background: #fff; position: relative; width: ${A4_WIDTH}mm; }
+    img { position: absolute; width: ${CARD_WIDTH}mm; height: ${CARD_HEIGHT}mm; }`,
+    images.join(''),
+  );
+}
+
+function printHtml(title: string, css: string, body: string): void {
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -141,22 +170,11 @@ export function printImageDataUrls(dataUrls: string[], title = 'Dokumen KlikDo')
   }
 
   const safeTitle = title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const pagesHtml = dataUrls
-    .map(
-      (url) =>
-        `<div class="p"><img src="${url}" /></div>`,
-    )
-    .join('');
 
   doc.open();
-  doc.write(`<!doctype html><html><head><title>${safeTitle}</title><style>
-    @page { margin: 8mm; }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { background: #fff; }
-    .p { page-break-after: always; display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; }
-    .p:last-child { page-break-after: auto; }
-    img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
-  </style></head><body>${pagesHtml}</body></html>`);
+  doc.write(
+    `<!doctype html><html><head><title>${safeTitle}</title><style>${css}</style></head><body>${body}</body></html>`,
+  );
   doc.close();
 
   const remove = () => iframe.remove();
