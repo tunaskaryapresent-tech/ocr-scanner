@@ -1005,7 +1005,27 @@ button:active:not(:disabled) {
 }
 
 .kd-cam-frame.idcard {
-  inset: 28% 8%;
+  inset: 0;
+  margin: auto;
+  width: min(84%, 560px);
+  aspect-ratio: 85.6 / 53.98;
+}
+
+.kd-cam-card-hint {
+  position: absolute;
+  top: max(4.75rem, calc(env(safe-area-inset-top) + 4rem));
+  left: 1rem;
+  right: 1rem;
+  width: fit-content;
+  margin: 0 auto;
+  text-align: center;
+  line-height: 1.35;
+  z-index: 3;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  background: #1967ff;
+  color: #ffffff;
+  font-size: 0.88rem;
 }
 
 .kd-corner {
@@ -2909,44 +2929,129 @@ button:active:not(:disabled) {
   color: var(--kd-blue);
 }
 
-.kd-ktp-grid {
+.kd-card-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.65rem;
+  gap: 0.75rem;
 }
 
-.kd-ktp-slot {
-  border: 1.5px dashed var(--border-strong);
-  background: var(--surface-subtle);
-  border-radius: 15px;
-  padding: 1.15rem 0.75rem;
+.kd-card-side {
   display: flex;
   flex-direction: column;
   align-items: center;
-  text-align: center;
-  gap: 0.35rem;
-  cursor: pointer;
-  color: var(--kd-blue);
+  gap: 0.45rem;
+  min-width: 0;
 }
 
-.kd-ktp-slot.filled {
-  border-style: solid;
-  border-color: var(--kd-blue);
-  background: var(--kd-blue-soft);
-}
-
-.kd-ktp-slot strong {
+.kd-card-side strong {
   font-size: 0.82rem;
+}
+
+.kd-card-slot {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 85.6 / 53.98;
+  padding: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  color: var(--kd-blue);
+  cursor: pointer;
+}
+
+.kd-card-slot:disabled {
+  cursor: default;
+}
+
+.kd-card-slot.filled {
+  border: 1.5px solid var(--border-strong);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.kd-card-slot.warn {
+  border-color: #f59e0b;
+}
+
+.kd-card-slot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.kd-card-warn {
+  position: absolute;
+  bottom: 0.4rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: #b45309;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.kd-card-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.kd-card-actions button:disabled {
+  opacity: 0.46;
+}
+
+.kd-card-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.kd-card-paper {
+  position: relative;
+  flex: 0 0 118px;
+  aspect-ratio: 210 / 297;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.kd-card-paper img {
+  position: absolute;
+}
+
+.kd-card-options {
+  flex: 1 1 8.5rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.kd-card-options p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.kd-card-options p strong {
   color: var(--text);
 }
 
-.kd-ktp-slot span {
-  font-size: 0.71rem;
-  color: var(--text-muted);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.kd-card-busy {
+  position: sticky;
+  bottom: 0;
+  align-self: center;
+  padding: 0.45rem 1rem;
+  border-radius: 999px;
+  background: var(--kd-blue-dark);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 /* === KLIKDO PRO, QUOTA, SEABANK PAYMENT & OFFLINE GATE === */
@@ -3346,7 +3451,7 @@ button:active:not(:disabled) {
 .kd-pro-pill-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem 0.9rem;
+  gap: 0.35rem 0.75rem;
 }
 
 .kd-pro-pill-row span {
@@ -3354,7 +3459,7 @@ button:active:not(:disabled) {
   align-items: center;
   gap: 0.3rem;
   font-weight: 700;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
 }
 
 .kd-pro-hero.compact .kd-pro-sub-btns {

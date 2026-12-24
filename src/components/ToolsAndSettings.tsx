@@ -11,6 +11,7 @@ import {
   FileImage,
   FilePlus2,
   FileSpreadsheet,
+  IdCard,
   Images,
   Infinity as InfinityIcon,
   Layers,
@@ -59,6 +60,7 @@ interface ToolsViewProps {
   onOpenUpgradeModal: (reason?: string) => void;
   onOpenPdfConverter: () => void;
   onOpenSmartTool: (tool: SmartPdfToolType) => void;
+  onOpenIdCard: () => void;
   onOpenBatchCamera: () => void;
 }
 
@@ -71,6 +73,7 @@ export function ToolsView({
   onOpenUpgradeModal,
   onOpenPdfConverter,
   onOpenSmartTool,
+  onOpenIdCard,
   onOpenBatchCamera,
 }: ToolsViewProps) {
   const isPro = license.isPro;
@@ -86,7 +89,7 @@ export function ToolsView({
             <h2>{isPro ? `KlikDo ${formatPlanLabel(license.plan)}` : 'KlikDo Pro'}</h2>
             <p>
               {isPro
-                ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'} • Semua 9 alat PDF terbuka`
+                ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'} • Semua 10 alat PDF terbuka`
                 : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dokumen bulan ini`}
             </p>
           </div>
@@ -97,7 +100,7 @@ export function ToolsView({
             <InfinityIcon size={13} /> Tanpa Batas
           </span>
           <span>
-            <Wrench size={13} /> 9 Alat PDF
+            <Wrench size={13} /> 10 Alat PDF
           </span>
           <span>
             <ShieldCheck size={13} /> Tanpa Watermark
@@ -138,7 +141,7 @@ export function ToolsView({
 
       <div className="kd-section-heading">
         <h3>Alat PDF Lengkap</h3>
-        <span>{isPro ? 'Semua 9 alat terbuka' : 'Gabung & Foto→PDF gratis'}</span>
+        <span>{isPro ? 'Semua 10 alat terbuka' : 'Gabung & Foto→PDF gratis'}</span>
       </div>
 
       <section className="kd-smart-grid" aria-label="Alat PDF Pintar">
@@ -161,6 +164,17 @@ export function ToolsView({
           <div className="kd-f-text">
             <strong>Foto → PDF</strong>
             <span>Galeri jadi 1 PDF</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenIdCard}>
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
+          <span className="kd-f-icon icon-blue">
+            <IdCard size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>KTP → A4</strong>
+            <span>Siap cetak</span>
           </div>
         </button>
 
