@@ -12,8 +12,6 @@ declare global {
         notifyFile: boolean,
       ) => void;
       showNotification?: (title: string, body: string) => void;
-      scanDocument?: () => void;
-      scanDocumentWithLimit?: (pageLimit: number) => void;
       getDeviceModel?: () => string;
       shareBase64File?: (base64: string, fileName: string, mimeType: string) => void;
       printBase64Pdf?: (base64: string, title: string) => void;

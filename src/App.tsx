@@ -17,7 +17,7 @@ import { CameraModal, type CameraCaptureMode } from './components/CameraModal';
 import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
-import { IdCardSheet, type NativeScanTarget } from './components/IdCardSheet';
+import { IdCardSheet } from './components/IdCardSheet';
 import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
 import { OcrSheet } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
@@ -193,7 +193,6 @@ export default function App() {
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const pendingAppendModeRef = useRef<boolean>(false);
   // Set while Google's scanner is open for the card sheet instead of a document
-  const cardScanRef = useRef<NativeScanTarget | null>(null);
   // Pages being prepared one after another, keyed by their photo
   const preparedPagesRef = useRef<Map<File, Promise<ScannedPage>>>(new Map());
   const prepareQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -406,14 +405,6 @@ export default function App() {
     setIsIdCardOpen(true);
   }, [license.isPro, openUpgradeModal]);
 
-  const handleCardNativeScan = useCallback((pageLimit: number, target: NativeScanTarget): boolean => {
-    const native = window.KlikDoAndroid;
-    if (!native?.scanDocumentWithLimit) return false;
-    cardScanRef.current = target;
-    native.scanDocumentWithLimit(pageLimit);
-    return true;
-  }, []);
-
   const handleOpenSmartTool = useCallback(
     (tool: SmartPdfToolType) => {
       // Gabung PDF & Foto->PDF Gratis; sisanya khusus KlikDo Pro
@@ -602,20 +593,8 @@ export default function App() {
     // Do NOT prewarm WASM here — let CameraModal open hardware video stream instantly with zero lag!
     setCameraBatchMode(batch);
     pendingAppendModeRef.current = appendToCurrent;
-    cardScanRef.current = null;
-    const native = window.KlikDoAndroid;
-    if (native?.scanDocumentWithLimit || native?.scanDocument) {
-      // Already in place behind Google's scanner, so the dashboard does not show when the scanner closes
-      startScanJob({ file: null, total: 1, cropping: false });
-    }
-    if (native?.scanDocumentWithLimit) {
-      native.scanDocumentWithLimit(batch ? 20 : 1);
-    } else if (native?.scanDocument) {
-      native.scanDocument();
-    } else {
-      setIsCameraOpen(true);
-    }
-  }, [startScanJob]);
+    setIsCameraOpen(true);
+  }, []);
 
   const buildPage = useCallback(
     async (
@@ -624,20 +603,16 @@ export default function App() {
       fileSize: number,
       isBlob: boolean,
       filterOverride?: FilterMode,
-      preCropped = false,
       sourceBlob?: Blob,
     ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
-      // Hasil ML Kit sudah di-crop & dibersihkan: jangan diproses ulang
-      const detected = preCropped
-        ? { quad: FULL_QUAD, detected: true }
-        : await detectDocumentQuadAsync(img, 0);
+      const detected = await detectDocumentQuadAsync(img, 0);
 
       const options: PreprocessOptions = {
-        filter: preCropped ? 'none' : (filterOverride ?? defaultFilter),
+        filter: filterOverride ?? defaultFilter,
         contrast: 0,
-        sharpness: preCropped ? 0 : 35,
+        sharpness: 35,
         rotation: 0,
         quad: detected.quad,
       };
@@ -666,7 +641,7 @@ export default function App() {
   );
 
   const preparePage = useCallback(
-    (file: File, preCropped = false): Promise<ScannedPage> => {
+    (file: File): Promise<ScannedPage> => {
       const existing = preparedPagesRef.current.get(file);
       if (existing) return existing;
       const page = prepareQueueRef.current.then(async () => {
@@ -686,7 +661,6 @@ export default function App() {
             photo.size,
             true,
             undefined,
-            preCropped,
             photo,
           );
         } catch (err) {
@@ -744,7 +718,6 @@ export default function App() {
       incoming: FileList | File[],
       captureMode?: CameraCaptureMode,
       openOcrAfter = false,
-      preCropped = false,
       appendToCurrent = false,
     ) => {
       setErrorBanner(null);
@@ -756,7 +729,7 @@ export default function App() {
         if (Array.from(incoming).length > 0) notify('Pilih file gambar (JPG, PNG atau WebP).');
         return;
       }
-      const jobId = startScanJob({ file: files[0], total: files.length, cropping: !preCropped });
+      const jobId = startScanJob({ file: files[0], total: files.length });
 
       try {
         const created: ScannedPage[] = [];
@@ -764,7 +737,7 @@ export default function App() {
         for (const [index, file] of files.entries()) {
           updateScanJob(jobId, { file, done: index });
           try {
-            created.push(await preparePage(file, preCropped));
+            created.push(await preparePage(file));
           } catch (err) {
             // One unreadable photo must not throw away the others
             console.error('[klikdo-import] Photo failed:', err);
@@ -784,7 +757,7 @@ export default function App() {
         }
 
         const foundQuad = created[0].options.quad;
-        if (!preCropped && files.length === 1 && created[0].autoDetected && foundQuad) {
+        if (files.length === 1 && created[0].autoDetected && foundQuad) {
           updateScanJob(jobId, { foundQuad });
           await new Promise((r) => window.setTimeout(r, FOUND_QUAD_MS));
         }
@@ -812,7 +785,7 @@ export default function App() {
         setScreen('studio');
         if (openOcrAfter) {
           setIsOcrOpen(true);
-        } else if (!preCropped && captureMode === 'document' && created.length === 1) {
+        } else if (captureMode === 'document' && created.length === 1) {
           // CamScanner single-photo flow: immediately show 4 AI-detected crop corners for 1-tap confirm/adjust!
           setAutoOpenCrop(true);
         }
@@ -838,50 +811,6 @@ export default function App() {
   );
 
   useEffect(() => {
-    const onScan = () => {
-      const w = window as unknown as { __klikdoPages?: string[] };
-      const files = (w.__klikdoPages ?? []).map((b64, i) => {
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        return new File([bytes], `KlikDo_${Date.now()}_${i + 1}.jpg`, { type: 'image/jpeg' });
-      });
-      w.__klikdoPages = [];
-      const cardScan = cardScanRef.current;
-      cardScanRef.current = null;
-      if (cardScan) {
-        cardScan.onFiles(files);
-        return;
-      }
-      const shouldAppend = pendingAppendModeRef.current;
-      pendingAppendModeRef.current = false;
-      if (files.length === 0) setScanJob(null);
-      void handleAddFiles(files, 'document', false, true, shouldAppend);
-    };
-    // Scanner Google gagal dibuka: pakai kamera lama
-    const onFail = () => {
-      const cardScan = cardScanRef.current;
-      cardScanRef.current = null;
-      if (cardScan) {
-        cardScan.onFail();
-        return;
-      }
-      setScanJob(null);
-      setIsCameraOpen(true);
-    };
-    const onCancel = () => {
-      cardScanRef.current = null;
-      setScanJob(null);
-    };
-    window.addEventListener('klikdo-scan', onScan);
-    window.addEventListener('klikdo-scan-failed', onFail);
-    window.addEventListener('klikdo-scan-cancelled', onCancel);
-    return () => {
-      window.removeEventListener('klikdo-scan', onScan);
-      window.removeEventListener('klikdo-scan-failed', onFail);
-      window.removeEventListener('klikdo-scan-cancelled', onCancel);
-    };
-  }, [handleAddFiles]);
-
-  useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -892,7 +821,7 @@ export default function App() {
             e.preventDefault();
             const ext = item.type.split('/')[1] || 'png';
             const file = new File([blob], `Clipboard_${Date.now()}.${ext}`, { type: item.type });
-            void handleAddFiles([file], undefined, false, false, screen === 'studio');
+            void handleAddFiles([file], undefined, false, screen === 'studio');
             break;
           }
         }
@@ -1311,7 +1240,7 @@ export default function App() {
           if (e.target.files?.length) {
             const shouldAppend = pendingAppendModeRef.current;
             pendingAppendModeRef.current = false;
-            void handleAddFiles(e.target.files, undefined, false, false, shouldAppend);
+            void handleAddFiles(e.target.files, undefined, false, shouldAppend);
           }
           e.target.value = '';
         }}
@@ -1416,10 +1345,10 @@ export default function App() {
                 license={license}
                 usage={usage}
                 onOpenCamera={(batch) => openCamera(batch, false)}
-                onAddFiles={(files) => void handleAddFiles(files, undefined, false, false, false)}
+                onAddFiles={(files) => void handleAddFiles(files, undefined, false, false)}
                 onOpenOcrFromHome={(files) => {
                   if (files && files.length > 0) {
-                    void handleAddFiles(files, undefined, true, false, false);
+                    void handleAddFiles(files, undefined, true, false);
                   } else {
                     setScreen('studio');
                     setIsOcrOpen(true);
@@ -1534,7 +1463,7 @@ export default function App() {
           onApplyCropQuad={handleApplyCropQuad}
           onAnnotationsChange={handleAnnotationsChange}
           onOpenCamera={(batch) => openCamera(batch, true)}
-          onAddFiles={(files) => void handleAddFiles(files, undefined, false, false, true)}
+          onAddFiles={(files) => void handleAddFiles(files, undefined, false, true)}
           onOpenOcr={() => setIsOcrOpen(true)}
           onOpenShare={() => setIsShareOpen(true)}
         />
@@ -1562,7 +1491,7 @@ export default function App() {
           cameraShotsRef.current.clear();
           const shouldAppend = pendingAppendModeRef.current;
           pendingAppendModeRef.current = false;
-          void handleAddFiles(files, mode, false, false, shouldAppend);
+          void handleAddFiles(files, mode, false, shouldAppend);
         }}
         onCameraReady={prewarmDocumentDetector}
         onPickGallery={() => galleryInputRef.current?.click()}
@@ -1586,7 +1515,6 @@ export default function App() {
       <IdCardSheet
         isOpen={isIdCardOpen}
         onClose={() => setIsIdCardOpen(false)}
-        onNativeScan={handleCardNativeScan}
         onNotify={notify}
       />
 
