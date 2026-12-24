@@ -622,7 +622,7 @@ export function SettingsView({
       <div className="kd-settings-card" style={{ marginTop: '0.85rem' }}>
         <button type="button" className="kd-link-row" onClick={() => onOpenLegalDoc('privacy')}>
           <ShieldCheck size={17} />
-          <span>Kebijakan Privasi (100% Lokal)</span>
+          <span>Kebijakan Privasi</span>
           <ChevronRight size={16} />
         </button>
         <button type="button" className="kd-link-row" onClick={() => onOpenLegalDoc('terms')}>
