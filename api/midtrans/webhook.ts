@@ -1,12 +1,15 @@
 import {
-  activateUserProPlan,
   getSupabaseAdmin,
   jsonResponse,
   mapMidtransStatus,
   optionsResponse,
+  settlePaidTransaction,
   verifyMidtransSignature,
   type TransactionRow,
 } from '../_lib/server.js';
+
+// Midtrans resends a notification once after a 500 but four times after a 503
+const RETRY_LATER = 503;
 
 interface MidtransWebhookPayload {
   order_id?: string;
@@ -49,7 +52,12 @@ export async function POST(req: Request): Promise<Response> {
       .eq('order_id', payload.order_id)
       .maybeSingle<TransactionRow>();
 
-    if (error || !tx) {
+    // A database error is not an unknown order: ask Midtrans to send it again
+    if (error) {
+      console.error('[api/midtrans/webhook] Failed to load tx:', error);
+      return jsonResponse({ error: 'Gagal membaca transaksi.' }, RETRY_LATER);
+    }
+    if (!tx) {
       console.error('[api/midtrans/webhook] Unknown order_id:', payload.order_id);
       return jsonResponse({ ok: true, ignored: 'unknown_order' }, 200);
     }
@@ -60,35 +68,37 @@ export async function POST(req: Request): Promise<Response> {
     }
 
     const mapped = mapMidtransStatus(payload.transaction_status, payload.fraud_status);
-    const nowIso = new Date().toISOString();
 
-    const { data: updatedTx, error: updErr } = await supabase
+    if (mapped === 'paid') {
+      // Throws on failure -> RETRY_LATER below -> Midtrans retries, and the order is not yet marked paid
+      await settlePaidTransaction(supabase, tx, {
+        paymentType: payload.payment_type,
+        transactionId: payload.transaction_id,
+        rawPayload: payload,
+      });
+      return jsonResponse({ ok: true, orderId: tx.order_id, status: mapped }, 200);
+    }
+
+    const { error: updErr } = await supabase
       .from('transactions')
       .update({
         status: mapped,
         payment_type: payload.payment_type || tx.payment_type,
         midtrans_transaction_id: payload.transaction_id || tx.midtrans_transaction_id,
-        paid_at: mapped === 'paid' ? nowIso : tx.paid_at,
         raw_payload: payload,
-        updated_at: nowIso,
+        updated_at: new Date().toISOString(),
       })
       .eq('id', tx.id)
-      .neq('status', 'paid')
-      .select('*')
-      .maybeSingle<TransactionRow>();
+      .neq('status', 'paid');
 
     if (updErr) {
       console.error('[api/midtrans/webhook] Failed to update tx:', updErr);
-      return jsonResponse({ error: 'Gagal memperbarui status transaksi.' }, 500);
-    }
-
-    if (mapped === 'paid' && updatedTx) {
-      await activateUserProPlan(supabase, tx.user_id, tx.plan);
+      return jsonResponse({ error: 'Gagal memperbarui status transaksi.' }, RETRY_LATER);
     }
 
     return jsonResponse({ ok: true, orderId: tx.order_id, status: mapped }, 200);
   } catch (err) {
     console.error('[api/midtrans/webhook] Unexpected error:', err);
-    return jsonResponse({ error: 'Kesalahan internal webhook Midtrans.' }, 500);
+    return jsonResponse({ error: 'Kesalahan internal webhook Midtrans.' }, RETRY_LATER);
   }
 }

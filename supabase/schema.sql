@@ -97,3 +97,61 @@ drop policy if exists "Users can read own transactions" on public.transactions;
 create policy "Users can read own transactions"
   on public.transactions for select
   using (auth.uid() = user_id);
+
+-- 5. Aktivasi Pro yang aman diulang
+-- Menandai transaksi "paid" DAN menambah masa Pro dalam satu transaksi database: keduanya berhasil
+-- atau keduanya batal. Baris transaksi dikunci, jadi webhook dan polling yang datang bersamaan
+-- atau berulang tidak pernah menambah masa Pro dua kali.
+create or replace function public.settle_paid_transaction(
+  p_order_id text,
+  p_days integer,
+  p_payment_type text default null,
+  p_midtrans_transaction_id text default null,
+  p_raw_payload jsonb default null
+)
+returns setof public.profiles
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_tx public.transactions%rowtype;
+begin
+  if p_days is null or p_days <= 0 then
+    raise exception 'p_days must be positive';
+  end if;
+
+  select * into v_tx from public.transactions where order_id = p_order_id for update;
+  if not found then
+    raise exception 'transaction % not found', p_order_id;
+  end if;
+
+  if v_tx.status <> 'paid' then
+    update public.profiles set
+      plan = v_tx.plan,
+      pro_expires_at = greatest(coalesce(pro_expires_at, now()), now()) + make_interval(days => p_days),
+      updated_at = now()
+    where id = v_tx.user_id;
+    if not found then
+      raise exception 'profile for transaction % not found', p_order_id;
+    end if;
+
+    update public.transactions set
+      status = 'paid',
+      paid_at = now(),
+      payment_type = coalesce(p_payment_type, payment_type),
+      midtrans_transaction_id = coalesce(p_midtrans_transaction_id, midtrans_transaction_id),
+      raw_payload = coalesce(p_raw_payload, raw_payload),
+      updated_at = now()
+    where id = v_tx.id;
+  end if;
+
+  return query select * from public.profiles where id = v_tx.user_id;
+end;
+$$;
+
+-- Hanya backend (Service Role Key) yang boleh memanggil fungsi ini
+revoke all on function public.settle_paid_transaction(text, integer, text, text, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.settle_paid_transaction(text, integer, text, text, jsonb)
+  to service_role;
