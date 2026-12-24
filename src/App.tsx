@@ -21,6 +21,7 @@ import { IdCardSheet } from './components/IdCardSheet';
 import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
 import { OcrSheet } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
+import { preloadProPromo, ProPromoView } from './components/ProPromoView';
 import { ShareSheet } from './components/ShareSheet';
 import { SmartPdfToolsModal, type SmartPdfToolType } from './components/SmartPdfToolsModal';
 import { FOUND_QUAD_MS, ScanProgressOverlay, type ScanJob } from './components/ScanProgressOverlay';
@@ -97,11 +98,13 @@ import {
   loadDefaultFilter,
   loadHistory,
   loadOcrLanguage,
+  loadProPromoSeen,
   loadTheme,
   loadWelcomeDone,
   saveDefaultFilter,
   saveHistory,
   saveOcrLanguage,
+  saveProPromoSeen,
   saveTheme,
   saveWelcomeDone,
 } from './utils/storage';
@@ -121,6 +124,9 @@ function makeDefaultTitle(prefix = 'KlikDo'): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${prefix}_${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}_${pad(now.getHours())}.${pad(now.getMinutes())}`;
 }
+
+/** An account this young counts as a new user, also when its first login took a while */
+const NEW_ACCOUNT_MS = 24 * 60 * 60 * 1000;
 
 /** Quiet time after a photo before cropping starts, so quick successive shots are never held up */
 const SHUTTER_QUIET_MS = 700;
@@ -181,6 +187,8 @@ export default function App() {
   const [welcomeDone, setWelcomeDone] = useState<boolean>(
     () => loadWelcomeDone() || hasStoredSession(),
   );
+  // Two Pro pictures for new users, once per device
+  const [proPromoOpen, setProPromoOpen] = useState(false);
   const [returnedFromGoogle] = useState<boolean>(() =>
     new URLSearchParams(window.location.search).has('code'),
   );
@@ -190,6 +198,9 @@ export default function App() {
     isOpen: boolean;
     reason: string | null;
   }>({ isOpen: false, reason: null });
+
+  const upgradeOpenRef = useRef(false);
+  upgradeOpenRef.current = upgradeModal.isOpen;
 
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -233,6 +244,15 @@ export default function App() {
   useEffect(() => {
     if (authUser) finishWelcome();
   }, [authUser, finishWelcome]);
+
+  useEffect(() => {
+    if (!loadProPromoSeen()) preloadProPromo();
+  }, []);
+
+  const finishProPromo = useCallback(() => {
+    saveProPromoSeen();
+    setProPromoOpen(false);
+  }, []);
 
   const notify = useCallback((message: string, systemTitle?: string) => {
     setToast(message);
@@ -297,6 +317,13 @@ export default function App() {
       setDriveBackupReady(Boolean(me.driveBackupReady));
       setLicense(me.license);
       saveCachedLicense(me.license);
+      const accountAge = Date.now() - Date.parse(data.session.user.created_at);
+      if (me.license.isPro || upgradeOpenRef.current) {
+        // Already bought, or signing in from the Pro screen in order to buy
+        saveProPromoSeen();
+      } else if (accountAge < NEW_ACCOUNT_MS && !loadProPromoSeen()) {
+        setProPromoOpen(true);
+      }
       if (typeof window !== 'undefined' && window.location.search.includes('code=')) {
         window.history.replaceState({}, '', window.location.pathname);
       }
@@ -1280,12 +1307,25 @@ export default function App() {
         <WelcomeView
           authBusy={authBusy || (returnedFromGoogle && authLoading)}
           onSignInGoogle={() => void handleSignInGoogle()}
-          onContinueAsGuest={finishWelcome}
+          onContinueAsGuest={() => {
+            if (!loadProPromoSeen()) setProPromoOpen(true);
+            finishWelcome();
+          }}
           onOpenLegal={setLegalDoc}
         />
       )}
 
-      {screen === 'main' && welcomeDone && (
+      {screen === 'main' && welcomeDone && proPromoOpen && (
+        <ProPromoView
+          onFinish={finishProPromo}
+          onOpenPlans={() => {
+            finishProPromo();
+            openUpgradeModal();
+          }}
+        />
+      )}
+
+      {screen === 'main' && welcomeDone && !proPromoOpen && (
         <div className="kd-shell">
           {/* Desktop Sidebar matching KlikDo Blue & White theme */}
           <aside className="kd-sidebar" aria-label="Navigasi utama">

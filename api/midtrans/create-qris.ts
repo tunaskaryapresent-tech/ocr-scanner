@@ -2,6 +2,7 @@ import {
   PLAN_CATALOG,
   getMidtransAuthHeader,
   getMidtransBaseUrl,
+  isMidtransConfigured,
   isMidtransProduction,
   jsonResponse,
   optionsResponse,
@@ -28,6 +29,11 @@ interface MidtransChargeResponse {
 
 export async function OPTIONS(): Promise<Response> {
   return optionsResponse();
+}
+
+/** Tells the app whether real payments work yet, so that it only offers Pro for sale when they do */
+export async function GET(): Promise<Response> {
+  return jsonResponse({ ready: isMidtransConfigured() && isMidtransProduction() });
 }
 
 export async function POST(req: Request): Promise<Response> {

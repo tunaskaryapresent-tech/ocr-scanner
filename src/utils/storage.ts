@@ -11,6 +11,7 @@ const FILTER_KEY = 'klikdo_default_filter_v1';
 const LANGUAGE_KEY = 'klikdo_ocr_language_v1';
 const THEME_KEY = 'scanringan_ocr_theme_v1';
 const WELCOME_KEY = 'klikdo_welcome_done_v1';
+const PRO_PROMO_KEY = 'klikdo_pro_promo_seen_v1';
 export const MAX_HISTORY_ITEMS = 20;
 
 export function loadHistory(): ScanHistoryItem[] {
@@ -87,11 +88,15 @@ export const loadOcrLanguage = () =>
   loadOption<OcrLanguage>(LANGUAGE_KEY, LANGUAGE_OPTIONS, 'ind+eng');
 export const saveOcrLanguage = (language: OcrLanguage) => saveOption(LANGUAGE_KEY, language);
 
-export function loadWelcomeDone(): boolean {
+function loadFlag(key: string): boolean {
   try {
-    return localStorage.getItem(WELCOME_KEY) === '1';
+    return localStorage.getItem(key) === '1';
   } catch {
     return false;
   }
 }
+
+export const loadWelcomeDone = () => loadFlag(WELCOME_KEY);
 export const saveWelcomeDone = () => saveOption(WELCOME_KEY, '1');
+export const loadProPromoSeen = () => loadFlag(PRO_PROMO_KEY);
+export const saveProPromoSeen = () => saveOption(PRO_PROMO_KEY, '1');
