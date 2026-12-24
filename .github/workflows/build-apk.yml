@@ -2,7 +2,7 @@ name: Build KlikDo Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-favc9v]
   pull_request:
     branches: [main]
     paths: [.github/workflows/build-apk.yml]

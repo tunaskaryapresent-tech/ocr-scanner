@@ -1,0 +1,21 @@
+name: tmp key test
+on:
+  push:
+    branches: [claude/project-thread-favc9v]
+jobs:
+  key:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: |
+          (echo.&echo.) > in.txt
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\buat-kunci-apk.ps1 < in.txt
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\buat-kunci-apk.ps1 < in.txt
+      - shell: powershell
+        run: |
+          $d = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'KlikDo-Kunci-APK'
+          Copy-Item -Recurse $d k
+          "left in store: " + @(Get-ChildItem Cert:\CurrentUser\My | ? Subject -match KlikDo).Count
+      - uses: actions/upload-artifact@v4
+        with: {name: k, path: k, retention-days: 1}
