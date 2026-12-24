@@ -48,6 +48,8 @@ Lalu klik **Redeploy** di Vercel!
 **Bonus untuk APK Android (GitHub Actions)**:
 Tambahkan `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` di **GitHub Repo → Settings → Secrets and variables → Actions**, lalu jalankan ulang workflow **Build KlikDo Android APK** agar fitur Login Google + Midtrans QRIS juga aktif di dalam APK.
 
+Build APK juga membutuhkan kunci rilis. Ikuti [SETUP-KUNCI-APK.md](SETUP-KUNCI-APK.md).
+
 ---
 ### Cara Membuka Portal Admin
 - Buka **`https://ocr-scanner-rho.vercel.app/admin`** di browser, atau login akun Google Admin Anda di **Pengaturan** lalu ketuk **Buka Portal Admin KlikDo**.
