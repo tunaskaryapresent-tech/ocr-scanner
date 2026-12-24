@@ -43,6 +43,7 @@ import {
   detectDocumentQuadAsync,
   flattenTransparentImage,
   loadImageFromSource,
+  downloadDocumentDetector,
   prewarmDocumentDetector,
   renderDocumentCanvas,
 } from './utils/documentScanner';
@@ -214,6 +215,12 @@ export default function App() {
     return () => {
       window.clearTimeout(t);
     };
+  }, []);
+
+  useEffect(() => {
+    // Fetched early, so that auto crop also works when the connection is slow or gone by the first photo
+    const t = window.setTimeout(downloadDocumentDetector, 1500);
+    return () => window.clearTimeout(t);
   }, []);
 
   const finishWelcome = useCallback(() => {

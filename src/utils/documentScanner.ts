@@ -6,6 +6,7 @@ import {
 import {
   autoCropDocumentCanvas,
   detectDocumentCornersAsync,
+  downloadNeuralDocumentDetector,
   prewarmNeuralDocumentDetector,
 } from '../engine/autoCrop';
 import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
@@ -17,6 +18,11 @@ export { renderRotatedCanvas };
 
 export function prewarmDocumentDetector(): void {
   void prewarmNeuralDocumentDetector();
+}
+
+/** Fetches the files auto crop needs, without starting it */
+export function downloadDocumentDetector(): void {
+  downloadNeuralDocumentDetector().catch(() => undefined);
 }
 
 export async function detectDocumentQuadAsync(
