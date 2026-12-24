@@ -24,6 +24,10 @@ interface CameraModalProps {
   initialBatchMode?: boolean;
   onClose: () => void;
   onCaptureBatch: (files: File[], mode: CameraCaptureMode) => void;
+  /** Called for every page of a batch as it is added, so it can be cropped while the user keeps shooting */
+  onShotAdded?: (file: File) => void;
+  onShotRemoved?: (file: File) => void;
+  onCapturingChange?: (capturing: boolean) => void;
   onCameraReady?: () => void;
   onPickGallery?: () => void;
 }
@@ -33,6 +37,9 @@ export function CameraModal({
   initialBatchMode = false,
   onClose,
   onCaptureBatch,
+  onShotAdded,
+  onShotRemoved,
+  onCapturingChange,
   onCameraReady,
 }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -44,6 +51,7 @@ export function CameraModal({
   const waitPageTurnRef = useRef(false);
   const cooldownUntilRef = useRef(0);
   const capturingRef = useRef(false);
+  const isOpenRef = useRef(isOpen);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [captureMode, setCaptureMode] = useState<CameraCaptureMode>(
@@ -54,6 +62,7 @@ export function CameraModal({
   const [flashActive, setFlashActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
   const [autoShutter, setAutoShutter] = useState(false);
   const [autoHint, setAutoHint] = useState<{
     state: 'idle' | 'blurry' | 'moving' | 'locking' | 'waiting_turn';
@@ -63,7 +72,10 @@ export function CameraModal({
 
   const isBatch = captureMode === 'batch';
 
+  useEffect(() => onCapturingChange?.(isCapturing), [isCapturing, onCapturingChange]);
+
   useEffect(() => {
+    isOpenRef.current = isOpen;
     if (isOpen) {
       setCaptureMode(initialBatchMode ? 'batch' : 'document');
       setShowQueue(false);
@@ -153,13 +165,16 @@ export function CameraModal({
     const video = videoRef.current;
     if (!video || !isReady || video.videoWidth === 0 || capturingRef.current) return;
     capturingRef.current = true;
+    setIsCapturing(true);
 
     setFlashActive(true);
     window.setTimeout(() => setFlashActive(false), 140);
 
     const finalizeBlob = (blob: Blob | null) => {
       capturingRef.current = false;
-      if (!blob) return;
+      setIsCapturing(false);
+      // The camera was closed while the phone was still saving the photo
+      if (!blob || !isOpenRef.current) return;
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       const file = new File([blob], `KlikDo_${Date.now()}_${stamp}.jpg`, { type: 'image/jpeg' });
 
@@ -176,6 +191,7 @@ export function CameraModal({
             thumbUrl,
           },
         ]);
+        onShotAdded?.(file);
       }
     };
 
@@ -203,12 +219,13 @@ export function CameraModal({
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       capturingRef.current = false;
+      setIsCapturing(false);
       return;
     }
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob(finalizeBlob, 'image/jpeg', 0.94);
-  }, [isBatch, isReady, onCaptureBatch, onClose]);
+  }, [isBatch, isReady, onCaptureBatch, onClose, onShotAdded]);
 
   // Smart Auto-Shutter + Anti-Blur (Laplacian Focus & Motion Stability Engine)
   useEffect(() => {
@@ -294,6 +311,8 @@ export function CameraModal({
   if (!isOpen) return null;
 
   const handleRemoveShot = (id: string) => {
+    const removed = shots.find((s) => s.id === id);
+    if (removed) onShotRemoved?.(removed.file);
     setShots((prev) => {
       const target = prev.find((s) => s.id === id);
       if (target) URL.revokeObjectURL(target.thumbUrl);
@@ -315,6 +334,7 @@ export function CameraModal({
         thumbUrl: URL.createObjectURL(file),
       }));
       setShots((prev) => [...prev, ...added]);
+      picked.forEach((file) => onShotAdded?.(file));
     } else {
       onCaptureBatch(picked, picked.length > 1 ? 'batch' : 'document');
       onClose();
@@ -516,7 +536,12 @@ export function CameraModal({
 
           <div className="kd-cam-right-tools">
             {isBatch && shots.length > 0 ? (
-              <button type="button" className="kd-batch-done-btn" onClick={handleFinishBatch}>
+              <button
+                type="button"
+                className="kd-batch-done-btn"
+                onClick={handleFinishBatch}
+                disabled={isCapturing}
+              >
                 <Check size={16} />
                 <span>Selesai ({shots.length})</span>
               </button>
