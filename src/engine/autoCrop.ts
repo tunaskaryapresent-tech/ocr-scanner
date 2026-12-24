@@ -1,12 +1,14 @@
 import { FULL_QUAD, type DocumentQuad } from '../types/ocr';
 import { isFullQuad, renderRotatedCanvas, warpPerspectiveCanvas } from './perspectiveCorrection';
 import {
+  PRESENT,
   cutRegion,
   locateDocumentNeural,
   prewarmNeuralDocumentDetector,
   regionAround,
 } from './neuralDocumentDetector';
 import { fitPaperEdges } from './paperEdgeFit';
+import { straightenQuad } from './straightenPage';
 
 export { prewarmNeuralDocumentDetector };
 
@@ -19,7 +21,8 @@ export interface AutoDetectResult {
 /**
  * Finds the sheet of paper in a photo. The neural network says whether there is a document and roughly where,
  * then its outline is fitted to the edges in the photo. When either step is not sure, the whole photo is
- * kept: a wrong crop loses part of the document, a missing crop does not.
+ * kept: a wrong crop loses part of the document, a missing crop does not. Either way the page is then levelled
+ * by its lines of text, which can put corners outside the photo.
  */
 export async function detectDocumentCornersAsync(
   img: HTMLImageElement,
@@ -31,6 +34,9 @@ export async function detectDocumentCornersAsync(
 
   const guess = await locateDocumentNeural(photo);
   if (!guess) return wholePhoto;
+
+  const levelledPhoto = (): AutoDetectResult =>
+    guess.score < PRESENT ? wholePhoto : { ...wholePhoto, quad: straightenQuad(photo, FULL_QUAD, false) };
 
   // Work on the part around the document, so that a small receipt gets as many pixels as a full page
   const region = regionAround(guess.quads.flat(), 0.35);
@@ -52,14 +58,14 @@ export async function detectDocumentCornersAsync(
         })) as DocumentQuad,
     ),
   );
-  if (!fit) return wholePhoto;
+  if (!fit) return levelledPhoto();
 
   const quad = fit.quad.map((p) => ({
     x: region.x0 + p.x * spanX,
     y: region.y0 + p.y * spanY,
   })) as DocumentQuad;
-  if (isFullQuad(quad)) return wholePhoto;
-  return { quad, detected: true, confidence: Math.round(fit.confidence * 100) / 100 };
+  if (isFullQuad(quad)) return levelledPhoto();
+  return { quad: straightenQuad(photo, quad, true), detected: true, confidence: Math.round(fit.confidence * 100) / 100 };
 }
 
 /**
