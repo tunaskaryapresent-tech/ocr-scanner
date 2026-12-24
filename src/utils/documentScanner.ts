@@ -10,6 +10,7 @@ import {
 } from '../engine/autoCrop';
 import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
 import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
+import { estimatePaperSurface } from '../engine/paperSurface';
 import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
 
 export { renderRotatedCanvas };
@@ -47,6 +48,22 @@ export function renderWarpedDocumentCanvas(
   return canvas;
 }
 
+/** Below this size text is too small to tell from paper grain, so small pictures are filtered larger first */
+const MIN_FILTER_SIZE = 480;
+
+function shrinkCanvas(source: HTMLCanvasElement, maxSize: number): HTMLCanvasElement {
+  const scale = Math.min(1, maxSize / Math.max(source.width, source.height));
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(source.width * scale));
+  out.height = Math.max(1, Math.round(source.height * scale));
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return source;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, out.width, out.height);
+  return out;
+}
+
 /**
  * Full Document Scanner Pipeline (High-Res Perspective Auto-Crop + 6 Modular Scanner Filters).
  */
@@ -55,6 +72,10 @@ export function renderDocumentCanvas(
   options: PreprocessOptions,
   maxDimension = 2400,
 ): HTMLCanvasElement {
+  const filtered = options.filter !== 'none' || (options.eraserMode ?? 'off') !== 'off';
+  if (filtered && maxDimension < MIN_FILTER_SIZE) {
+    return shrinkCanvas(renderDocumentCanvas(img, options, MIN_FILTER_SIZE), maxDimension);
+  }
   const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
   // An uncropped page still carries the rotation used to draw it, which would misplace annotations
   canvas.getContext('2d')?.resetTransform();
@@ -78,36 +99,40 @@ export function createThumbnailDataUrl(sourceCanvas: HTMLCanvasElement, maxSize 
 }
 
 /**
- * Generates real miniature preview thumbnails for all 6 professional scanner filters.
+ * Draws a small preview of every filter. Each one is reported as soon as it is ready, with a pause in
+ * between so that the screen keeps responding on slow phones. Stops once isCancelled returns true.
  */
-export function generateFilterPreviews(
+export async function generateFilterPreviews(
   img: HTMLImageElement,
   options: PreprocessOptions,
-): Record<FilterMode, string> {
+  onReady: (mode: FilterMode, dataUrl: string) => void,
+  isCancelled: () => boolean,
+): Promise<void> {
   const modes: FilterMode[] = ['ai_clean', 'magic', 'color', 'grayscale', 'bw', 'none'];
-  const result = {} as Record<FilterMode, string>;
 
-  // Warp perspective ONCE at 140px and clone for each filter (ultra-fast on mobile Android!)
-  const { canvas: baseWarped } = autoCropDocumentCanvas(img, options.rotation, options.quad, 140);
+  // The perspective is corrected once, then every filter works on a copy
+  const { canvas: baseWarped } = autoCropDocumentCanvas(img, options.rotation, options.quad, MIN_FILTER_SIZE);
+  const base = baseWarped
+    .getContext('2d', { willReadFrequently: true })
+    ?.getImageData(0, 0, baseWarped.width, baseWarped.height);
+  const surface = base && estimatePaperSurface(base.data, base.width, base.height);
 
   for (const mode of modes) {
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    if (isCancelled()) return;
     try {
       const clone = document.createElement('canvas');
       clone.width = baseWarped.width;
       clone.height = baseWarped.height;
       const cCtx = clone.getContext('2d', { willReadFrequently: true });
-      if (!cCtx) {
-        result[mode] = '';
-        continue;
-      }
+      if (!cCtx) continue;
       cCtx.drawImage(baseWarped, 0, 0);
-      applyScannerFilterToCanvas(clone, mode);
-      result[mode] = clone.toDataURL('image/jpeg', 0.8);
+      applyScannerFilterToCanvas(clone, mode, surface);
+      onReady(mode, shrinkCanvas(clone, 220).toDataURL('image/jpeg', 0.82));
     } catch {
-      result[mode] = '';
+      // A missing preview does not stop the filter itself from working
     }
   }
-  return result;
 }
 
 export function formatBytes(bytes: number): string {

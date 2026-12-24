@@ -1,341 +1,326 @@
 import type { FilterMode } from '../types/ocr';
-import {
-  applyAutoWhiteBalance,
-  applyClaheLuminance,
-  applyDocumentDeblur,
-  applyFastBilateralDenoise,
-  applyHighlightShadowRecovery,
-  computeSauvolaSurface,
-  removeIsolatedSpeckles,
-} from './imageEnhancement';
-import {
-  analyzeDocumentProfile,
-  estimateIlluminationField,
-  removeShadowsInPlace,
-} from './shadowRemoval';
+import { estimatePaperSurface, type PaperSurface } from './paperSurface';
 
-function clampByte(v: number): number {
-  return v < 0 ? 0 : v > 255 ? 255 : v;
+/**
+ * How each filter turns "photo divided by paper surface" into the final page.
+ * All of them first remove shadows, folds and lamp tint; they differ in what they keep.
+ */
+interface FilterStyle {
+  /** How strongly plain paper is pulled to pure white (0 keeps the natural paper grain) */
+  whiten: number;
+  /** Ink darker than this share of the local ink range becomes black */
+  inkDepth: number;
+  /** Curve of the ink tones; above 1 makes faint strokes heavier */
+  inkCurve: number;
+  /** Color strength of stamps, signatures and markers */
+  colorBoost: number;
+  /** Color strength inside photos */
+  pictureColor: number;
+  sharpen: number;
+  /** How much of a strongly colored paper is kept, such as a yellow ticket or an ID card */
+  keepPaperTint: number;
+  mono: boolean;
+}
+
+const STYLES: Record<Exclude<FilterMode, 'none' | 'bw'>, FilterStyle> = {
+  // Letters and forms: the whitest paper and the heaviest text
+  ai_clean: {
+    whiten: 1,
+    inkDepth: 0.92,
+    inkCurve: 1.45,
+    colorBoost: 1.2,
+    pictureColor: 1.05,
+    sharpen: 0.7,
+    keepPaperTint: 0,
+    mono: false,
+  },
+  // White paper with vivid stamps, markers and photos
+  magic: {
+    whiten: 1,
+    inkDepth: 0.88,
+    inkCurve: 1.3,
+    colorBoost: 1.5,
+    pictureColor: 1.22,
+    sharpen: 0.6,
+    keepPaperTint: 1,
+    mono: false,
+  },
+  // Looks like a well lit photo: even light, natural paper and ink
+  color: {
+    whiten: 0.55,
+    inkDepth: 0.45,
+    inkCurve: 1,
+    colorBoost: 1.12,
+    pictureColor: 1.1,
+    sharpen: 0.5,
+    keepPaperTint: 1,
+    mono: false,
+  },
+  grayscale: {
+    whiten: 1,
+    inkDepth: 0.85,
+    inkCurve: 1.25,
+    colorBoost: 1,
+    pictureColor: 0,
+    sharpen: 0.6,
+    keepPaperTint: 0,
+    mono: true,
+  },
+};
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
+  const t = clamp01((x - edge0) / (edge1 - edge0));
   return t * t * (3 - 2 * t);
 }
 
+/** Lookup table over 0..1.5 with 1024 steps, so that no curve is computed per pixel. */
+const LUT_SIZE = 1024;
+const LUT_SCALE = (LUT_SIZE - 1) / 1.5;
+function curveLut(curve: (x: number) => number): Float32Array {
+  const lut = new Float32Array(LUT_SIZE);
+  for (let k = 0; k < LUT_SIZE; k++) lut[k] = curve(k / LUT_SCALE);
+  return lut;
+}
+
+/** Column positions of the paper grid, shared by all rows. */
+function gridColumns(w: number, gw: number): { left: Int32Array; mix: Float32Array } {
+  const left = new Int32Array(w);
+  const mix = new Float32Array(w);
+  for (let x = 0; x < w; x++) {
+    const gx = Math.max(0, Math.min(gw - 1, ((x + 0.5) * gw) / w - 0.5));
+    left[x] = Math.min(Math.max(0, gw - 2), gx | 0);
+    mix[x] = gx - left[x];
+  }
+  return { left, mix };
+}
+
+/** Writes one grid row, blended for image row y, into out. */
+function gridRow(src: Float32Array, surface: PaperSurface, y: number, h: number, out: Float32Array): void {
+  const { gw, gh } = surface;
+  const gy = Math.max(0, Math.min(gh - 1, ((y + 0.5) * gh) / h - 0.5));
+  const y0 = gy | 0;
+  const y1 = Math.min(gh - 1, y0 + 1);
+  const f = gy - y0;
+  for (let x = 0; x < gw; x++) out[x] = src[y0 * gw + x] * (1 - f) + src[y1 * gw + x] * f;
+  out[gw] = out[gw - 1];
+}
+
+/** ID cards have the 1.586 shape of a bank card. */
+function isCardShaped(w: number, h: number): boolean {
+  const ratio = Math.max(w, h) / Math.max(1, Math.min(w, h));
+  return ratio > 1.545 && ratio < 1.64;
+}
+
+/** Color to give back to the paper: white for ordinary paper, its own color for colored paper. */
+function keptPaperTint(surface: PaperSurface, w: number, h: number, keep: number): [number, number, number] {
+  const [r, g, b] = surface.tint;
+  const top = Math.max(r, g, b, 1);
+  const saturation = 1 - Math.min(r, g, b) / top;
+  // Warm lamps tint white paper up to about 0.35
+  const strong = smoothstep(0.36, 0.48, saturation);
+  // Lamps rarely tint paper blue or green, so on a card such a tint is the card's own color
+  const cool = isCardShaped(w, h) ? smoothstep(0.02, 0.07, (Math.max(g, b) - r) / top) : 0;
+  const colored = Math.max(strong, cool);
+  const k = colored * keep;
+  return [1 - k * (1 - r / top), 1 - k * (1 - g / top), 1 - k * (1 - b / top)];
+}
+
 /**
- * Applies one of the 6 Professional Scanner Filters directly on RGBA image data (works in Browser & Node!).
+ * Applies a scanner filter in place on RGBA pixels.
  *
- * 1. 'none'      (Original)       — Raw cropped/straightened photo, zero color distortion
- * 2. 'color'     (Auto Enhance)   — Auto WB + Shadow/Highlight Recovery + CLAHE + Bilateral Denoise + Sharpen
- * 3. 'magic'     (Magic Color)    — Shadow Removal + Paper Whitening + Chroma-Preserved Stamps/Signatures/Pencil
- * 4. 'grayscale' (Grayscale)      — Shadow Removal + Luminance CLAHE + Tonal Grayscale preserving pencil/photocopy
- * 5. 'bw'        (Black & White)  — Shadow Removal + True Integral-Image Sauvola Adaptive Thresholding (anti-aliased)
- * 6. 'ai_clean'  (Document Clear) — Official Letters/Forms/Photocopies: Shadow Removal + Sauvola-Protected Pure White
- *                                   Paper (NEVER erases thin pencil, stamps, signatures, document numbers, or table lines!)
+ * 1. Divide by the paper surface: light becomes even and paper becomes neutral white.
+ * 2. Average the grain over 3x3 pixels, except across the edge of a stroke.
+ * 3. Decide per pixel between paper, black ink and colored ink, using the averaged value and the
+ *    measured grain. Paper goes to white, ink gets its own curve based on how dark the ink nearby is.
+ * 4. Photos and filled areas skip the ink curve and keep their tones.
+ *
+ * Pass knownSurface when several filters run on the same photo, so that it is measured only once.
  */
 export function applyScannerFilterToRgba(
   data: Uint8ClampedArray,
   w: number,
   h: number,
   filter: FilterMode,
+  knownSurface?: PaperSurface,
 ): void {
-  if (filter === 'none') return;
+  if (filter === 'none' || w < 3 || h < 3) return;
+  const surface = knownSurface ?? estimatePaperSurface(data, w, h);
+  const bw = filter === 'bw';
+  const style = bw ? STYLES.grayscale : STYLES[filter];
+  const noise = Math.max(0.006, Math.min(0.06, surface.noise));
+  const [tintR, tintG, tintB] = keptPaperTint(surface, w, h, style.keepPaperTint);
+  const tinted = tintR + tintG + tintB < 2.97;
 
-  const field = estimateIlluminationField(data, w, h);
-  const profile = analyzeDocumentProfile(data, w, h, field);
-  const sauvolaRadius = Math.max(11, Math.min(24, Math.round(Math.min(w, h) * 0.018)));
+  const { left, mix } = gridColumns(w, surface.gw);
+  const gridLines = [surface.r, surface.g, surface.b, surface.picture, surface.ink, surface.slack];
+  const lines = gridLines.map(() => new Float32Array(surface.gw + 1));
 
-  if (filter === 'color') {
-    // === 2. AUTO ENHANCE (CamScanner Lighten) ===
-    // Brightens dim shots, removes yellow cast & uneven shadows while keeping natural photographic depth
-    applyAutoWhiteBalance(data, w, h, 0.72);
-    removeShadowsInPlace(data, w, h, field, {
-      mode: profile.isColoredDocument ? 'luminance' : 'paper',
-      strength: profile.hasHeavyShadow ? 0.82 : 0.65,
-      targetWhite: 254,
-    });
-    applyHighlightShadowRecovery(data, profile.hasHeavyShadow ? 0.28 : 0.18, 0.14, 1.1);
-    applyClaheLuminance(data, w, h, {
-      tilesX: 6,
-      tilesY: 6,
-      clipLimit: profile.isLowContrast ? 2.4 : 1.9,
-      blend: 0.34,
-    });
-    for (let i = 0; i < data.length; i += 4) {
-      const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
-      data[i] = clampByte(avg + (data[i] - avg) * 1.1);
-      data[i + 1] = clampByte(avg + (data[i + 1] - avg) * 1.1);
-      data[i + 2] = clampByte(avg + (data[i + 2] - avg) * 1.1);
+  // Rolling window of three evened-out rows, so that memory use stays low on phones
+  const makeRow = () => new Float32Array(w * 4);
+  let above = makeRow();
+  let here = makeRow();
+  let below = makeRow();
+  const loadRow = (y: number, out: Float32Array) => {
+    for (let c = 0; c < 3; c++) gridRow(gridLines[c], surface, y, h, lines[c]);
+    const [lr, lg, lb] = lines;
+    for (let x = 0, i = y * w * 4, o = 0; x < w; x++, i += 4, o += 4) {
+      const k = left[x];
+      const f = mix[x];
+      const r = data[i] / (lr[k] + (lr[k + 1] - lr[k]) * f);
+      const g = data[i + 1] / (lg[k] + (lg[k + 1] - lg[k]) * f);
+      const b = data[i + 2] / (lb[k] + (lb[k + 1] - lb[k]) * f);
+      out[o] = r > 1.4 ? 1.4 : r;
+      out[o + 1] = g > 1.4 ? 1.4 : g;
+      out[o + 2] = b > 1.4 ? 1.4 : b;
+      out[o + 3] = out[o] * 0.299 + out[o + 1] * 0.587 + out[o + 2] * 0.114;
     }
-    applyFastBilateralDenoise(data, w, h, 16);
-    applyDocumentDeblur(data, w, h, 0.36, 9);
-    return;
-  }
+  };
 
-  if (filter === 'magic') {
-    // === 3. MAGIC COLOR (CamScanner Magic Color) ===
-    // Studio-white spotless paper with jet-crisp ink and vivid popping colors for stamps, signatures & cards!
-    if (profile.isColoredDocument) {
-      // Colored ID card / certificate / brochure: equalize shadows cleanly & boost vibrant studio color
-      removeShadowsInPlace(data, w, h, field, {
-        mode: 'luminance',
-        strength: 0.78,
-        targetWhite: 248,
-      });
-      applyClaheLuminance(data, w, h, { tilesX: 6, tilesY: 6, clipLimit: 2.2, blend: 0.36 });
-      for (let i = 0; i < data.length; i += 4) {
-        const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
-        data[i] = clampByte(avg + (data[i] - avg) * 1.24);
-        data[i + 1] = clampByte(avg + (data[i + 1] - avg) * 1.24);
-        data[i + 2] = clampByte(avg + (data[i + 2] - avg) * 1.24);
-      }
-      applyDocumentDeblur(data, w, h, 0.42, 8);
-      return;
-    }
-
-    removeShadowsInPlace(data, w, h, field, {
-      mode: 'paper',
-      strength: 0.99,
-      targetWhite: 255,
-    });
-    applyFastBilateralDenoise(data, w, h, 18);
-    const { mean, threshold } = computeSauvolaSurface(data, w, h, sauvolaRadius, 0.16);
-
-    const total = w * h;
-    for (let p = 0; p < total; p++) {
-      const i = p * 4;
-      let r = data[i];
-      let g = data[i + 1];
-      let b = data[i + 2];
-
-      const mx = Math.max(r, g, b);
-      const mn = Math.min(r, g, b);
-      const chroma = mx - mn;
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-
-      // Protect thin pencil, table borders, stamps & signatures while snapping paper cleanly to #FFFFFF!
-      const localDrop = mean[p] - lum;
-      const isInkOrDetail = lum < threshold[p] + 2 || localDrop > 10 || chroma >= 22;
-
-      if (!isInkOrDetail && lum >= 186 && chroma < 38) {
-        const whiteMix = smoothstep(186, 218, lum);
-        r = r + (255 - r) * whiteMix;
-        g = g + (255 - g) * whiteMix;
-        b = b + (255 - b) * whiteMix;
-      } else if (isInkOrDetail) {
-        if (chroma >= 18) {
-          // Vivid CamScanner Magic Color: keep colored ink, wet stamps & logos bright & popping (no black crush!)
-          const norm = Math.max(0, Math.min(1, lum / 255));
-          const targetLum = Math.pow(norm, 1.24) * 252;
-          const scale = lum > 1 ? targetLum / lum : 0;
-          r *= scale;
-          g *= scale;
-          b *= scale;
-          const avg = (r + g + b) / 3;
-          r = avg + (r - avg) * 1.48;
-          g = avg + (g - avg) * 1.48;
-          b = avg + (b - avg) * 1.48;
-        } else {
-          // Black/gray text & lines: deep crisp CamScanner ink black-point punch
-          const norm = Math.max(0, Math.min(1, (lum - 14) / 238));
-          const gamma = profile.isLowContrast ? 1.68 : 1.52;
-          const targetLum = Math.pow(norm, gamma) * 244;
-          const scale = lum > 1 ? targetLum / lum : 0;
-          r *= scale;
-          g *= scale;
-          b *= scale;
-        }
-      }
-
-      data[i] = clampByte(r);
-      data[i + 1] = clampByte(g);
-      data[i + 2] = clampByte(b);
-    }
-
-    removeIsolatedSpeckles(data, w, h);
-    applyDocumentDeblur(data, w, h, 0.48, 8);
-    return;
-  }
-
-  if (filter === 'grayscale') {
-    // === 4. GRAYSCALE (CamScanner Gray Mode) ===
-    // Studio-clean pure white paper with deep rich neutral grayscale text & subtle pencil preservation
-    removeShadowsInPlace(data, w, h, field, {
-      mode: 'paper',
-      strength: 0.96,
-      targetWhite: 255,
-    });
-    applyClaheLuminance(data, w, h, {
-      tilesX: 6,
-      tilesY: 6,
-      clipLimit: profile.isLowContrast ? 2.4 : 1.85,
-      blend: 0.32,
-    });
-    const { mean } = computeSauvolaSurface(data, w, h, sauvolaRadius, 0.16);
-
-    const total = w * h;
-    for (let p = 0; p < total; p++) {
-      const i = p * 4;
-      let lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const localDrop = mean[p] - lum;
-
-      if (lum > 196 && localDrop < 9.5) {
-        lum = lum + (255 - lum) * smoothstep(196, 226, lum);
-      } else {
-        const norm = Math.max(0, Math.min(1, (lum - 14) / 238));
-        lum = Math.pow(norm, profile.isLowContrast ? 1.62 : 1.48) * 246;
-      }
-
-      const byte = clampByte(lum);
-      data[i] = byte;
-      data[i + 1] = byte;
-      data[i + 2] = byte;
-    }
-
-    removeIsolatedSpeckles(data, w, h);
-    applyDocumentDeblur(data, w, h, 0.42, 8);
-    return;
-  }
-
-  if (filter === 'bw') {
-    // === 5. BLACK & WHITE (CamScanner B&W — Sauvola Adaptive Thresholding) ===
-    // Laser-sharp jet black text & thin table lines on spotless #FFFFFF paper (smooth anti-aliased edges!)
-    removeShadowsInPlace(data, w, h, field, {
-      mode: 'paper',
-      strength: 1.0,
-      targetWhite: 255,
-    });
-    applyFastBilateralDenoise(data, w, h, 18);
-    const { mean, threshold } = computeSauvolaSurface(
-      data,
-      w,
-      h,
-      sauvolaRadius,
-      profile.isLowContrast ? 0.14 : 0.19,
-    );
-
-    const total = w * h;
-    for (let p = 0; p < total; p++) {
-      const i = p * 4;
-      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const localDrop = mean[p] - lum;
-
-      // Crisp CamScanner B&W ramp: pure 0..8 ink, spotless 255 paper, protects thin lines & faint text!
-      const tLow = Math.max(65, threshold[p] - 24);
-      const tHigh = Math.min(234, threshold[p] + 14);
-      let val: number;
-      if (localDrop > 13 && lum < tHigh + 12) {
-        const t = smoothstep(tLow - 8, tHigh + 10, lum);
-        val = clampByte(4 + t * 216);
-      } else {
-        const t = smoothstep(tLow, tHigh, lum);
-        val = clampByte(4 + t * 251);
-      }
-
-      data[i] = val;
-      data[i + 1] = val;
-      data[i + 2] = val;
-    }
-
-    removeIsolatedSpeckles(data, w, h);
-    applyDocumentDeblur(data, w, h, 0.3, 9);
-    return;
-  }
-
-  // === 6. DOCUMENT CLEAR / AI BERSIH ('ai_clean' — CamScanner Pro White Flagship!) ===
-  // Delivers CamScanner's iconic studio-white #FFFFFF background, jet-black laser-crisp ink,
-  // zero yellow lamp cast, zero hand shadows, while keeping blue/red stamps, signatures & pencil vivid!
-  removeShadowsInPlace(data, w, h, field, {
-    mode: profile.isColoredDocument ? 'luminance' : 'paper',
-    strength: 1.0,
-    targetWhite: 255,
+  // The averaged value of plain paper varies about 0.4 times as much as single pixels
+  const paperEdge = Math.max(0.035, noise * 1.4);
+  const paperGate = curveLut((d) => smoothstep(paperEdge, paperEdge + 0.06, d));
+  const inkCurve = curveLut((v) => Math.pow(clamp01(v), style.inkCurve));
+  const colorGate = curveLut((s) => smoothstep(0.07 + noise, 0.17 + noise, s));
+  const pictureTone = curveLut((v) => {
+    const t = clamp01(v);
+    return t + 0.35 * t * (1 - t) * (t - 0.45);
   });
-  applyFastBilateralDenoise(data, w, h, 18);
-  if (profile.isLowContrast) {
-    applyClaheLuminance(data, w, h, { tilesX: 6, tilesY: 6, clipLimit: 2.3, blend: 0.34 });
-  }
+  const edgeLow = noise * 1.2;
+  const edgeSpan = 1 / (noise * 2.5);
 
-  const { mean, threshold } = computeSauvolaSurface(
-    data,
-    w,
-    h,
-    sauvolaRadius,
-    profile.isLowContrast ? 0.13 : 0.16,
-  );
+  loadRow(0, here);
+  above.set(here);
+  if (h > 1) loadRow(1, below);
 
-  const total = w * h;
-  for (let p = 0; p < total; p++) {
-    const i = p * 4;
-    let r = data[i];
-    let g = data[i + 1];
-    let b = data[i + 2];
+  for (let y = 0; y < h; y++) {
+    gridRow(surface.picture, surface, y, h, lines[3]);
+    gridRow(surface.ink, surface, y, h, lines[4]);
+    const pic = lines[3];
+    const ink = lines[4];
+    gridRow(surface.slack, surface, y, h, lines[5]);
+    const slackLine = lines[5];
 
-    const mx = Math.max(r, g, b);
-    const mn = Math.min(r, g, b);
-    const chroma = mx - mn;
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    const localDrop = mean[p] - lum;
+    for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
+      const o = x * 4;
+      const l = x > 0 ? o - 4 : o;
+      const n = x < w - 1 ? o + 4 : o;
+      const soft = (at: number) =>
+        (above[l + at] +
+          above[n + at] +
+          below[l + at] +
+          below[n + at] +
+          2 * (above[o + at] + below[o + at] + here[l + at] + here[n + at]) +
+          4 * here[o + at]) *
+        0.0625;
+      const k = left[x];
+      const f = mix[x];
+      const light = here[o + 3];
+      // Next to a shadow edge or fold, small differences are more likely light than ink
+      const slack = slackLine[k] + (slackLine[k + 1] - slackLine[k]) * f;
+      const rawSoft = soft(3);
+      const softLight = rawSoft < 1 ? Math.min(1, rawSoft + slack) : rawSoft;
+      const softR = soft(0);
+      const softG = soft(1);
+      const softB = soft(2);
 
-    // Protect thin pencil, table borders, faint photocopy text, signatures & stamps!
-    const isProtectedDetail =
-      lum < threshold[p] + 3 || localDrop > 9.5 || chroma >= 22;
+      // Grain is averaged away, strokes are sharpened
+      const detail = light - rawSoft;
+      const edge = clamp01(((detail < 0 ? -detail : detail) - edgeLow) * edgeSpan);
+      const clean = softLight + detail * edge * (1 + style.sharpen);
 
-    if (!isProtectedDetail && !profile.isColoredDocument && lum >= 180 && chroma < 38) {
-      // Aggressive CamScanner background whitening -> pure spotless #FFFFFF paper!
-      const whiteMix = smoothstep(180, 212, lum);
-      r = r + (255 - r) * whiteMix;
-      g = g + (255 - g) * whiteMix;
-      b = b + (255 - b) * whiteMix;
-    } else if (isProtectedDetail) {
-      if (chroma >= 20) {
-        // Colored wet stamps (blue/red/purple), pen signatures & logos: stay bright & vivid on snow-white paper!
-        const norm = Math.max(0, Math.min(1, lum / 255));
-        const targetLum = Math.pow(norm, 1.22) * 252;
-        const scale = lum > 1 ? targetLum / lum : 0;
-        r *= scale;
-        g *= scale;
-        b *= scale;
-        const avg = (r + g + b) / 3;
-        r = avg + (r - avg) * 1.45;
-        g = avg + (g - avg) * 1.45;
-        b = avg + (b - avg) * 1.45;
-      } else {
-        // Black/gray text, lines & photocopy ink: CamScanner laser-crisp jet-black punch!
-        const norm = Math.max(0, Math.min(1, (lum - 14) / 236));
-        const gamma = profile.isLowContrast ? 1.85 : 1.68;
-        const targetLum = Math.pow(norm, gamma) * 240;
-        const scale = lum > 1 ? targetLum / lum : 0;
-        r *= scale;
-        g *= scale;
-        b *= scale;
-        // Neutralize sensor color-fringing on black text for print-grade clarity
-        const mono = 0.299 * r + 0.587 * g + 0.114 * b;
-        r = r * 0.25 + mono * 0.75;
-        g = g * 0.25 + mono * 0.75;
-        b = b * 0.25 + mono * 0.75;
+      const picture = pic[k] + (pic[k + 1] - pic[k]) * f;
+      const inkLevel = ink[k] + (ink[k + 1] - ink[k]) * f;
+
+      const softMax = softR > softG ? (softR > softB ? softR : softB) : softG > softB ? softG : softB;
+      const softMin = softR < softG ? (softR < softB ? softR : softB) : softG < softB ? softG : softB;
+      const chroma = softMax - softMin;
+
+      if (bw) {
+        // Light colors such as an orange stamp count as ink too
+        const isColor = colorGate[(Math.min(1.4, chroma / (0.35 + 0.65 * softMax)) * LUT_SCALE) | 0];
+        const lightDrop = Math.max(0, 1 - softLight);
+        // A yellow marker is almost as bright as paper and must not cover the text on it
+        const v = clean - chroma * 0.45 * isColor * clamp01((lightDrop - 0.08) * 10);
+        const contrast = Math.max(0.24, 5 * noise, 1 - inkLevel);
+        const middle = 1 - contrast * 0.35;
+        let out = clamp01((v - (middle - contrast * 0.16)) / (contrast * 0.32));
+        out = 1 - (1 - out) * paperGate[(Math.max(lightDrop, 1 - v) * LUT_SCALE) | 0];
+        if (picture > 0.01) {
+          const tone = pictureTone[(clamp01(clean) * LUT_SCALE) | 0];
+          out += (tone - out) * picture;
+        }
+        data[i] = data[i + 1] = data[i + 2] = out * 255 + 0.5;
+        continue;
       }
+
+      const lightDrop = 1 - softLight;
+      const mark = lightDrop > chroma * 0.8 ? lightDrop : chroma * 0.8;
+      const isInk = paperGate[((mark < 0 ? 0 : mark) * LUT_SCALE) | 0];
+      const isColor = colorGate[(Math.min(1.4, chroma / (0.35 + 0.65 * softMax)) * LUT_SCALE) | 0];
+
+      // Faint print is darkened more than dark print, but never as far as paper grain
+      const reach = Math.max(0.3, 6 * noise, 1 - inkLevel);
+      const blackPoint = Math.min(0.62, (1 - reach) * style.inkDepth);
+      let tone = clamp01((clean - blackPoint) / (1 - blackPoint));
+      tone = inkCurve[(tone * LUT_SCALE) | 0];
+      // Colored ink keeps its brightness, otherwise a red stamp turns brown
+      const colorTone = clamp01(style.mono ? clean - chroma * 0.3 : clean);
+      tone += (colorTone - tone) * isColor * (style.mono ? 0.35 : 0.75);
+      // Paper
+      const paper = style.whiten + (1 - style.whiten) * Math.min(1, 0.985 * softLight);
+      tone = paper + (tone - paper) * isInk;
+
+      const pictureMix = picture > 0.01 ? picture : 0;
+      if (pictureMix > 0) {
+        tone += (pictureTone[(clamp01(clean) * LUT_SCALE) | 0] - tone) * pictureMix;
+      }
+
+      if (style.mono) {
+        data[i] = data[i + 1] = data[i + 2] = tone * 255 + 0.5;
+        continue;
+      }
+
+      // Black text loses the color fringe of the camera, real colors are strengthened
+      let strength = isColor * style.colorBoost * isInk;
+      if (pictureMix > 0) strength += (style.pictureColor - strength) * pictureMix;
+      let r = tone + (softR - rawSoft) * strength;
+      let g = tone + (softG - rawSoft) * strength;
+      let b = tone + (softB - rawSoft) * strength;
+      if (tinted) {
+        r *= tintR;
+        g *= tintG;
+        b *= tintB;
+      }
+      data[i] = r * 255 + 0.5;
+      data[i + 1] = g * 255 + 0.5;
+      data[i + 2] = b * 255 + 0.5;
     }
 
-    data[i] = clampByte(r);
-    data[i + 1] = clampByte(g);
-    data[i + 2] = clampByte(b);
+    const free = above;
+    above = here;
+    here = below;
+    below = free;
+    // Row y is already overwritten, but rows further down are still the original photo
+    if (y + 2 < h) loadRow(y + 2, below);
+    else below.set(here);
   }
-
-  removeIsolatedSpeckles(data, w, h);
-  applyDocumentDeblur(data, w, h, 0.54, 8);
 }
 
-/** Convenience wrapper applying any scanner filter directly to an HTMLCanvasElement */
+/** Applies a scanner filter to a canvas and returns the same canvas. */
 export function applyScannerFilterToCanvas(
   canvas: HTMLCanvasElement,
   filter: FilterMode,
+  knownSurface?: PaperSurface,
 ): HTMLCanvasElement {
   if (filter === 'none') return canvas;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return canvas;
   const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  applyScannerFilterToRgba(imgData.data, canvas.width, canvas.height, filter);
+  applyScannerFilterToRgba(imgData.data, canvas.width, canvas.height, filter, knownSurface);
   ctx.putImageData(imgData, 0, 0);
   return canvas;
 }
