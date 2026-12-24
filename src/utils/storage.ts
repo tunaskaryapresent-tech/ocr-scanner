@@ -2,7 +2,7 @@ import type { ScanHistoryItem } from '../types/ocr';
 
 const HISTORY_KEY = 'scanringan_ocr_history_v1';
 const THEME_KEY = 'scanringan_ocr_theme_v1';
-const MAX_HISTORY_ITEMS = 20;
+export const MAX_HISTORY_ITEMS = 20;
 
 export function loadHistory(): ScanHistoryItem[] {
   try {
