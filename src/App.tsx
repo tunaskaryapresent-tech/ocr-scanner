@@ -45,7 +45,6 @@ import {
   renderDocumentCanvas,
 } from './utils/documentScanner';
 import { useBackButton } from './utils/backButton';
-import { isFullQuad } from './engine/perspectiveCorrection';
 import { movePageContent, rotateQuadClockwise } from './engine/pageGeometry';
 import { renderPageForOcr } from './utils/pdfBuilder';
 import {
@@ -742,7 +741,7 @@ export default function App() {
         }
 
         const foundQuad = created[0].options.quad;
-        if (!preCropped && files.length === 1 && foundQuad && !isFullQuad(foundQuad)) {
+        if (!preCropped && files.length === 1 && created[0].autoDetected && foundQuad) {
           updateScanJob(jobId, { foundQuad });
           await new Promise((r) => window.setTimeout(r, FOUND_QUAD_MS));
         }
