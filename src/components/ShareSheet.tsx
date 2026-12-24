@@ -19,14 +19,11 @@ import {
   exportStructuredLayoutToPdf,
   exportStructuredLayoutToWord,
 } from '../utils/layoutReconstructor';
-import {
-  exportPlainTextToExcelXlsx,
-  exportPlainTextToWordDocx,
-} from '../utils/officeConverter';
+import { exportStructuredDocumentToExcel } from '../utils/officeConverter';
+import { applyTextEdits, documentFromText } from '../utils/structuredText';
 import {
   exportHybridEditablePdf,
   exportPageAsJpg,
-  exportPureEditableTextPdf,
   renderAnnotatedPageCanvas,
   shareHybridEditablePdf,
   type PdfPageSize,
@@ -71,16 +68,16 @@ export function ShareSheet({
 
   const freeLimitDegraded = !isPro && usage.isExceeded;
 
-  const combinedText = pages
-    .map((p, i) =>
-      p.ocrText.trim()
-        ? pages.length > 1
-          ? `--- Halaman ${i + 1} ---\n${p.ocrText.trim()}`
-          : p.ocrText.trim()
-        : '',
-    )
-    .filter(Boolean)
-    .join('\n\n');
+  // Built only when exporting: the page layout with the user's text corrections, one entry per read page
+  const hasOcrText = pages.some((p) => p.ocrText.trim());
+  const getExportDocuments = () =>
+    pages
+      .filter((p) => p.ocrText.trim())
+      .map((p) =>
+        p.structuredDoc && p.structuredDoc.blocks.length > 0
+          ? applyTextEdits(p.structuredDoc, p.ocrText)
+          : documentFromText(p.ocrText),
+      );
 
   const safeTitle = docTitle.trim() || 'KlikDo-Dokumen';
 
@@ -163,7 +160,7 @@ export function ShareSheet({
       );
       return;
     }
-    if (!combinedText.trim() && !activePage?.structuredDoc) {
+    if (!hasOcrText) {
       onClose();
       onOpenOcr();
       onNotify('Ekstrak teks OCR dulu agar Kop Surat, Garis & Tabel ikut terbawa ke PDF Rapi');
@@ -171,18 +168,8 @@ export function ShareSheet({
     }
     setBusy('pdf-text');
     try {
-      if (activePage?.structuredDoc && activePage.structuredDoc.blocks.length > 0 && pages.length === 1) {
-        await exportStructuredLayoutToPdf(activePage.structuredDoc, `${safeTitle}-rapi`);
-        onNotify('PDF Rapi (Kop Surat & Garis) berhasil diunduh');
-      } else {
-        await exportPureEditableTextPdf(combinedText, {
-          fileName: `${safeTitle}-editable`,
-          title: safeTitle,
-          fontSize: 11,
-          pageSize: pageSize === 'letter' ? 'letter' : 'a4',
-        });
-        onNotify('PDF Teks Editable berhasil diunduh');
-      }
+      await exportStructuredLayoutToPdf(getExportDocuments(), `${safeTitle}-rapi`);
+      onNotify('PDF Rapi (Kop Surat, Garis & Tabel) berhasil diunduh');
       onDocumentExported();
       onClose();
     } catch (err) {
@@ -226,7 +213,7 @@ export function ShareSheet({
       );
       return;
     }
-    if (!combinedText.trim()) {
+    if (!hasOcrText) {
       onClose();
       onOpenOcr();
       onNotify(`Ekstrak teks OCR dulu untuk ekspor ke ${kind === 'word' ? 'Word' : 'Excel'}`);
@@ -235,14 +222,10 @@ export function ShareSheet({
     setBusy(kind);
     try {
       if (kind === 'word') {
-        if (activePage?.structuredDoc && activePage.structuredDoc.blocks.length > 0 && pages.length === 1) {
-          await exportStructuredLayoutToWord(activePage.structuredDoc, safeTitle);
-        } else {
-          await exportPlainTextToWordDocx(combinedText, safeTitle);
-        }
+        await exportStructuredLayoutToWord(getExportDocuments(), safeTitle);
         onNotify(`Berhasil simpan ${safeTitle}.docx (tata letak rapi)`);
       } else {
-        await exportPlainTextToExcelXlsx(combinedText, safeTitle);
+        await exportStructuredDocumentToExcel(getExportDocuments(), safeTitle);
         onNotify(`Berhasil simpan ${safeTitle}.xlsx`);
       }
       onDocumentExported();
@@ -428,7 +411,7 @@ export function ShareSheet({
                 {!isPro && <em className="kd-pro-pill">PRO</em>}
               </strong>
               <small>
-                {combinedText.trim()
+                {hasOcrText
                   ? 'Jaga Kop Surat, garis & tabel rapi — bisa diedit di Word & Docs'
                   : 'Ekstrak teks OCR dulu agar seluruh isi PDF rapi & bisa diedit'}
               </small>

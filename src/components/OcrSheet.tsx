@@ -23,14 +23,9 @@ import {
   exportStructuredLayoutToWord,
 } from '../utils/layoutReconstructor';
 import { countWords } from '../utils/ocrEngine';
-import {
-  exportPlainTextToExcelXlsx,
-  exportPlainTextToWordDocx,
-} from '../utils/officeConverter';
-import {
-  exportOcrTextAsTxt,
-  exportPureEditableTextPdf,
-} from '../utils/pdfBuilder';
+import { exportStructuredDocumentToExcel } from '../utils/officeConverter';
+import { exportOcrTextAsTxt } from '../utils/pdfBuilder';
+import { applyTextEdits, documentFromText } from '../utils/structuredText';
 
 interface OcrSheetProps {
   isOpen: boolean;
@@ -96,6 +91,12 @@ export function OcrSheet({
 
   const words = countWords(text);
 
+  // Exports always contain the text as the user corrected it, in the layout read from the page
+  const getExportDocument = () =>
+    structuredDoc && structuredDoc.blocks.length > 0
+      ? applyTextEdits(structuredDoc, text)
+      : documentFromText(text);
+
   const handleToggleSpeak = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       onNotify('Perangkat ini tidak mendukung fitur baca suara.');
@@ -138,22 +139,12 @@ export function OcrSheet({
       );
       return;
     }
-    if (!text.trim() && !structuredDoc) return;
+    if (!text.trim()) return;
     setSavingFormat('pdf');
     try {
       const name = `${docTitle.trim() || 'KlikDo'}-rapi`;
-      if (structuredDoc && structuredDoc.blocks.length > 0) {
-        await exportStructuredLayoutToPdf(structuredDoc, name);
-        onNotify('PDF Rapi (Kop Surat, Garis & Tata Letak) berhasil diunduh');
-      } else {
-        await exportPureEditableTextPdf(text, {
-          fileName: name,
-          title: docTitle.trim() || 'Dokumen OCR',
-          fontSize: 11,
-          pageSize: 'a4',
-        });
-        onNotify('PDF Teks Editable berhasil diunduh');
-      }
+      await exportStructuredLayoutToPdf(getExportDocument(), name);
+      onNotify('PDF Rapi (Kop Surat, Garis & Tata Letak) berhasil diunduh');
       onDocumentExported();
     } catch {
       onNotify('Gagal membuat PDF.');
@@ -170,17 +161,12 @@ export function OcrSheet({
       );
       return;
     }
-    if (!text.trim() && !structuredDoc) return;
+    if (!text.trim()) return;
     setSavingFormat('word');
     try {
       const name = docTitle.trim() || 'KlikDo-Dokumen';
-      if (structuredDoc && structuredDoc.blocks.length > 0) {
-        await exportStructuredLayoutToWord(structuredDoc, name);
-        onNotify('Word (.docx) dengan Kop Surat, Garis & Tabel berhasil diunduh');
-      } else {
-        await exportPlainTextToWordDocx(text, name);
-        onNotify('File Word (.docx) berhasil diunduh');
-      }
+      await exportStructuredLayoutToWord(getExportDocument(), name);
+      onNotify('Word (.docx) dengan tata letak & tabel berhasil diunduh');
       onDocumentExported();
     } catch {
       onNotify('Gagal membuat file Word.');
@@ -198,7 +184,7 @@ export function OcrSheet({
     if (!text.trim()) return;
     setSavingFormat('excel');
     try {
-      await exportPlainTextToExcelXlsx(text, docTitle.trim() || 'ocr-tabel');
+      await exportStructuredDocumentToExcel([getExportDocument()], docTitle.trim() || 'ocr-tabel');
       onDocumentExported();
       onNotify('File Excel (.xlsx) berhasil diunduh');
     } catch {
@@ -290,7 +276,7 @@ export function OcrSheet({
             {structuredDoc.hasKopSurat ? ' Kop Surat •' : ''}
             {structuredDoc.ruleCount > 0 ? ` ${structuredDoc.ruleCount} Garis •` : ''}
             {structuredDoc.tableCount > 0 ? ` ${structuredDoc.tableCount} Tabel •` : ''}
-            {' '}siap ekspor Word & PDF Rapi!
+            {' '}siap ekspor Word, Excel & PDF Rapi!
             {lowConfidenceCount > 0
               ? ` (${lowConfidenceCount} kata kurang jelas — mohon periksa)`
               : ''}
