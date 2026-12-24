@@ -110,6 +110,8 @@ export interface ScannedPage {
   name: string;
   fileSize: number;
   sourceUrl: string;
+  /** Original photo, kept so the page can be stored in the local document library */
+  sourceBlob?: Blob;
   image: HTMLImageElement;
   options: PreprocessOptions;
   autoDetected: boolean;
@@ -151,6 +153,8 @@ export interface ScanHistoryItem {
   text: string;
   confidence: number;
   thumbnail: string;
+  /** Library document this OCR result came from */
+  documentId?: string;
 }
 
 export const FULL_QUAD: DocumentQuad = [

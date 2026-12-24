@@ -568,7 +568,7 @@ export function SettingsView({
 
         <div className="kd-setting-row">
           <div>
-            <strong>Riwayat Lokal ({historyCount} item)</strong>
+            <strong>Dokumen & Riwayat Lokal ({historyCount} item)</strong>
             <span>Tersimpan privat di perangkat ini saja</span>
           </div>
           <button
