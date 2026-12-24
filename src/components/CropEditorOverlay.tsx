@@ -5,7 +5,7 @@ import { detectDocumentQuadAsync, renderRotatedCanvas } from '../utils/documentS
 import { warpPerspectiveCanvas } from '../engine/perspectiveCorrection';
 
 interface CropEditorOverlayProps {
-  page: ScannedPage;
+  page: Pick<ScannedPage, 'image' | 'options'>;
   onApply: (quad: DocumentQuad) => void;
   onCancel: () => void;
 }
