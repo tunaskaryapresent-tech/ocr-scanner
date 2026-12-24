@@ -1,163 +1,55 @@
-import type { OcrLanguage, OcrProgress } from '../types/ocr';
+import type { OcrLanguage, OcrProgress, StructuredOcrDocument } from '../types/ocr';
+import type { LayoutWord } from '../engine/layoutAnalysis';
+import { detectPageLines } from '../engine/tableGrid';
 import { saveDownloadedBlob } from './fileDownload';
+import { buildStructuredDocument } from './layoutReconstructor';
 import { runOcrOnCanvas } from './ocrEngine';
-
-export interface ExtractedParagraph {
-  text: string;
-  isHeading: boolean;
-}
+import { isKeyValueTable, parseIndonesianNumber } from './structuredText';
 
 export interface ExtractedPdfPage {
   pageNumber: number;
   source: 'digital' | 'ocr';
-  paragraphs: ExtractedParagraph[];
-  rows: string[][];
+  structured: StructuredOcrDocument;
 }
 
-interface PositionedToken {
-  str: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+/** Splits a PDF text item into words, sharing its width out by character count. */
+function pdfItemToWords(
+  text: string,
+  x: number,
+  baseline: number,
+  width: number,
+  height: number,
+): LayoutWord[] {
+  const perChar = width / Math.max(1, text.length);
+  return [...text.matchAll(/\S+/g)].map((m) => ({
+    text: m[0],
+    x0: x + m.index * perChar,
+    x1: x + (m.index + m[0].length) * perChar,
+    y0: baseline - height * 0.78,
+    y1: baseline + height * 0.22,
+    confidence: 100,
+  }));
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
-  saveDownloadedBlob(blob, filename);
-}
-
-/**
- * Splits plain or OCR text into clean tabular rows for Excel export.
- * Recognizes tab-separated, pipe-separated, multi-space columns, and "Key : Value" / price pairs.
- */
-export function parseTextToTableRows(text: string): string[][] {
-  const lines = text
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-
-  return lines.map((line) => {
-    if (line.includes('\t')) {
-      return line.split('\t').map((c) => c.trim());
-    }
-    if (line.includes('|')) {
-      return line
-        .split('|')
-        .map((c) => c.trim())
-        .filter((c, i, arr) => !(c === '' && (i === 0 || i === arr.length - 1)));
-    }
-    if (/\s{2,}/.test(line)) {
-      return line.split(/\s{2,}/).map((c) => c.trim());
-    }
-    // Common receipt/invoice format: "Item name   Rp 48.000"
-    const rpMatch = line.match(/^(.*?)\s+(Rp\.?\s*[\d.,]+)$/i);
-    if (rpMatch && rpMatch[1].trim()) {
-      return [rpMatch[1].trim(), rpMatch[2].trim()];
-    }
-    // Common form format: "No. Transaksi : INV-2026-0841"
-    const kvMatch = line.match(/^([^:]{2,36})\s*:\s*(.+)$/);
-    if (kvMatch) {
-      return [kvMatch[1].trim(), kvMatch[2].trim()];
-    }
-    return [line];
-  });
-}
-
-function buildPageFromTokens(tokens: PositionedToken[], pageNumber: number): ExtractedPdfPage {
-  if (tokens.length === 0) {
-    return { pageNumber, source: 'digital', paragraphs: [], rows: [] };
-  }
-
-  // Median font height for heading & gap detection
-  const heights = tokens.map((t) => t.height).sort((a, b) => a - b);
-  const medianH = Math.max(8, heights[Math.floor(heights.length / 2)] || 11);
-
-  // Sort top-to-bottom (higher y first in PDF coordinates), then left-to-right
-  const sorted = [...tokens].sort((a, b) => {
-    if (Math.abs(a.y - b.y) > medianH * 0.52) return b.y - a.y;
-    return a.x - b.x;
-  });
-
-  // Group tokens into visual lines
-  const lines: { y: number; height: number; items: PositionedToken[] }[] = [];
-  for (const token of sorted) {
-    const lastLine = lines[lines.length - 1];
-    if (lastLine && Math.abs(lastLine.y - token.y) <= Math.max(4, medianH * 0.55)) {
-      lastLine.items.push(token);
-      lastLine.height = Math.max(lastLine.height, token.height);
+/** PDF writers often split one word into several items, so touching pieces are joined again. */
+function joinTouchingWords(words: LayoutWord[]): LayoutWord[] {
+  const result: LayoutWord[] = [];
+  for (const word of words) {
+    const last = result[result.length - 1];
+    const height = word.y1 - word.y0;
+    if (
+      last &&
+      Math.abs(last.y1 - word.y1) < height * 0.2 &&
+      word.x0 - last.x1 < height * 0.12 &&
+      word.x0 - last.x1 > -height * 0.3
+    ) {
+      last.text += word.text;
+      last.x1 = Math.max(last.x1, word.x1);
     } else {
-      lines.push({ y: token.y, height: token.height, items: [token] });
+      result.push({ ...word });
     }
   }
-
-  // Build clean Word paragraphs & Excel rows
-  const paragraphs: ExtractedParagraph[] = [];
-  const rows: string[][] = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    line.items.sort((a, b) => a.x - b.x);
-
-    // Reconstruct text with natural spacing AND split into Excel columns by X-gaps
-    let lineText = '';
-    const cells: string[] = [];
-    let currentCell = '';
-
-    for (let j = 0; j < line.items.length; j++) {
-      const item = line.items[j];
-      const text = item.str;
-      if (j === 0) {
-        lineText = text;
-        currentCell = text;
-        continue;
-      }
-
-      const prev = line.items[j - 1];
-      const prevEnd = prev.x + prev.width;
-      const gap = item.x - prevEnd;
-      const charW = Math.max(3.5, prev.height * 0.45);
-
-      if (gap > Math.max(14, charW * 3.0)) {
-        // Large horizontal gap => new Excel column
-        cells.push(currentCell.trim());
-        currentCell = text;
-        lineText += '   ' + text;
-      } else if (gap > charW * 0.35 && !lineText.endsWith(' ') && !text.startsWith(' ')) {
-        currentCell += ' ' + text;
-        lineText += ' ' + text;
-      } else {
-        currentCell += text;
-        lineText += text;
-      }
-    }
-
-    if (currentCell.trim()) cells.push(currentCell.trim());
-
-    const trimmedLine = lineText.trim();
-    if (!trimmedLine) continue;
-
-    rows.push(cells.length > 0 ? cells : [trimmedLine]);
-
-    const isHeading = line.height >= medianH * 1.24 && trimmedLine.length <= 120;
-    const prevLine = i > 0 ? lines[i - 1] : null;
-    const verticalGap = prevLine ? prevLine.y - line.y : 0;
-    const startsNewPara =
-      paragraphs.length === 0 ||
-      isHeading ||
-      paragraphs[paragraphs.length - 1].isHeading ||
-      verticalGap > medianH * 1.65 ||
-      cells.length >= 2 ||
-      /^(\d+[.)]|[-•*])\s/.test(trimmedLine);
-
-    if (startsNewPara) {
-      paragraphs.push({ text: trimmedLine, isHeading });
-    } else {
-      paragraphs[paragraphs.length - 1].text += ' ' + trimmedLine;
-    }
-  }
-
-  return { pageNumber, source: 'digital', paragraphs, rows };
+  return result;
 }
 
 /**
@@ -193,69 +85,51 @@ export async function extractPdfDocument(
 
     const page = await pdf.getPage(pageNum);
     const textContent = await page.getTextContent();
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({
+      scale: Math.min(3, 2100 / Math.max(base.width, base.height)),
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Perangkat tidak dapat menggambar halaman PDF.');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport, canvas }).promise;
 
-    const tokens: PositionedToken[] = [];
-    let rawCharCount = 0;
-
-    for (const item of textContent.items) {
-      if (!('str' in item)) continue;
-      const str = item.str;
-      if (!str || !str.trim()) continue;
-      rawCharCount += str.trim().length;
-      const tr = item.transform;
-      const height = Math.hypot(tr[2], tr[3]) || Math.abs(tr[0]) || 11;
-      tokens.push({
-        str,
-        x: tr[4],
-        y: tr[5],
-        width: item.width || str.length * height * 0.48,
-        height,
+    const items = textContent.items.flatMap((item) =>
+      'str' in item && item.str.trim() ? [item] : [],
+    );
+    const charCount = items.reduce((sum, item) => sum + item.str.trim().length, 0);
+    if (charCount >= 12) {
+      // The text layer gives exact words, and the drawn page shows the table borders
+      const words = items.flatMap((item) => {
+        const height = (Math.hypot(item.transform[2], item.transform[3]) || 11) * viewport.scale;
+        const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+        const width = item.width * viewport.scale || item.str.length * height * 0.48;
+        return pdfItemToWords(item.str, x, y, width, height);
       });
-    }
-
-    if (rawCharCount >= 12) {
-      results.push(buildPageFromTokens(tokens, pageNum));
+      const structured = await buildStructuredDocument(
+        canvas,
+        joinTouchingWords(words),
+        detectPageLines(canvas, 0),
+        0,
+      );
+      results.push({ pageNumber: pageNum, source: 'digital', structured });
     } else {
-      // Scanned PDF page: render to offscreen canvas and run OCR automatically
       onProgress({
         status: `Halaman ${pageNum}/${totalPages} berupa scan — menjalankan OCR...`,
         progress: basePct + 3,
       });
-
-      const viewport = page.getViewport({ scale: 2.0 });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
-      const ctx = canvas.getContext('2d');
-
-      if (ctx) {
-        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-        const ocr = await runOcrOnCanvas(canvas, ocrLanguage, (ocrProg) => {
-          const slice = Math.round((ocrProg.progress / 100) * (88 / totalPages));
-          onProgress({
-            status: `OCR Hal ${pageNum}/${totalPages}: ${ocrProg.status}`,
-            progress: Math.min(98, basePct + slice),
-          });
+      const ocr = await runOcrOnCanvas(canvas, ocrLanguage, (ocrProg) => {
+        const slice = Math.round((ocrProg.progress / 100) * (88 / totalPages));
+        onProgress({
+          status: `OCR Hal ${pageNum}/${totalPages}: ${ocrProg.status}`,
+          progress: Math.min(98, basePct + slice),
         });
-
-        const cleanLines = ocr.text
-          .replace(/\r\n/g, '\n')
-          .split('\n')
-          .map((l) => l.trim())
-          .filter(Boolean);
-
-        results.push({
-          pageNumber: pageNum,
-          source: 'ocr',
-          paragraphs: cleanLines.map((line, idx) => ({
-            text: line,
-            isHeading: idx === 0 && line.length <= 70,
-          })),
-          rows: parseTextToTableRows(ocr.text),
-        });
-      } else {
-        results.push({ pageNumber: pageNum, source: 'ocr', paragraphs: [], rows: [] });
-      }
+      });
+      results.push({ pageNumber: pageNum, source: 'ocr', structured: ocr.structured });
     }
   }
 
@@ -263,177 +137,112 @@ export async function extractPdfDocument(
   return results;
 }
 
-/**
- * Exports extracted pages or plain text into a native Microsoft Word (.docx) document.
- */
-export async function exportToWordDocx(
-  pages: ExtractedPdfPage[],
-  fileName: string,
-): Promise<void> {
-  const { Document, HeadingLevel, Packer, PageBreak, Paragraph, TextRun } = await import('docx');
-
-  const children: InstanceType<typeof Paragraph>[] = [];
-
-  pages.forEach((page, pageIdx) => {
-    if (pageIdx > 0) {
-      children.push(new Paragraph({ children: [new PageBreak()] }));
-    }
-
-    if (page.paragraphs.length === 0) {
-      children.push(
-        new Paragraph({
-          children: [new TextRun({ text: '(Halaman kosong)', italics: true, color: '64748B' })],
-        }),
-      );
-      return;
-    }
-
-    for (const para of page.paragraphs) {
-      if (para.isHeading) {
-        children.push(
-          new Paragraph({
-            heading: HeadingLevel.HEADING_2,
-            spacing: { before: 200, after: 120 },
-            children: [
-              new TextRun({
-                text: para.text,
-                bold: true,
-                font: 'Calibri',
-              }),
-            ],
-          }),
-        );
-      } else {
-        children.push(
-          new Paragraph({
-            spacing: { after: 140, line: 276 },
-            children: [
-              new TextRun({
-                text: para.text,
-                font: 'Calibri',
-                size: 22, // 11pt
-              }),
-            ],
-          }),
-        );
-      }
-    }
+/** Spreadsheet rows for on-screen preview. */
+export function documentToRows(doc: StructuredOcrDocument): string[][] {
+  return doc.blocks.flatMap((block): string[][] => {
+    if (block.kind === 'rule') return [];
+    if (block.kind === 'kop') return block.lines.map((l) => [l.text]);
+    if (block.kind !== 'table') return [[block.text]];
+    return isKeyValueTable(block) ? block.rows.map((r) => [r[0], r[2]]) : block.rows;
   });
-
-  const doc = new Document({
-    creator: 'KlikDo',
-    title: fileName,
-    sections: [{ children }],
-  });
-
-  const blob = await Packer.toBlob(doc);
-  const safeName = (fileName || 'dokumen-word').replace(/\.(docx|pdf)$/i, '');
-  triggerDownload(blob, `${safeName}.docx`);
-}
-
-export async function exportPlainTextToWordDocx(text: string, fileName: string): Promise<void> {
-  const lines = text
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  const page: ExtractedPdfPage = {
-    pageNumber: 1,
-    source: 'ocr',
-    paragraphs: lines.map((line, i) => ({
-      text: line,
-      isHeading: i === 0 && line.length <= 75,
-    })),
-    rows: parseTextToTableRows(text),
-  };
-
-  await exportToWordDocx([page], fileName);
 }
 
 /**
- * Exports extracted tabular rows into a native Microsoft Excel (.xlsx) workbook.
- * Supports merging all pages into 1 sheet or splitting each PDF page into its own sheet.
+ * Writes scanned pages to a Microsoft Excel (.xlsx) workbook. Tables keep their columns, borders and
+ * merged cells, and amounts become real numbers that formulas can use.
  */
-export async function exportToExcelXlsx(
-  pages: ExtractedPdfPage[],
+export async function exportStructuredDocumentToExcel(
+  docs: StructuredOcrDocument[],
   fileName: string,
   mergeIntoSingleSheet = false,
 ): Promise<void> {
   const { default: writeXlsxFile } = await import('write-excel-file/browser');
-  type CellType = import('write-excel-file/browser').Cell;
+  type SheetCell = import('write-excel-file/browser').Cell;
 
-  const toCell = (raw: string, isHeader: boolean): CellType => {
-    const trimmed = raw.trim();
-    // Parse plain integers/decimals as Excel numbers while preserving IDs/phone numbers starting with 0
-    const isNumeric =
-      /^-?\d+(\.\d+)?$/.test(trimmed) &&
-      trimmed.length <= 14 &&
-      !(trimmed.length > 1 && trimmed.startsWith('0') && !trimmed.startsWith('0.'));
-
-    const style = {
-      fontWeight: isHeader ? ('bold' as const) : undefined,
-      backgroundColor: isHeader ? '#E6F7F3' : undefined,
-      wrap: true,
+  const buildSheet = (pages: StructuredOcrDocument[], sheetName: string) => {
+    const data: SheetCell[][] = [];
+    const textLengths: number[] = [];
+    const noteWidth = (col: number, text: string) => {
+      textLengths[col] = Math.max(textLengths[col] || 0, text.length);
+    };
+    const addGap = () => {
+      if (data.length > 0 && data[data.length - 1].length > 0) data.push([]);
     };
 
-    if (isNumeric) {
-      return { value: Number(trimmed), type: Number, ...style };
-    }
-    return { value: trimmed, type: String, ...style };
-  };
+    pages.forEach((doc) => {
+      addGap();
+      for (const block of doc.blocks) {
+        if (block.kind === 'rule') continue;
+        if (block.kind === 'kop') {
+          for (const line of block.lines) {
+            data.push([
+              { value: line.text, type: String, fontWeight: line.bold ? 'bold' : undefined },
+            ]);
+          }
+          addGap();
+          continue;
+        }
+        if (block.kind !== 'table') {
+          const isBold = block.kind === 'heading' || block.bold;
+          data.push([{ value: block.text, type: String, fontWeight: isBold ? 'bold' : undefined }]);
+          continue;
+        }
 
-  const buildSheet = (rows: string[][], sheetName: string) => {
-    const safeRows = rows.length > 0 ? rows : [['(Tidak ada data)']];
-    const maxCols = Math.max(1, ...safeRows.map((r) => r.length));
-
-    const colWidths = Array.from({ length: maxCols }, (_, colIdx) => {
-      let maxLen = 10;
-      for (const r of safeRows) {
-        const len = (r[colIdx] || '').length;
-        if (len > maxLen) maxLen = len;
+        addGap();
+        const isPairs = isKeyValueTable(block);
+        const rows = isPairs ? block.rows.map((r) => [r[0], r[2]]) : block.rows;
+        rows.forEach((row, r) => {
+          const isHeader = Boolean(block.hasHeader) && r === 0;
+          data.push(
+            row.map((text, c): SheetCell => {
+              const merge = isPairs
+                ? undefined
+                : block.merges?.find(
+                    (m) =>
+                      r >= m.row && r < m.row + m.rowSpan && c >= m.col && c < m.col + m.colSpan,
+                  );
+              if (merge && (merge.row !== r || merge.col !== c)) return null;
+              if (!merge || merge.colSpan === 1) noteWidth(c, text);
+              const number = isHeader ? null : parseIndonesianNumber(text);
+              const align = isPairs ? 'left' : isHeader ? 'center' : block.colAligns?.[c];
+              const style = {
+                align,
+                alignVertical: 'center' as const,
+                wrap: true,
+                fontWeight: isHeader ? ('bold' as const) : undefined,
+                backgroundColor: isHeader ? '#E8EFFF' : undefined,
+                ...(block.borderless
+                  ? {}
+                  : { borderStyle: 'thin' as const, borderColor: '#94A3B8' }),
+                columnSpan: merge && merge.colSpan > 1 ? merge.colSpan : undefined,
+                rowSpan: merge && merge.rowSpan > 1 ? merge.rowSpan : undefined,
+              };
+              return number
+                ? { value: number.value, type: Number, format: number.format, ...style }
+                : { value: text, type: String, ...style };
+            }),
+          );
+        });
+        addGap();
       }
-      return { width: Math.min(48, maxLen + 4) };
     });
 
-    const data = safeRows.map((row, rowIdx) => {
-      const padded = Array.from({ length: maxCols }, (_, i) => row[i] || '');
-      return padded.map((cell) => toCell(cell, rowIdx === 0));
-    });
-
+    if (data.length === 0) data.push([{ value: '(Tidak ada data)', type: String }]);
+    const colCount = Math.max(1, textLengths.length, ...data.map((r) => r.length));
     return {
       sheet: sheetName.slice(0, 31),
-      columns: colWidths,
+      columns: Array.from({ length: colCount }, (_, c) => ({
+        width: Math.min(46, Math.max(6, (textLengths[c] || 0) + 3)),
+      })),
       data,
     };
   };
 
+  const sheets =
+    mergeIntoSingleSheet || docs.length <= 1
+      ? [buildSheet(docs, 'Data')]
+      : docs.map((doc, i) => buildSheet([doc], `Halaman ${i + 1}`));
+  const blob = await writeXlsxFile(sheets).toBlob();
   const safeName = (fileName || 'dokumen-excel').replace(/\.(xlsx|pdf)$/i, '');
-
-  if (mergeIntoSingleSheet || pages.length <= 1) {
-    const mergedRows: string[][] = [];
-    pages.forEach((p, idx) => {
-      if (idx > 0 && p.rows.length > 0) {
-        mergedRows.push([]);
-      }
-      mergedRows.push(...p.rows);
-    });
-    const sheet = buildSheet(mergedRows, 'Data');
-    const blob = await writeXlsxFile([sheet]).toBlob();
-    saveDownloadedBlob(blob, `${safeName}.xlsx`);
-  } else {
-    const sheets = pages.map((p) => buildSheet(p.rows, `Halaman ${p.pageNumber}`));
-    const blob = await writeXlsxFile(sheets).toBlob();
-    saveDownloadedBlob(blob, `${safeName}.xlsx`);
-  }
-}
-
-export async function exportPlainTextToExcelXlsx(text: string, fileName: string): Promise<void> {
-  const page: ExtractedPdfPage = {
-    pageNumber: 1,
-    source: 'ocr',
-    paragraphs: [],
-    rows: parseTextToTableRows(text),
-  };
-  await exportToExcelXlsx([page], fileName, true);
+  saveDownloadedBlob(blob, `${safeName}.xlsx`);
 }

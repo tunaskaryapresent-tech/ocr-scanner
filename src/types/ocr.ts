@@ -54,14 +54,45 @@ export type StructuredBlock =
     }
   | { kind: 'rule'; style: 'single' | 'double' }
   | { kind: 'heading'; text: string; align: LayoutAlign; sizePt: number; underline?: boolean }
-  | { kind: 'paragraph'; text: string; align: LayoutAlign; bold?: boolean }
-  | { kind: 'table'; rows: string[][]; borderless: boolean; colAligns?: LayoutAlign[] };
+  | {
+      kind: 'paragraph';
+      text: string;
+      align: LayoutAlign;
+      bold?: boolean;
+      /** Stretch lines to both margins, as in the source document */
+      justified?: boolean;
+      /** Left indent as a fraction of the text width */
+      indent?: number;
+      /** Empty lines above, such as the room for a signature */
+      blankLinesBefore?: number;
+    }
+  | {
+      kind: 'table';
+      rows: string[][];
+      borderless: boolean;
+      colAligns?: LayoutAlign[];
+      /** Column widths as fractions of the table width */
+      colWidths?: number[];
+      /** Merged cells; the text sits in the top-left cell */
+      merges?: TableMerge[];
+      /** The first row holds column titles */
+      hasHeader?: boolean;
+    };
+
+export interface TableMerge {
+  row: number;
+  col: number;
+  rowSpan: number;
+  colSpan: number;
+}
 
 export interface StructuredOcrDocument {
   blocks: StructuredBlock[];
   hasKopSurat: boolean;
   ruleCount: number;
   tableCount: number;
+  /** The scanned page is wider than it is tall */
+  landscape?: boolean;
 }
 
 export interface OcrWordBox {

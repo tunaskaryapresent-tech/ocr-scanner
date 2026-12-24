@@ -10,13 +10,14 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { LANGUAGE_OPTIONS, type OcrLanguage, type OcrProgress } from '../types/ocr';
+import { exportStructuredLayoutToWord } from '../utils/layoutReconstructor';
 import {
-  exportToExcelXlsx,
-  exportToWordDocx,
+  documentToRows,
+  exportStructuredDocumentToExcel,
   extractPdfDocument,
-  parseTextToTableRows,
   type ExtractedPdfPage,
 } from '../utils/officeConverter';
+import { applyPageTextEdits, pagesToText } from '../utils/structuredText';
 
 interface PdfConverterSheetProps {
   isOpen: boolean;
@@ -36,6 +37,7 @@ export function PdfConverterSheet({
   const [outputName, setOutputName] = useState('');
   const [language, setLanguage] = useState<OcrLanguage>(defaultLanguage);
   const [pages, setPages] = useState<ExtractedPdfPage[]>([]);
+  const [editedText, setEditedText] = useState<string | null>(null);
   const [previewTab, setPreviewTab] = useState<'word' | 'excel'>('word');
   const [mergeSheets, setMergeSheets] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -57,6 +59,7 @@ export function PdfConverterSheet({
     setOutputName(file.name.replace(/\.pdf$/i, ''));
     setError(null);
     setPages([]);
+    setEditedText(null);
     setIsProcessing(true);
     setProgress({ status: 'Membuka file PDF...', progress: 5 });
 
@@ -85,33 +88,20 @@ export function PdfConverterSheet({
     outputName.trim().replace(/\.(docx|xlsx|pdf)$/i, '') ||
     (pdfFile?.name || 'hasil-konversi').replace(/\.pdf$/i, '');
 
-  const combinedWordText = pages
-    .map((p) => p.paragraphs.map((para) => para.text).join('\n'))
-    .join('\n\n');
-
-  const handleWordTextEdit = (nextText: string) => {
-    // Allow direct user edits to update both Word paragraphs & Excel rows
-    const blocks = nextText.replace(/\r\n/g, '\n').split('\n');
-    const singlePage: ExtractedPdfPage = {
-      pageNumber: 1,
-      source: pages[0]?.source || 'digital',
-      paragraphs: blocks
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .map((line, i) => ({
-          text: line,
-          isHeading: i === 0 && line.length <= 75,
-        })),
-      rows: parseTextToTableRows(nextText),
-    };
-    setPages([singlePage]);
-  };
+  // Text edits apply to both files; the pages stay as read until then, so nothing drifts while typing
+  const originalDocs = pages.map((p) => p.structured);
+  const combinedWordText =
+    editedText ?? (originalDocs.length > 0 ? pagesToText(originalDocs) : '');
+  const docs =
+    editedText === null || originalDocs.length === 0
+      ? originalDocs
+      : applyPageTextEdits(originalDocs, editedText);
 
   const handleDownloadWord = async () => {
     if (pages.length === 0) return;
     setExporting('word');
     try {
-      await exportToWordDocx(pages, baseName);
+      await exportStructuredLayoutToWord(docs, baseName);
       onNotify(`Berhasil unduh ${baseName}.docx`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat file Word.');
@@ -124,7 +114,7 @@ export function PdfConverterSheet({
     if (pages.length === 0) return;
     setExporting('excel');
     try {
-      await exportToExcelXlsx(pages, baseName, mergeSheets);
+      await exportStructuredDocumentToExcel(docs, baseName, mergeSheets);
       onNotify(`Berhasil unduh ${baseName}.xlsx`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat file Excel.');
@@ -133,7 +123,7 @@ export function PdfConverterSheet({
     }
   };
 
-  const previewRows = pages.flatMap((p) => p.rows).slice(0, 40);
+  const previewRows = docs.flatMap(documentToRows).slice(0, 40);
   const previewMaxCols = Math.max(1, ...previewRows.map((r) => r.length));
 
   return (
@@ -280,7 +270,7 @@ export function PdfConverterSheet({
                   <textarea
                     className="cs-ocr-textarea"
                     value={combinedWordText}
-                    onChange={(e) => handleWordTextEdit(e.target.value)}
+                    onChange={(e) => setEditedText(e.target.value)}
                     spellCheck={false}
                   />
                 ) : (

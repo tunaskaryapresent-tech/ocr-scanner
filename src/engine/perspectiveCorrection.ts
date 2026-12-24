@@ -281,7 +281,7 @@ export function warpPerspectiveCanvas(
  * slightly skewed full-frame text documents before OCR!
  */
 export function estimateFineDeskewAngle(canvas: HTMLCanvasElement): number {
-  const maxS = 320;
+  const maxS = 1000;
   const scale = Math.min(1, maxS / Math.max(canvas.width, canvas.height));
   const w = Math.max(40, Math.round(canvas.width * scale));
   const h = Math.max(40, Math.round(canvas.height * scale));
@@ -294,16 +294,29 @@ export function estimateFineDeskewAngle(canvas: HTMLCanvasElement): number {
   ctx.drawImage(canvas, 0, 0, w, h);
   const d = ctx.getImageData(0, 0, w, h).data;
 
+  // A heavily blurred copy gives the local paper brightness, so shadows are not counted as ink
+  const small = document.createElement('canvas');
+  small.width = Math.max(2, Math.round(w / 40));
+  small.height = Math.max(2, Math.round(h / 40));
+  const smallCtx = small.getContext('2d');
+  if (!smallCtx) return 0;
+  smallCtx.imageSmoothingQuality = 'high';
+  smallCtx.drawImage(work, 0, 0, small.width, small.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(small, 0, 0, w, h);
+  const paper = ctx.getImageData(0, 0, w, h).data;
+
   // Build dark-ink point sample list (skip margins)
   const inkPts: { x: number; y: number }[] = [];
   const mx = Math.round(w * 0.06);
   const my = Math.round(h * 0.06);
-  for (let y = my; y < h - my; y += 2) {
+  for (let y = my; y < h - my; y++) {
     const row = y * w;
     for (let x = mx; x < w - mx; x += 2) {
       const i = (row + x) * 4;
       const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
-      if (lum < 145) {
+      const paperLum = (paper[i] * 77 + paper[i + 1] * 150 + paper[i + 2] * 29) >> 8;
+      if (lum < paperLum * 0.75) {
         inkPts.push({ x: x - w * 0.5, y: y - h * 0.5 });
       }
     }
@@ -316,7 +329,7 @@ export function estimateFineDeskewAngle(canvas: HTMLCanvasElement): number {
   let zeroVar = 0;
   const bins = new Int32Array(h);
 
-  for (let deg = -4.0; deg <= 4.01; deg += 0.4) {
+  for (let deg = -4.0; deg <= 4.01; deg += 0.2) {
     const rad = (deg * Math.PI) / 180;
     const sinA = Math.sin(rad);
     const cosA = Math.cos(rad);
@@ -342,8 +355,8 @@ export function estimateFineDeskewAngle(canvas: HTMLCanvasElement): number {
   }
 
   // Only deskew if variance improves meaningfully (>12%) over 0°
-  if (Math.abs(bestAngle) < 0.5 || bestVar < zeroVar * 1.12) return 0;
-  return -bestAngle;
+  if (Math.abs(bestAngle) < 0.3 || bestVar < zeroVar * 1.12) return 0;
+  return bestAngle;
 }
 
 /** Rotates a document canvas by a subtle deskew angle with clean white paper margin fill */
@@ -351,7 +364,7 @@ export function applyFineDeskewCanvas(
   sourceCanvas: HTMLCanvasElement,
   angleDeg: number,
 ): HTMLCanvasElement {
-  if (Math.abs(angleDeg) < 0.35) return sourceCanvas;
+  if (Math.abs(angleDeg) < 0.25) return sourceCanvas;
   const out = document.createElement('canvas');
   out.width = sourceCanvas.width;
   out.height = sourceCanvas.height;
