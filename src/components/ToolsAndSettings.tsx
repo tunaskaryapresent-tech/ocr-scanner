@@ -39,6 +39,7 @@ import {
   type OcrLanguage,
 } from '../types/ocr';
 import type { KlikDoAuthUser } from '../utils/authAndBilling';
+import type { useDriveBackup } from '../utils/useDriveBackup';
 import type { DeviceInfo } from '../utils/deviceNotifier';
 import {
   FREE_MONTHLY_LIMIT,
@@ -50,6 +51,7 @@ import {
   type LicenseStatus,
   type MonthlyUsage,
 } from '../utils/licenseManager';
+import { DriveBackupCard } from './DriveBackupCard';
 import type { LegalDocKind } from './LegalHelpModal';
 import type { SmartPdfToolType } from './SmartPdfToolsModal';
 import { GoogleLogoSvg } from './UpgradeProModal';
@@ -286,6 +288,8 @@ interface SettingsViewProps {
   historyCount: number;
   authUser: KlikDoAuthUser | null;
   authBusy: boolean;
+  /** Null while the server is not set up for it, or for guests */
+  driveBackup: ReturnType<typeof useDriveBackup> | null;
   license: LicenseStatus;
   usage: MonthlyUsage;
   deviceId: string;
@@ -314,6 +318,7 @@ export function SettingsView({
   historyCount,
   authUser,
   authBusy,
+  driveBackup,
   license,
   usage,
   deviceId,
@@ -498,6 +503,17 @@ export function SettingsView({
         </div>
       </section>
 
+      {authUser && driveBackup && (
+        <DriveBackupCard
+          state={driveBackup.state}
+          isPro={isPro}
+          onConnect={(intent) => void driveBackup.connect(intent)}
+          onRun={(intent) => void driveBackup.run(intent)}
+          onDisconnect={driveBackup.disconnect}
+          onOpenUpgradeModal={onOpenUpgradeModal}
+        />
+      )}
+
       {/* App Preferences */}
       <div className="kd-settings-card">
         <div className="kd-setting-row">
@@ -576,7 +592,11 @@ export function SettingsView({
         <div className="kd-setting-row">
           <div>
             <strong>Dokumen & Riwayat Lokal ({historyCount} item)</strong>
-            <span>Tersimpan privat di perangkat ini saja</span>
+            <span>
+              {driveBackup?.state.connection
+                ? 'Tersimpan di perangkat ini dan Google Drive Anda'
+                : 'Tersimpan privat di perangkat ini saja'}
+            </span>
           </div>
           <button
             type="button"

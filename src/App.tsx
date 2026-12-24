@@ -92,6 +92,7 @@ import {
   type DocumentSnapshot,
   type DocumentSummary,
 } from './utils/documentLibrary';
+import { useDriveBackup } from './utils/useDriveBackup';
 import {
   loadDefaultFilter,
   loadHistory,
@@ -175,6 +176,7 @@ export default function App() {
   const [authUser, setAuthUser] = useState<KlikDoAuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(supabase));
   const [authBusy, setAuthBusy] = useState(false);
+  const [driveBackupReady, setDriveBackupReady] = useState(false);
   // The sign-in choice is asked once per device; anyone already signed in never sees it
   const [welcomeDone, setWelcomeDone] = useState<boolean>(
     () => loadWelcomeDone() || hasStoredSession(),
@@ -232,6 +234,49 @@ export default function App() {
     if (authUser) finishWelcome();
   }, [authUser, finishWelcome]);
 
+  const notify = useCallback((message: string, systemTitle?: string) => {
+    setToast(message);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    if (systemTitle) {
+      void sendDeviceNotification(systemTitle, message);
+    }
+  }, []);
+
+  const flushDocumentSave = useCallback(() => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const snapshot = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (!snapshot) return;
+    saveDocument(snapshot)
+      .then((summary) => {
+        saveFailedRef.current = false;
+        setDocuments((prev) => [summary, ...prev.filter((d) => d.id !== summary.id)]);
+        // Ask the browser not to evict saved documents when storage runs low
+        void navigator.storage?.persist?.().catch(() => false);
+      })
+      .catch((err) => {
+        console.error('[klikdo-library] Save failed:', err);
+        if (saveFailedRef.current) return;
+        saveFailedRef.current = true;
+        notify('Dokumen gagal disimpan di Dokumen Saya. Unduh PDF agar tidak hilang.');
+      });
+  }, [notify]);
+
+  const driveBackup = useDriveBackup({
+    account: authUser,
+    isPro: license.isPro,
+    documents,
+    openDocumentId: documentId,
+    flushOpenDocument: flushDocumentSave,
+    onRestored: () => {
+      listDocuments().then(setDocuments).catch(() => undefined);
+    },
+    onNotify: notify,
+  });
+  const { handleSession: handleDriveSession, disconnect: disconnectDrive } = driveBackup;
+
   const syncCloudAccount = useCallback(async () => {
     if (!supabase) {
       setAuthLoading(false);
@@ -249,6 +294,7 @@ export default function App() {
       }
       const me = await fetchMyAccount(`${deviceInfo.modelHint} (${deviceInfo.runtime})`);
       setAuthUser(me.user);
+      setDriveBackupReady(Boolean(me.driveBackupReady));
       setLicense(me.license);
       saveCachedLicense(me.license);
       if (typeof window !== 'undefined' && window.location.search.includes('code=')) {
@@ -302,8 +348,10 @@ export default function App() {
         setAuthUser(null);
         setLicense(FREE_LICENSE_STATUS);
         clearCachedLicense();
+        disconnectDrive();
         setAuthLoading(false);
       } else {
+        if (handleDriveSession(session)) setActiveTab('settings');
         void syncCloudAccount();
       }
     });
@@ -327,7 +375,7 @@ export default function App() {
       subscription.unsubscribe();
       window.removeEventListener('klikdo-auth-callback', onNativeAuth);
     };
-  }, [syncCloudAccount]);
+  }, [syncCloudAccount, handleDriveSession, disconnectDrive]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -435,36 +483,6 @@ export default function App() {
     },
     [license.isPro, openUpgradeModal],
   );
-
-  const notify = useCallback((message: string, systemTitle?: string) => {
-    setToast(message);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
-    if (systemTitle) {
-      void sendDeviceNotification(systemTitle, message);
-    }
-  }, []);
-
-  const flushDocumentSave = useCallback(() => {
-    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = null;
-    const snapshot = pendingSaveRef.current;
-    pendingSaveRef.current = null;
-    if (!snapshot) return;
-    saveDocument(snapshot)
-      .then((summary) => {
-        saveFailedRef.current = false;
-        setDocuments((prev) => [summary, ...prev.filter((d) => d.id !== summary.id)]);
-        // Ask the browser not to evict saved documents when storage runs low
-        void navigator.storage?.persist?.().catch(() => false);
-      })
-      .catch((err) => {
-        console.error('[klikdo-library] Save failed:', err);
-        if (saveFailedRef.current) return;
-        saveFailedRef.current = true;
-        notify('Dokumen gagal disimpan di Dokumen Saya. Unduh PDF agar tidak hilang.');
-      });
-  }, [notify]);
 
   const cancelDocumentSave = useCallback((id: string) => {
     if (pendingSaveRef.current?.id === id) pendingSaveRef.current = null;
@@ -955,6 +973,7 @@ export default function App() {
   const removeStoredDocument = (id: string) => {
     cancelDocumentSave(id);
     setDocuments((prev) => prev.filter((d) => d.id !== id));
+    driveBackup.noteDeleted(id);
     setHistory((prev) => {
       const next = prev.filter((item) => item.documentId !== id);
       saveHistory(next);
@@ -981,19 +1000,22 @@ export default function App() {
     setScreen('main');
   };
 
+  const confirmDelete = (title: string) =>
+    window.confirm(
+      driveBackup.state.connection
+        ? `Hapus "${title}" dari perangkat ini dan dari backup Google Drive? Salinan di Drive masuk ke Sampah Drive selama 30 hari.`
+        : `Hapus "${title}" dari perangkat ini? Dokumen tidak bisa dikembalikan.`,
+    );
+
   const handleClearDocument = () => {
-    if (!window.confirm(`Hapus "${docTitle}" dari perangkat ini? Dokumen tidak bisa dikembalikan.`)) {
-      return;
-    }
+    if (!confirmDelete(docTitle)) return;
     if (documentId) removeStoredDocument(documentId);
     closeActiveDocument();
   };
 
   const handleDeleteDocument = (id: string) => {
     const title = documents.find((d) => d.id === id)?.title ?? 'dokumen ini';
-    if (!window.confirm(`Hapus "${title}" dari perangkat ini? Dokumen tidak bisa dikembalikan.`)) {
-      return;
-    }
+    if (!confirmDelete(title)) return;
     removeStoredDocument(id);
   };
 
@@ -1171,9 +1193,10 @@ export default function App() {
   };
 
   const handleClearHistory = () => {
-    if (!window.confirm('Hapus semua dokumen dan riwayat dari perangkat ini? Tidak bisa dikembalikan.')) {
-      return;
-    }
+    const warning = driveBackup.state.connection
+      ? 'Hapus semua dokumen dan riwayat dari perangkat ini? Backup di Google Drive tidak ikut dihapus.'
+      : 'Hapus semua dokumen dan riwayat dari perangkat ini? Tidak bisa dikembalikan.';
+    if (!window.confirm(warning)) return;
     if (documentId) cancelDocumentSave(documentId);
     closeActiveDocument();
     setHistory([]);
@@ -1406,6 +1429,7 @@ export default function App() {
                 historyCount={libraryCount}
                 authUser={authUser}
                 authBusy={authBusy}
+                driveBackup={driveBackupReady || driveBackup.state.connection ? driveBackup : null}
                 license={license}
                 usage={usage}
                 deviceId={deviceId}

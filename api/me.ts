@@ -1,5 +1,6 @@
 import {
   computeEffectivePlan,
+  getGoogleOAuthClient,
   jakartaDay,
   jsonResponse,
   optionsResponse,
@@ -41,6 +42,7 @@ export async function GET(req: Request): Promise<Response> {
         monthlyExports: auth.profile.monthly_exports || 0,
         exportMonth: auth.profile.export_month,
       },
+      driveBackupReady: getGoogleOAuthClient() !== null,
     });
   } catch (err) {
     console.error('[api/me] GET error:', err);

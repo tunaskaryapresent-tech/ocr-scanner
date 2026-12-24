@@ -3547,6 +3547,20 @@ button:active:not(:disabled) {
   color: #059669;
 }
 
+.kd-drive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.kd-setting-row > div:first-child > span.kd-drive-error {
+  color: var(--danger);
+}
+
+.kd-drive-email {
+  overflow-wrap: anywhere;
+}
+
 .kd-setting-pill.subtle {
   padding: 0.42rem 0.68rem;
 }

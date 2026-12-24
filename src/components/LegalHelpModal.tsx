@@ -2,7 +2,7 @@ import { BookOpen, FileCheck, ShieldCheck, X } from 'lucide-react';
 import { FREE_MONTHLY_LIMIT, PAYMENT_CONFIG, formatRupiah } from '../utils/licenseManager';
 import { MAX_HISTORY_ITEMS } from '../utils/storage';
 
-const LEGAL_LAST_UPDATED = '24 Desember 2026';
+const LEGAL_LAST_UPDATED = '25 Desember 2026';
 
 export type LegalDocKind = 'privacy' | 'terms' | 'guide' | null;
 
@@ -60,8 +60,9 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
               <p>
                 <strong>1. Dokumen Tetap di Perangkat:</strong> Foto dokumen, auto-crop, filter,
                 OCR, serta pembuatan PDF/Word/Excel diproses di perangkat Anda. KlikDo{' '}
-                <strong>tidak mengunggah</strong> foto, isi dokumen, atau teks OCR Anda ke server,
-                dan dokumen tidak disinkronkan antarperangkat.
+                <strong>tidak mengunggah</strong> foto, isi dokumen, atau teks OCR Anda ke server
+                KlikDo. Salinan dokumen keluar dari perangkat hanya jika Anda membagikannya atau
+                menghubungkan Backup Google Drive (poin 3).
               </p>
               <p>
                 <strong>2. Data di Perangkat:</strong> Dokumen hasil scan (foto halaman, suntingan,
@@ -74,34 +75,44 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 aplikasi.
               </p>
               <p>
-                <strong>3. Data Akun Google:</strong> Mode tamu tidak membuat akun. Jika Anda masuk
+                <strong>3. Backup Google Drive (opsional):</strong> Jika Anda menghubungkannya, foto
+                halaman, suntingan, dan teks OCR dikirim langsung dari perangkat ke folder KlikDo
+                Backup di Google Drive Anda sendiri. KlikDo hanya bisa membuka file yang dibuatnya,
+                bukan file lain di Drive Anda. Kunci akses Drive disimpan di perangkat dan hanya
+                diteruskan lewat server KlikDo untuk memperbarui izin, tanpa disimpan di server.
+                Data Drive hanya dipakai untuk backup dan pemulihan. Anda bisa memutuskannya di
+                Pengaturan, atau mencabut izinnya di akun Google Anda.
+              </p>
+              <p>
+                <strong>4. Data Akun Google:</strong> Mode tamu tidak membuat akun. Jika Anda masuk
                 dengan Google, server KlikDo (database Supabase di Singapura) menyimpan nama, email,
                 foto profil, paket dan masa aktif Pro, jumlah ekspor bulanan, model perangkat, serta
                 waktu daftar dan terakhir aktif. Data ini dipakai untuk mengelola akun dan paket Pro,
                 dan dapat dilihat oleh admin KlikDo.
               </p>
               <p>
-                <strong>4. Data Pembayaran:</strong> Saat Anda membuat QRIS, nama, email, dan detail
+                <strong>5. Data Pembayaran:</strong> Saat Anda membuat QRIS, nama, email, dan detail
                 pesanan dikirim ke Midtrans. KlikDo menyimpan nomor pesanan, email, paket, nominal,
                 status, waktu, dan data transaksi yang dikirim balik oleh Midtrans.
               </p>
               <p>
-                <strong>5. Layanan Pihak Ketiga:</strong> KlikDo memakai Vercel (hosting), Supabase
-                dan Google (akun), Midtrans (pembayaran), Google Fonts, serta jsDelivr (unduhan
+                <strong>6. Layanan Pihak Ketiga:</strong> KlikDo memakai Vercel (hosting), Supabase
+                dan Google (akun dan backup Drive), Midtrans (pembayaran), Google Fonts, serta jsDelivr (unduhan
                 komponen OCR). Layanan ini dapat menerima data teknis seperti alamat IP. Di APK
                 Android, Google ML Kit memproses gambar di perangkat, tetapi mengirim data
                 diagnostik ke Google, seperti model perangkat, versi aplikasi, dan performa, tanpa
                 isi dokumen.
               </p>
               <p>
-                <strong>6. Izin Kamera & Notifikasi:</strong> Kamera dipakai untuk memindai dokumen.
+                <strong>7. Izin Kamera & Notifikasi:</strong> Kamera dipakai untuk memindai dokumen.
                 Notifikasi bersifat opsional, untuk info scan, ekspor, dan kuota. APK Android meminta
                 kedua izin saat pertama dibuka, sedangkan versi web memintanya saat fitur dipakai.
               </p>
               <p>
-                <strong>7. Hapus Akun:</strong> Untuk meminta penghapusan akun, hubungi kami lewat
+                <strong>8. Hapus Akun:</strong> Untuk meminta penghapusan akun, hubungi kami lewat
                 Hubungi Bantuan KlikDo di menu Pengaturan. Penghapusan akun juga menghapus profil,
                 sisa masa aktif Pro, dan riwayat transaksi dari database KlikDo.
+                Backup di Google Drive tetap milik Anda dan dapat Anda hapus di Drive.
               </p>
               <p>Terakhir diperbarui: {LEGAL_LAST_UPDATED}</p>
             </>
@@ -135,9 +146,10 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 ada. Setelah berakhir, akun kembali ke KlikDo Gratis.
               </p>
               <p>
-                <strong>5. Penyimpanan Dokumen:</strong> Dokumen Saya hanya tersimpan di perangkat ini,
-                tanpa cadangan di server KlikDo. Dokumen hilang jika aplikasi dihapus, atau jika data
-                situs dihapus oleh Anda atau browser. Unduh PDF untuk dokumen penting.
+                <strong>5. Penyimpanan Dokumen:</strong> Dokumen Saya tersimpan di perangkat ini,
+                tanpa cadangan di server KlikDo. Tanpa Backup Google Drive, dokumen hilang jika aplikasi dihapus, atau jika data
+                situs dihapus oleh Anda atau browser. Jika Pro berakhir, backup baru berhenti, tetapi
+                dokumen yang sudah ada di Drive tetap bisa dipulihkan. Unduh PDF untuk dokumen penting.
               </p>
               <p>
                 <strong>6. Tanggung Jawab Pengguna:</strong> Pengguna bertanggung jawab penuh atas
