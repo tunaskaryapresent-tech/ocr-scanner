@@ -64,11 +64,13 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 dan dokumen tidak disinkronkan antarperangkat.
               </p>
               <p>
-                <strong>2. Data di Perangkat:</strong> Browser/HP Anda menyimpan maksimal{' '}
+                <strong>2. Data di Perangkat:</strong> Dokumen hasil scan (foto halaman, suntingan,
+                dan teks OCR) disimpan otomatis di Dokumen Saya pada browser/HP Anda. Perangkat juga
+                menyimpan maksimal{' '}
                 {MAX_HISTORY_ITEMS} riwayat OCR terakhir (nama, teks, dan gambar kecil), tanda
                 tangan yang Anda simpan, ID perangkat acak (KD-XXXXXX), hitungan kuota bulanan,
-                status Pro, sesi login, serta pilihan tema dan notifikasi. Riwayat OCR dapat dihapus
-                di menu Pengaturan. Data lainnya terhapus jika Anda menghapus data situs atau
+                status Pro, sesi login, serta pilihan tema dan notifikasi. Dokumen dan riwayat OCR
+                dapat dihapus di menu File atau Pengaturan. Data lainnya terhapus jika Anda menghapus data situs atau
                 aplikasi.
               </p>
               <p>
@@ -133,8 +135,9 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 ada. Setelah berakhir, akun kembali ke KlikDo Gratis.
               </p>
               <p>
-                <strong>5. Penyimpanan Dokumen:</strong> KlikDo tidak menyimpan cadangan dokumen
-                Anda. Simpan hasil scan ke perangkat sebelum menutup aplikasi atau menghapus datanya.
+                <strong>5. Penyimpanan Dokumen:</strong> Dokumen Saya hanya tersimpan di perangkat ini,
+                tanpa cadangan di server KlikDo. Dokumen hilang jika aplikasi dihapus, atau jika data
+                situs dihapus oleh Anda atau browser. Unduh PDF untuk dokumen penting.
               </p>
               <p>
                 <strong>6. Tanggung Jawab Pengguna:</strong> Pengguna bertanggung jawab penuh atas

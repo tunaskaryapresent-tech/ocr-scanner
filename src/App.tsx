@@ -74,6 +74,15 @@ import {
   supabase,
 } from './utils/supabaseClient';
 import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
+import {
+  clearDocuments,
+  deleteDocument,
+  listDocuments,
+  openDocument,
+  saveDocument,
+  type DocumentSnapshot,
+  type DocumentSummary,
+} from './utils/documentLibrary';
 import { loadHistory, loadTheme, saveHistory, saveTheme } from './utils/storage';
 
 type MainTab = 'home' | 'files' | 'tools' | 'settings';
@@ -92,6 +101,10 @@ function makeDefaultTitle(prefix = 'KlikDo'): string {
   return `${prefix}_${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}_${pad(now.getHours())}.${pad(now.getMinutes())}`;
 }
 
+function makeDocumentId(): string {
+  return `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
@@ -102,6 +115,8 @@ export default function App() {
   const [docTitle, setDocTitle] = useState<string>(() => makeDefaultTitle());
   const [pages, setPages] = useState<ScannedPage[]>([]);
   const [activePageId, setActivePageId] = useState<string | null>(null);
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [language, setLanguage] = useState<OcrLanguage>('ind+eng');
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -145,6 +160,12 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const pendingAppendModeRef = useRef<boolean>(false);
+  const pendingSaveRef = useRef<DocumentSnapshot | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const saveFailedRef = useRef(false);
+  // Last opened document as loaded, so opening one does not count as a change
+  const loadedPagesRef = useRef<ScannedPage[] | null>(null);
+  const loadedTitleRef = useRef<string | null>(null);
 
   const activePage = pages.find((p) => p.id === activePageId) || pages[0] || null;
 
@@ -349,6 +370,66 @@ export default function App() {
     }
   }, []);
 
+  const flushDocumentSave = useCallback(() => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const snapshot = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (!snapshot) return;
+    saveDocument(snapshot)
+      .then((summary) => {
+        saveFailedRef.current = false;
+        setDocuments((prev) => [summary, ...prev.filter((d) => d.id !== summary.id)]);
+        // Ask the browser not to evict saved documents when storage runs low
+        void navigator.storage?.persist?.().catch(() => false);
+      })
+      .catch((err) => {
+        console.error('[klikdo-library] Save failed:', err);
+        if (saveFailedRef.current) return;
+        saveFailedRef.current = true;
+        notify('Dokumen gagal disimpan di Dokumen Saya. Unduh PDF agar tidak hilang.');
+      });
+  }, [notify]);
+
+  const cancelDocumentSave = useCallback((id: string) => {
+    if (pendingSaveRef.current?.id === id) pendingSaveRef.current = null;
+  }, []);
+
+  // Autosave the open document to "Dokumen Saya" shortly after every change
+  useEffect(() => {
+    if (pendingSaveRef.current && pendingSaveRef.current.id !== documentId) flushDocumentSave();
+    if (!documentId || pages.length === 0) return;
+    if (loadedPagesRef.current === pages && loadedTitleRef.current === docTitle) return;
+    pendingSaveRef.current = {
+      id: documentId,
+      title: docTitle.trim() || 'KlikDo-Dokumen',
+      pages,
+    };
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(flushDocumentSave, 500);
+  }, [documentId, docTitle, pages, flushDocumentSave]);
+
+  useEffect(() => {
+    listDocuments()
+      .then((stored) =>
+        setDocuments((prev) => [
+          ...prev,
+          ...stored.filter((doc) => !prev.some((p) => p.id === doc.id)),
+        ]),
+      )
+      .catch((err) => console.error('[klikdo-library] Load failed:', err));
+
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') flushDocumentSave();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', flushDocumentSave);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', flushDocumentSave);
+    };
+  }, [flushDocumentSave]);
+
   const handleSignInGoogle = useCallback(async () => {
     setAuthBusy(true);
     try {
@@ -440,6 +521,7 @@ export default function App() {
       isBlob: boolean,
       filterOverride?: FilterMode,
       preCropped = false,
+      sourceBlob?: Blob,
     ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
@@ -464,6 +546,7 @@ export default function App() {
         name,
         fileSize,
         sourceUrl: src,
+        sourceBlob,
         image: img,
         options,
         autoDetected: detected.detected,
@@ -495,7 +578,7 @@ export default function App() {
         for (const file of files) {
           const url = URL.createObjectURL(file);
           created.push(
-            await buildPage(url, file.name || 'KlikDo.jpg', file.size, true, undefined, preCropped),
+            await buildPage(url, file.name || 'KlikDo.jpg', file.size, true, undefined, preCropped, file),
           );
           // Yield between pages so mobile/Android UI never freezes on multi-page imports
           await new Promise((r) => window.setTimeout(r, 0));
@@ -518,6 +601,7 @@ export default function App() {
         const target = created.length > 1 ? created[0] : created[created.length - 1];
         setActivePageId(target.id);
         if (!appendToCurrent || wasEmpty) {
+          setDocumentId(makeDocumentId());
           setDocTitle(makeDefaultTitle('KlikDo'));
         }
         setScreen('studio');
@@ -672,6 +756,10 @@ export default function App() {
   };
 
   const handleDeletePage = (id: string) => {
+    if (pages.length === 1 && pages[0].id === id) {
+      handleClearDocument();
+      return;
+    }
     setPages((prev) => {
       const target = prev.find((p) => p.id === id);
       if (target && objectUrlsRef.current.has(target.sourceUrl)) {
@@ -679,17 +767,27 @@ export default function App() {
         objectUrlsRef.current.delete(target.sourceUrl);
       }
       const next = prev.filter((p) => p.id !== id);
-      if (next.length === 0) {
-        setActivePageId(null);
-        setScreen('main');
-      } else if (activePageId === id) {
-        setActivePageId(next[0].id);
-      }
+      if (activePageId === id && next.length > 0) setActivePageId(next[0].id);
       return next;
     });
   };
 
-  const handleClearDocument = () => {
+  const removeStoredDocument = (id: string) => {
+    cancelDocumentSave(id);
+    setDocuments((prev) => prev.filter((d) => d.id !== id));
+    setHistory((prev) => {
+      const next = prev.filter((item) => item.documentId !== id);
+      saveHistory(next);
+      return next;
+    });
+    deleteDocument(id).catch((err) => {
+      console.error('[klikdo-library] Delete failed:', err);
+      notify('Dokumen gagal dihapus dari perangkat. Coba lagi.');
+      listDocuments().then(setDocuments).catch(() => undefined);
+    });
+  };
+
+  const closeActiveDocument = () => {
     pages.forEach((p) => {
       if (objectUrlsRef.current.has(p.sourceUrl)) {
         URL.revokeObjectURL(p.sourceUrl);
@@ -698,8 +796,45 @@ export default function App() {
     });
     setPages([]);
     setActivePageId(null);
+    setDocumentId(null);
     setDocTitle(makeDefaultTitle());
     setScreen('main');
+  };
+
+  const handleClearDocument = () => {
+    if (!window.confirm(`Hapus "${docTitle}" dari perangkat ini? Dokumen tidak bisa dikembalikan.`)) {
+      return;
+    }
+    if (documentId) removeStoredDocument(documentId);
+    closeActiveDocument();
+  };
+
+  const handleDeleteDocument = (id: string) => {
+    const title = documents.find((d) => d.id === id)?.title ?? 'dokumen ini';
+    if (!window.confirm(`Hapus "${title}" dari perangkat ini? Dokumen tidak bisa dikembalikan.`)) {
+      return;
+    }
+    removeStoredDocument(id);
+  };
+
+  const handleOpenDocument = async (id: string) => {
+    const summary = documents.find((d) => d.id === id);
+    if (!summary) return;
+    try {
+      const loaded = await openDocument(id);
+      closeActiveDocument();
+      loaded.forEach((p) => objectUrlsRef.current.add(p.sourceUrl));
+      loadedPagesRef.current = loaded;
+      loadedTitleRef.current = summary.title;
+      setPages(loaded);
+      setActivePageId(loaded[0]?.id ?? null);
+      setDocumentId(id);
+      setDocTitle(summary.title);
+      setScreen('studio');
+    } catch (err) {
+      console.error('[klikdo-library] Open failed:', err);
+      notify('Dokumen gagal dibuka. Coba lagi.');
+    }
   };
 
   const handleStartOcr = async () => {
@@ -744,6 +879,7 @@ export default function App() {
           text: result.text,
           confidence: result.confidence,
           thumbnail: createThumbnailDataUrl(croppedHighRes, 120),
+          documentId: documentId ?? undefined,
         };
         setHistory((prev) => {
           const next = [entry, ...prev].slice(0, 20);
@@ -861,9 +997,21 @@ export default function App() {
   };
 
   const handleClearHistory = () => {
+    if (!window.confirm('Hapus semua dokumen dan riwayat dari perangkat ini? Tidak bisa dikembalikan.')) {
+      return;
+    }
+    if (documentId) cancelDocumentSave(documentId);
+    closeActiveDocument();
     setHistory([]);
     saveHistory([]);
-    notify('Semua riwayat dihapus');
+    setDocuments([]);
+    clearDocuments()
+      .then(() => notify('Semua dokumen dan riwayat dihapus'))
+      .catch((err) => {
+        console.error('[klikdo-library] Clear failed:', err);
+        notify('Dokumen gagal dihapus dari perangkat. Coba lagi.');
+        listDocuments().then(setDocuments).catch(() => undefined);
+      });
   };
 
   const isViewingHistoryOcr = screen === 'main' && !activePage;
@@ -882,6 +1030,10 @@ export default function App() {
       setHistoryOcrText(val);
     }
   };
+
+  const libraryCount =
+    documents.length +
+    history.filter((h) => !h.documentId || !documents.some((d) => d.id === h.documentId)).length;
 
   const navItems: { id: MainTab; label: string; icon: typeof Home }[] = [
     { id: 'home', label: 'Beranda', icon: Home },
@@ -1008,7 +1160,7 @@ export default function App() {
               <HomeView
                 docTitle={docTitle}
                 pages={pages}
-                historyCount={history.length}
+                historyCount={libraryCount}
                 license={license}
                 usage={usage}
                 onOpenCamera={(batch) => openCamera(batch, false)}
@@ -1033,9 +1185,13 @@ export default function App() {
               <FilesView
                 docTitle={docTitle}
                 pages={pages}
+                documents={documents}
+                activeDocumentId={documentId}
                 history={history}
                 onResumeDocument={() => setScreen('studio')}
                 onClearDocument={handleClearDocument}
+                onOpenDocument={(id) => void handleOpenDocument(id)}
+                onDeleteDocument={handleDeleteDocument}
                 onSelectHistory={handleSelectHistory}
                 onDeleteHistory={handleDeleteHistory}
                 onOpenCamera={() => openCamera(false)}
@@ -1058,7 +1214,7 @@ export default function App() {
                 theme={theme}
                 defaultFilter={defaultFilter}
                 defaultLanguage={language}
-                historyCount={history.length}
+                historyCount={libraryCount}
                 authUser={authUser}
                 authBusy={authBusy}
                 license={license}
