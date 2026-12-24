@@ -175,7 +175,10 @@ jobs:
                           res -> {
                               GmsDocumentScanningResult scan =
                                       GmsDocumentScanningResult.fromActivityResultIntent(res.getData());
-                              if (res.getResultCode() != RESULT_OK || scan == null || scan.getPages() == null) return;
+                              if (res.getResultCode() != RESULT_OK || scan == null || scan.getPages() == null) {
+                                  emit("window.dispatchEvent(new Event('klikdo-scan-cancelled'))");
+                                  return;
+                              }
                               new Thread(() -> sendPages(scan.getPages())).start();
                           });
 
