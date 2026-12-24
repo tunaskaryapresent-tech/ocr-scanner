@@ -1,6 +1,14 @@
-import type { ScanHistoryItem } from '../types/ocr';
+import {
+  FILTER_OPTIONS,
+  LANGUAGE_OPTIONS,
+  type FilterMode,
+  type OcrLanguage,
+  type ScanHistoryItem,
+} from '../types/ocr';
 
 const HISTORY_KEY = 'scanringan_ocr_history_v1';
+const FILTER_KEY = 'klikdo_default_filter_v1';
+const LANGUAGE_KEY = 'klikdo_ocr_language_v1';
 const THEME_KEY = 'scanringan_ocr_theme_v1';
 export const MAX_HISTORY_ITEMS = 20;
 
@@ -53,3 +61,27 @@ export function saveTheme(theme: 'light' | 'dark'): void {
     // Ignore storage errors
   }
 }
+
+function loadOption<T extends string>(key: string, options: { value: T }[], fallback: T): T {
+  try {
+    const stored = localStorage.getItem(key);
+    return options.find((o) => o.value === stored)?.value ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveOption(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export const loadDefaultFilter = () =>
+  loadOption<FilterMode>(FILTER_KEY, FILTER_OPTIONS, 'ai_clean');
+export const saveDefaultFilter = (filter: FilterMode) => saveOption(FILTER_KEY, filter);
+export const loadOcrLanguage = () =>
+  loadOption<OcrLanguage>(LANGUAGE_KEY, LANGUAGE_OPTIONS, 'ind+eng');
+export const saveOcrLanguage = (language: OcrLanguage) => saveOption(LANGUAGE_KEY, language);

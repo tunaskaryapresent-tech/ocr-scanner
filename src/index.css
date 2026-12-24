@@ -1563,14 +1563,16 @@ textarea {
   min-height: 0;
   padding: 0.5rem 0.75rem 0.6rem;
   display: flex;
-  align-items: center;
-  justify-content: center;
   overflow: auto;
 }
 
 /* Paper Annotator Canvas */
 .annotator-wrap {
-  width: 100%;
+  /* Auto margins center the page, yet keep every edge reachable by scrolling when it is larger */
+  margin: auto;
+  flex-shrink: 0;
+  min-width: 100%;
+  width: max-content;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1579,7 +1581,7 @@ textarea {
 
 .annotator-toolbar {
   width: fit-content;
-  max-width: 100%;
+  max-width: min(calc(100vw - 1.5rem), 760px);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1644,14 +1646,11 @@ textarea {
 .cs-paper-stage {
   position: relative;
   width: fit-content;
-  max-width: 100%;
   border-radius: 6px;
   overflow: hidden;
   background: #ffffff;
   box-shadow: var(--shadow-paper);
   user-select: none;
-  transform-origin: center top;
-  transition: transform 0.15s ease;
 }
 
 .cs-paper-stage.tool-text {
@@ -1667,10 +1666,20 @@ textarea {
 
 .cs-paper-canvas {
   display: block;
-  max-width: calc(100vw - 28px);
-  max-height: calc(100dvh - 340px);
+  max-width: calc((100vw - 28px) * var(--kd-zoom, 1));
+  max-height: calc(max(200px, 100dvh - 340px) * var(--kd-zoom, 1));
   width: auto;
   height: auto;
+}
+
+/* Leaves room for the edit toolbar above the page */
+.cs-paper-stage.is-editing .cs-paper-canvas {
+  max-height: calc(max(240px, 100dvh - 450px) * var(--kd-zoom, 1));
+}
+
+/* Without this, dragging text or a block on a phone scrolls the page instead */
+.cs-paper-stage.tool-select.has-annotations {
+  touch-action: none;
 }
 
 .annotation-selection-outline {
@@ -1682,6 +1691,8 @@ textarea {
 }
 
 .tool-hint-bar {
+  max-width: calc(100vw - 1.5rem);
+  text-align: center;
   font-size: 0.74rem;
   font-weight: 600;
   color: var(--kd-blue);
@@ -1692,8 +1703,7 @@ textarea {
 }
 
 .annotation-inspector {
-  width: 100%;
-  max-width: 560px;
+  width: min(calc(100vw - 1.5rem), 560px);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2581,8 +2591,12 @@ textarea {
   }
 
   .cs-paper-canvas {
-    max-width: min(64vw, 760px);
-    max-height: calc(100dvh - 175px);
+    max-width: calc(min(64vw, 760px) * var(--kd-zoom, 1));
+    max-height: calc((100dvh - 175px) * var(--kd-zoom, 1));
+  }
+
+  .cs-paper-stage.is-editing .cs-paper-canvas {
+    max-height: calc((100dvh - 290px) * var(--kd-zoom, 1));
   }
 
   /* Desktop Edit Inspector Rail */
@@ -4164,7 +4178,7 @@ textarea {
   align-items: center;
   justify-content: center;
   gap: 0.38rem;
-  max-width: 100%;
+  max-width: min(calc(100vw - 1.5rem), 760px);
 }
 
 .kd-sig-chip {

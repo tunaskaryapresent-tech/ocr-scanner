@@ -54,7 +54,7 @@ export function FilesView({
     if (q && !doc.title.toLowerCase().includes(q) && !doc.text.toLowerCase().includes(q)) {
       return false;
     }
-    if (filter === 'image') return false;
+    // Every scan can be saved as PDF or JPG, so it belongs to both tabs
     if (filter === 'ocr') return doc.text.length > 0;
     return true;
   });
@@ -73,8 +73,11 @@ export function FilesView({
   const activeHasOcr = pages.some((p) => p.ocrText.trim().length > 0);
   const showActiveDoc =
     pages.length > 0 &&
-    (!q || docTitle.toLowerCase().includes(q)) &&
-    (filter === 'all' || filter === 'pdf' || (filter === 'ocr' && activeHasOcr));
+    (!q ||
+      docTitle.toLowerCase().includes(q) ||
+      pages.some((p) => p.ocrText.toLowerCase().includes(q))) &&
+    (filter !== 'ocr' || activeHasOcr);
+  const isLibraryEmpty = pages.length === 0 && documents.length === 0 && history.length === 0;
 
   return (
     <div className="kd-files-view">
@@ -85,7 +88,11 @@ export function FilesView({
           <button
             type="button"
             className="kd-plain-icon-btn"
-            onClick={() => setShowSearch((v) => !v)}
+            onClick={() => {
+              // Closing the search also clears it, so no hidden filter stays active
+              setQuery('');
+              setShowSearch((v) => !v);
+            }}
             aria-label="Cari dokumen"
           >
             {showSearch ? <X size={21} /> : <Search size={21} />}
@@ -238,8 +245,12 @@ export function FilesView({
         {!showActiveDoc && filteredDocuments.length === 0 && filteredHistory.length === 0 && (
           <div className="kd-empty-files">
             <FolderOpen size={34} />
-            <h3>Belum ada dokumen tersimpan</h3>
-            <p>Ketuk tombol + biru di pojok kanan bawah untuk mulai memindai dokumen Anda.</p>
+            <h3>{isLibraryEmpty ? 'Belum ada dokumen tersimpan' : 'Tidak ada dokumen yang cocok'}</h3>
+            <p>
+              {isLibraryEmpty
+                ? 'Ketuk tombol + biru di pojok kanan bawah untuk mulai memindai dokumen Anda.'
+                : 'Coba kata kunci lain atau buka tab Semua.'}
+            </p>
           </div>
         )}
       </div>

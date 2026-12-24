@@ -44,6 +44,27 @@ export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Transparent PNG/WebP areas would turn black in JPG and PDF files, so they get a white background. */
+export async function flattenTransparentImage(file: File): Promise<Blob> {
+  if (!/^image\/(png|webp|gif|avif)$/.test(file.type)) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImageFromSource(url);
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+    const flat = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    return flat ?? file;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function detectDocumentQuad(
   img: HTMLImageElement,
   rotation: 0 | 90 | 180 | 270 = 0,
@@ -95,6 +116,8 @@ export function renderDocumentCanvas(
   maxDimension = 2400,
 ): HTMLCanvasElement {
   const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
+  // An uncropped page still carries the rotation used to draw it, which would misplace annotations
+  canvas.getContext('2d')?.resetTransform();
   if (options.eraserMode && options.eraserMode !== 'off') {
     applyHandwritingEraserToCanvas(canvas, options.eraserMode);
   }

@@ -210,8 +210,8 @@ export async function encryptPdfBytes(
   userPassword: string,
   ownerPassword?: string,
 ): Promise<Uint8Array> {
-  const pwd = userPassword.trim();
-  if (!pwd) throw new Error('Password PDF tidak boleh kosong.');
+  const pwd = userPassword;
+  if (!pwd.trim()) throw new Error('Password PDF tidak boleh kosong.');
 
   const {
     PDFArray,

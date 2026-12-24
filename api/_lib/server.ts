@@ -63,6 +63,14 @@ export const CORS_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
 };
 
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Calendar day "YYYY-MM-DD" in Jakarta; the server itself runs on UTC. */
+export function jakartaDay(time: number | string): string {
+  const ms = typeof time === 'number' ? time : Date.parse(time);
+  return Number.isFinite(ms) ? new Date(ms + WIB_OFFSET_MS).toISOString().slice(0, 10) : '';
+}
+
 export function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,

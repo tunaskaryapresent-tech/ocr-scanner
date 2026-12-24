@@ -1,5 +1,6 @@
 import {
   computeEffectivePlan,
+  jakartaDay,
   jsonResponse,
   optionsResponse,
   recoverPendingPayments,
@@ -59,7 +60,7 @@ export async function POST(req: Request): Promise<Response> {
 
     if (body.action === 'track_export') {
       const now = new Date();
-      const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const monthKey = jakartaDay(now.getTime()).slice(0, 7);
       const sameMonth = auth.profile.export_month === monthKey;
       const nextCount = (sameMonth ? auth.profile.monthly_exports : 0) + 1;
 
