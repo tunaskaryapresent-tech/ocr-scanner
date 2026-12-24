@@ -370,6 +370,8 @@ interface SideStep {
   contrast: number;
   /** Share of the side where the step goes the same way as the median step */
   steady: number;
+  /** The same for the better half of the side, because fingers often cover part of an edge */
+  steadyHalf: number;
 }
 
 function measureSide(field: EdgeField, q: Point2D[], side: number): SideStep {
@@ -398,15 +400,23 @@ function measureSide(field: EdgeField, q: Point2D[], side: number): SideStep {
     if (n) for (let c = 0; c < 3; c++) steps[c].push(sum[c] / n);
   }
   const count = steps[0].length;
-  if (count < 10) return { contrast: 0, steady: 0 };
+  if (count < 10) return { contrast: 0, steady: 0, steadyHalf: 0 };
   const median = steps.map((s) => [...s].sort((m, n) => m - n)[count >> 1]);
   const size = median.reduce((s, v) => s + v * v, 0);
+  const half = count >> 1;
   let agree = 0;
+  let agreeFirst = 0;
   for (let k = 0; k < count; k++) {
     const dot = steps[0][k] * median[0] + steps[1][k] * median[1] + steps[2][k] * median[2];
     if (dot > 0.4 * size) agree++;
+    if (k === half - 1) agreeFirst = agree;
   }
-  return { contrast: Math.max(...median.map(Math.abs)), steady: size > 0 ? agree / count : 0 };
+  if (size === 0) return { contrast: 0, steady: 0, steadyHalf: 0 };
+  return {
+    contrast: Math.max(...median.map(Math.abs)),
+    steady: agree / count,
+    steadyHalf: Math.max(agreeFirst / half, (agree - agreeFirst) / (count - half)),
+  };
 }
 
 /** How much the edges run on past the corners. The outline of a sheet stops there, a table or a desk does not. */
@@ -438,20 +448,22 @@ interface Candidate {
 }
 
 /**
- * Weights of the measurements in `rate`, from logistic fits on about 1000 labelled photos: SmartDoc 2015 phone
- * photos, and documents, receipts and cards pasted on photos of desks. The first set picks the best outline
+ * Weights of the measurements in `rate`, from logistic fits on about 2500 labelled photos: SmartDoc 2015 phone
+ * photos, and documents, receipts and cards pasted on photos of desks and held up in front of people. The first set picks the best outline
  * of a photo, the second decides whether that outline is good enough to crop. Refit both when a measurement
  * changes.
  */
 const CHOICE_WEIGHTS = [
-  6.638, 7.079, 7.669, 12.168, 1.311, 0.311, 0.993, 3.208, -0.448, 8.612, -5.662, 2.937, 6.55, 8.571,
+  5.464, 12.064, 8.972, 14.227, 1.105, 0.329, -0.347, 4.824, 3.177, 8.202, -9.449, 0.555,
+  3.107, 3.641, 3.886, -1.144, -2.46, 0.474,
 ];
 const ACCEPT_WEIGHTS = [
-  3.414, 4.543, 7.833, 6.863, 0.74, 0.558, 0.597, -1.359, 0.48, 3.518, -0.772, 1.196, 4.472, 4.115,
+  2.243, 6.854, 5.284, 6.903, 0.725, 0.298, 0.24, -0.972, -0.257, 3.169, -0.121, 1.802,
+  4.706, 5.554, 3.104, -1.704, -0.073, 1.193,
 ];
-const ACCEPT_BIAS = -27.968;
+const ACCEPT_BIAS = -26.104;
 /** Higher crops fewer photos and makes fewer wrong crops */
-const ACCEPT_LEVEL = 1;
+const ACCEPT_LEVEL = 1.05;
 
 /** What is known about a candidate outline, in the order of the weights */
 export interface RatedOutline {
@@ -465,11 +477,18 @@ const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
 
 function rate(field: EdgeField, c: Candidate): RatedOutline {
   const steps = c.sides.map((s, i) =>
-    s.frame >= 0 ? { contrast: 10, steady: 0.7 } : measureSide(field, c.corners, i),
+    s.frame >= 0 ? { contrast: 10, steady: 0.7, steadyHalf: 0.7 } : measureSide(field, c.corners, i),
   );
   const contrast = steps.map((s) => s.contrast).sort(byValue);
   const steady = steps.map((s) => s.steady).sort(byValue);
   const cover = [...c.coverage].sort(byValue);
+  const coverHalf = c.sides.map((s, i) => {
+    const a = c.corners[i];
+    const b = c.corners[(i + 1) % 4];
+    const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    return Math.max(coverage(s, a, middle), coverage(s, middle, b));
+  });
+  const steadyHalf = steps.map((s) => s.steadyHalf);
   const level = (v: number) => Math.log1p(Math.min(v, 30));
   const frameSides = c.sides.filter((s) => s.frame >= 0).length;
   return {
@@ -490,6 +509,10 @@ function rate(field: EdgeField, c: Candidate): RatedOutline {
       frameSides === 1 ? 1 : 0,
       frameSides === 2 ? 1 : 0,
       frameSides >= 3 ? 1 : 0,
+      Math.min(...coverHalf),
+      mean(coverHalf),
+      Math.min(...steadyHalf),
+      mean(steadyHalf),
     ],
   };
 }

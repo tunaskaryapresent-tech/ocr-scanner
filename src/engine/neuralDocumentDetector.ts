@@ -150,7 +150,33 @@ async function askNetwork(
   return { quad, score: res.score ?? 0 };
 }
 
-const PRESENT = 0.5;
+/**
+ * Parts of the photo to look at when nothing was found in the whole. A sheet held up to a webcam is small in a
+ * wide, busy picture, and a wide picture is also squeezed when it is made square for the network.
+ */
+function closerLooks(aspect: number): Region[] {
+  const middle = { x0: 0.15, y0: 0.15, x1: 0.85, y1: 0.85 };
+  if (aspect > 1.15) {
+    const span = 1 / aspect;
+    return [0, (1 - span) / 2, 1 - span]
+      .map((x0): Region => ({ x0, y0: 0, x1: x0 + span, y1: 1 }))
+      .concat(middle);
+  }
+  if (aspect < 0.87) {
+    return [0, (1 - aspect) / 2, 1 - aspect]
+      .map((y0): Region => ({ x0: 0, y0, x1: 1, y1: y0 + aspect }))
+      .concat(middle);
+  }
+  return [
+    middle,
+    { x0: 0, y0: 0, x1: 0.7, y1: 0.7 },
+    { x0: 0.3, y0: 0, x1: 1, y1: 0.7 },
+    { x0: 0, y0: 0.3, x1: 0.7, y1: 1 },
+    { x0: 0.3, y0: 0.3, x1: 1, y1: 1 },
+  ];
+}
+
+export const PRESENT = 0.5;
 const POSSIBLE = 0.2;
 
 /**
@@ -167,6 +193,12 @@ export async function locateDocumentNeural(source: HTMLCanvasElement): Promise<N
         WHOLE_PHOTO,
       );
       if (lifted && lifted.score > (first?.score ?? 0)) first = lifted;
+    }
+    if (!first || first.score < PRESENT) {
+      for (const region of closerLooks(source.width / source.height)) {
+        const part = await askNetwork(cutRegion(source, region, 640), region);
+        if (part && part.score > (first?.score ?? 0)) first = part;
+      }
     }
     if (!first || first.score < POSSIBLE) return null;
 

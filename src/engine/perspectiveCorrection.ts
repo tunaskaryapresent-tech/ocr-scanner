@@ -1,21 +1,15 @@
 import type { DocumentQuad, Point2D } from '../types/ocr';
 
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
 export function isFullQuad(quad: DocumentQuad | null): boolean {
   if (!quad) return true;
-  return (
-    quad[0].x <= 0.004 &&
-    quad[0].y <= 0.004 &&
-    quad[1].x >= 0.996 &&
-    quad[1].y <= 0.004 &&
-    quad[2].x >= 0.996 &&
-    quad[2].y >= 0.996 &&
-    quad[3].x <= 0.004 &&
-    quad[3].y >= 0.996
-  );
+  const whole = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  // Corners can lie outside the photo when a tilted page was straightened, and that is not the whole photo
+  return quad.every((p, i) => Math.abs(p.x - whole[i][0]) <= 0.004 && Math.abs(p.y - whole[i][1]) <= 0.004);
 }
 
 /**
@@ -199,10 +193,10 @@ export function warpPerspectiveCanvas(
   const sh = sourceCanvas.height;
 
   const pxQuad: [Point2D, Point2D, Point2D, Point2D] = [
-    { x: clamp01(quad[0].x) * (sw - 1), y: clamp01(quad[0].y) * (sh - 1) },
-    { x: clamp01(quad[1].x) * (sw - 1), y: clamp01(quad[1].y) * (sh - 1) },
-    { x: clamp01(quad[2].x) * (sw - 1), y: clamp01(quad[2].y) * (sh - 1) },
-    { x: clamp01(quad[3].x) * (sw - 1), y: clamp01(quad[3].y) * (sh - 1) },
+    { x: quad[0].x * (sw - 1), y: quad[0].y * (sh - 1) },
+    { x: quad[1].x * (sw - 1), y: quad[1].y * (sh - 1) },
+    { x: quad[2].x * (sw - 1), y: quad[2].y * (sh - 1) },
+    { x: quad[3].x * (sw - 1), y: quad[3].y * (sh - 1) },
   ];
 
   const { outW, outH } = estimateProjectedDimensions(pxQuad, sw, sh);
@@ -237,6 +231,11 @@ export function warpPerspectiveCanvas(
       const dstIdx = rowOffset + x * 4;
 
       if (sx < 0 || sy < 0 || sx >= sw - 1 || sy >= sh - 1) {
+        if (sx < -2 || sy < -2 || sx > sw + 1 || sy > sh + 1) {
+          // Outside the photo: blank paper
+          dstData.fill(255, dstIdx, dstIdx + 4);
+          continue;
+        }
         const cx = Math.max(0, Math.min(sw - 1, Math.round(sx)));
         const cy = Math.max(0, Math.min(sh - 1, Math.round(sy)));
         const si = (cy * sw + cx) * 4;

@@ -206,7 +206,8 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
                 key={idx}
                 type="button"
                 className={`kd-crop-handle ${draggingIdx === idx ? 'dragging' : ''}`}
-                style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
+                // A straightened page can have corners outside the photo: keep their handles within reach
+                style={{ left: `${clamp01(pt.x) * 100}%`, top: `${clamp01(pt.y) * 100}%` }}
                 aria-label={`Sudut ${idx + 1}`}
                 onPointerDown={(e) => {
                   e.preventDefault();
