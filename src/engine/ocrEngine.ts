@@ -4,6 +4,8 @@ import { buildStructuredDocument } from '../utils/layoutReconstructor';
 import { documentToText } from '../utils/structuredText';
 import type { LayoutWord } from './layoutAnalysis';
 import { flattenPaperForTesseract, preprocessCanvasForOcr, rotateCanvasByQuarterTurns } from './ocrPreprocessing';
+import { readHeadings } from './headingReader';
+import { rereadEmptyRows } from './emptyRowReread';
 import { rereadNumbers } from './numberReread';
 import { detectPageLines } from './tableGrid';
 
@@ -328,9 +330,10 @@ export async function runOcrOnCanvas(
   let bestCanvas = pre.canvas;
   let bestAngle: 0 | 90 | 180 | 270 = 0;
   let bestLines = detectPageLines(pre.canvas, pre.pad);
-  let bestRes = await cachedWorker.recognize(flattenPaperForTesseract(bestLines.cleanCanvas), {}, { text: true, blocks: true });
+  let bestHeadings = await readHeadings(cachedWorker, flattenPaperForTesseract(bestLines.cleanCanvas));
+  let bestRes = await cachedWorker.recognize(bestHeadings.page, {}, { text: true, blocks: true });
   let bestConf = Math.round(bestRes.data.confidence || 0);
-  let bestWordCount = countWords(bestRes.data.text || '');
+  let bestWordCount = countWords(bestRes.data.text || '') + bestHeadings.words.length;
 
   // Automatic Orientation Recovery: if text looks rotated/upside-down (very low confidence or <3 words),
   // check 180°, 90°, and 270° cleanly so rotated documents still extract accurately!
@@ -340,9 +343,10 @@ export async function runOcrOnCanvas(
       onProgress({ status: `Memeriksa orientasi dokumen (${angle}°)...`, progress: 84 });
       const rotCanvas = rotateCanvasByQuarterTurns(pre.canvas, angle);
       const rotLines = detectPageLines(rotCanvas, pre.pad);
-      const retry = await cachedWorker.recognize(flattenPaperForTesseract(rotLines.cleanCanvas), {}, { text: true, blocks: true });
+      const headings = await readHeadings(cachedWorker, flattenPaperForTesseract(rotLines.cleanCanvas));
+      const retry = await cachedWorker.recognize(headings.page, {}, { text: true, blocks: true });
       const retryConf = Math.round(retry.data.confidence || 0);
-      const retryWords = countWords(retry.data.text || '');
+      const retryWords = countWords(retry.data.text || '') + headings.words.length;
       if (
         retryWords >= Math.max(3, bestWordCount) &&
         retryConf > bestConf + 14
@@ -350,6 +354,7 @@ export async function runOcrOnCanvas(
         bestCanvas = rotCanvas;
         bestAngle = angle;
         bestLines = rotLines;
+        bestHeadings = headings;
         bestRes = retry;
         bestConf = retryConf;
         bestWordCount = retryWords;
@@ -364,10 +369,14 @@ export async function runOcrOnCanvas(
 
   onProgress({ status: 'Menyusun paragraf, tabel & kop surat...', progress: 96 });
 
-  const words = await rereadNumbers(
+  const words = await rereadEmptyRows(
     cachedWorker,
-    flattenPaperForTesseract(bestLines.cleanCanvas),
-    wordsFromBlocks(bestRes.data.blocks),
+    bestHeadings.page,
+    [
+      ...bestHeadings.words,
+      ...(await rereadNumbers(cachedWorker, bestHeadings.page, wordsFromBlocks(bestRes.data.blocks))),
+    ],
+    bestLines.grids,
   );
   const structured = await buildStructuredDocument(bestCanvas, words, bestLines, pre.pad);
   const text = documentToText(structured) || cleanOcrText(bestRes.data.text || '');

@@ -53,6 +53,11 @@ export interface TableGrid {
   colCount: number;
   /** Column widths as fractions of the table width. */
   colWidths: number[];
+  /** Positions of the column and row borders, taken at the middle of the table. */
+  xs: number[];
+  ys: number[];
+  /** Typical thickness of the borders in pixels. */
+  thickness: number;
   cells: GridCell[];
   /** Returns the cell that holds the point, or null when it is outside the table. */
   cellAt: (x: number, y: number) => GridCell | null;
@@ -458,6 +463,7 @@ function buildGrid(
   if (cells.length < 2) return null;
 
   const totalWidth = Math.max(1, xs[colCount] - xs[0]);
+  const strokes = [...horizontal, ...vertical].map((s) => s.thickness).sort((a, b) => a - b);
   return {
     x0: xs[0],
     y0: ys[0],
@@ -466,6 +472,9 @@ function buildGrid(
     rowCount,
     colCount,
     colWidths: xs.slice(1).map((x, i) => (x - xs[i]) / totalWidth),
+    xs,
+    ys,
+    thickness: strokes[Math.floor(strokes.length / 2)],
     cells,
     cellAt: (x, y) => {
       const col = vLines.filter((l) => l.at(y) <= x).length - 1;
@@ -685,7 +694,12 @@ export function detectPageLines(canvas: HTMLCanvasElement, pad: number): PageLin
   }
 
   const innerWidth = Math.max(1, w - pad * 2);
-  const ruleSegments = freeH.filter((s) => s.end - s.start >= innerWidth * 0.44);
+  // A line along the very top or bottom is the edge of the paper, not a printed one
+  const margin = pad + (h - pad * 2) * 0.015;
+  const ruleSegments = freeH.filter((s) => {
+    const y = s.sumV / s.weight;
+    return s.end - s.start >= innerWidth * 0.44 && y > margin && y < h - margin;
+  });
   eraseH.push(...freeH.filter((s) => s.end - s.start >= 160 * scale));
 
   return {

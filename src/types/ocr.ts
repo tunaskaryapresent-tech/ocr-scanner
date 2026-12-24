@@ -44,16 +44,81 @@ export interface PdfAnnotation {
 
 export type LayoutAlign = 'left' | 'center' | 'right';
 
+/** Position on the paper in millimetres, measured from the top left corner of the page */
+export interface PrintedBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type PrintedFont = 'Arial' | 'Times New Roman';
+
+/** Where a text stands on the paper and what it looks like there */
+export interface PrintedText extends PrintedBox {
+  /** Number of printed lines */
+  lines: number;
+  sizePt: number;
+  /** Only set when it differs from the font of the page */
+  font?: PrintedFont;
+  bold?: boolean;
+  underline?: boolean;
+  /** Only set when the ink is not black */
+  color?: string;
+}
+
+export interface PrintedCell {
+  text?: PrintedText;
+  align?: LayoutAlign;
+  alignVertical?: 'top' | 'center' | 'bottom';
+  /** Only set when the cell is not plain paper */
+  fill?: string;
+}
+
+export interface PrintedTable {
+  /** Positions of the column and row borders, in millimetres */
+  xs: number[];
+  ys: number[];
+  cells: PrintedCell[][];
+  /** Set for tables with borders around their cells */
+  borderWidth?: number;
+  borderColor?: string;
+  /** Lines between the rows of a table without cell borders */
+  rules?: (PrintedBox & { style: 'single' | 'double' })[];
+}
+
+/** A logo, stamp or signature, cut out of the page */
+export interface PrintedPicture extends PrintedBox {
+  png: Uint8Array;
+}
+
+export interface PrintedPage {
+  widthMm: number;
+  heightMm: number;
+  /** Paper to print on; 'custom' is a size of its own, such as a receipt */
+  paper: 'A4' | 'F4' | 'Letter' | 'custom';
+  font: PrintedFont;
+  pictures: PrintedPicture[];
+}
+
 export type StructuredBlock =
   | {
       kind: 'kop';
-      lines: { text: string; bold: boolean; sizePt: number }[];
+      lines: { text: string; bold: boolean; sizePt: number; printed?: PrintedText }[];
       ruleStyle: 'double' | 'single';
       logoPng?: Uint8Array;
       logoSide?: 'left' | 'right';
+      printedRule?: PrintedBox;
     }
-  | { kind: 'rule'; style: 'single' | 'double' }
-  | { kind: 'heading'; text: string; align: LayoutAlign; sizePt: number; underline?: boolean }
+  | { kind: 'rule'; style: 'single' | 'double'; printed?: PrintedBox }
+  | {
+      kind: 'heading';
+      text: string;
+      align: LayoutAlign;
+      sizePt: number;
+      underline?: boolean;
+      printed?: PrintedText;
+    }
   | {
       kind: 'paragraph';
       text: string;
@@ -65,6 +130,7 @@ export type StructuredBlock =
       indent?: number;
       /** Empty lines above, such as the room for a signature */
       blankLinesBefore?: number;
+      printed?: PrintedText;
     }
   | {
       kind: 'table';
@@ -77,6 +143,7 @@ export type StructuredBlock =
       merges?: TableMerge[];
       /** The first row holds column titles */
       hasHeader?: boolean;
+      printed?: PrintedTable;
     };
 
 export interface TableMerge {
@@ -93,6 +160,8 @@ export interface StructuredOcrDocument {
   tableCount: number;
   /** The scanned page is wider than it is tall */
   landscape?: boolean;
+  /** Size and look of the paper, for exports that copy the page */
+  page?: PrintedPage;
 }
 
 export interface OcrWordBox {

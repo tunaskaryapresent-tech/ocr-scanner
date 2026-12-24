@@ -108,9 +108,15 @@ export function applyPageTextEdits(
   return docs.map((doc, i) => applyTextEdits(doc, parts[i]));
 }
 
-/** Puts edited lines back into a block of the same shape, or returns null when the shape changed. */
-function updateBlock(block: StructuredBlock, lines: string[]): StructuredBlock | null {
-  if (lines.length !== blockToLines(block).length || lines.some((l) => !l.trim())) return null;
+/**
+ * Puts edited lines back into a block of the same shape, or returns null when the shape changed.
+ * Empty table rows are not among the edited lines and stay empty.
+ */
+function updateBlock(block: StructuredBlock, edited: string[]): StructuredBlock | null {
+  const before = blockToLines(block);
+  if (edited.length !== before.filter((l) => l.trim()).length) return null;
+  let next = 0;
+  const lines = before.map((l) => (l.trim() ? edited[next++] : ''));
   if (block.kind === 'heading' || block.kind === 'paragraph') {
     return /\t/.test(lines[0]) ? null : { ...block, text: lines[0].trim() };
   }
@@ -129,6 +135,74 @@ function updateBlock(block: StructuredBlock, lines: string[]): StructuredBlock |
     ...block,
     rows: rows.map((r) => Array.from({ length: colCount }, (_, c) => r[c] || '')),
   };
+}
+
+/** Pairs up the lines that are the same before and after editing, in order (longest common subsequence). */
+function pairUnchangedLines(before: string[], after: string[]): Map<number, number> {
+  const pairs = new Map<number, number>();
+  if (before.length * after.length > 1_000_000) return pairs;
+  const same = (i: number, j: number) => before[i].trim() === after[j].trim();
+  const best = Array.from({ length: before.length + 1 }, () => new Uint32Array(after.length + 1));
+  for (let i = before.length - 1; i >= 0; i--) {
+    for (let j = after.length - 1; j >= 0; j--) {
+      best[i][j] = same(i, j) ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+    }
+  }
+  let i = 0;
+  let j = 0;
+  while (i < before.length && j < after.length) {
+    if (same(i, j)) pairs.set(i++, j++);
+    else if (best[i + 1][j] >= best[i][j + 1]) i++;
+    else j++;
+  }
+  return pairs;
+}
+
+/** Finds the edited lines of each block with the help of its unchanged lines. Other lines become new blocks. */
+function updateBlocks(
+  entries: { block: StructuredBlock; lines: string[] }[],
+  edited: string[],
+): StructuredBlock[] {
+  const pairs = pairUnchangedLines(
+    entries.flatMap((e) => e.lines),
+    edited,
+  );
+  let offset = 0;
+  const ranges = entries.map(({ lines }) => {
+    const first = offset;
+    offset += lines.length;
+    const kept = lines.flatMap((_, i) => {
+      const at = pairs.get(first + i);
+      return at === undefined ? [] : [{ i, at }];
+    });
+    if (kept.length === 0) return null;
+    const last = kept[kept.length - 1];
+    return { from: kept[0].at - kept[0].i, to: last.at + lines.length - last.i, last: last.at };
+  });
+
+  const result: StructuredBlock[] = [];
+  const addNew = (from: number, to: number) => {
+    if (to > from) result.push(...textToBlocks(edited.slice(from, to).join('\n')));
+  };
+  let at = 0;
+  entries.forEach(({ block, lines }, k) => {
+    if (lines.length === 0) {
+      result.push(block);
+      return;
+    }
+    const next = ranges.slice(k + 1).find((r) => r !== null);
+    const limit = Math.min(edited.length, Math.max(at, next?.from ?? edited.length));
+    const range = ranges[k];
+    const from = Math.min(limit, Math.max(at, range?.from ?? at));
+    const to = Math.min(limit, Math.max(from, range ? Math.max(range.to, range.last + 1) : from + lines.length));
+    addNew(at, from);
+    const updated = updateBlock(block, edited.slice(from, to));
+    if (updated) result.push(updated);
+    else addNew(from, to);
+    at = to;
+  });
+  addNew(at, edited.length);
+  return result;
 }
 
 /**
@@ -165,24 +239,7 @@ export function applyTextEdits(doc: StructuredOcrDocument, text: string): Struct
     tail--;
   }
 
-  const middle = entries.slice(head, tail);
-  const changed = edited.slice(from, to);
-  let replacement: StructuredBlock[] | null = [];
-  let at = 0;
-  for (const { block, lines } of middle) {
-    // Table rows left empty on purpose have no line in the text box, so compare with all block lines
-    const updated =
-      lines.length === blockToLines(block).length
-        ? updateBlock(block, changed.slice(at, at + lines.length))
-        : null;
-    if (!updated) {
-      replacement = null;
-      break;
-    }
-    replacement.push(updated);
-    at += lines.length;
-  }
-  if (!replacement || at !== changed.length) replacement = textToBlocks(changed.join('\n'));
+  const replacement = updateBlocks(entries.slice(head, tail), edited.slice(from, to));
 
   const blocks = [
     ...entries.slice(0, head).map((e) => e.block),

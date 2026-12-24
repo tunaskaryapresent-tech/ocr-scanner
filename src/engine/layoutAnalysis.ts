@@ -1,4 +1,10 @@
-import type { LayoutAlign, StructuredBlock, TableMerge } from '../types/ocr';
+import type {
+  LayoutAlign,
+  PrintedCell,
+  PrintedText,
+  StructuredBlock,
+  TableMerge,
+} from '../types/ocr';
 import type { GridCell, PageRule, TableGrid } from './tableGrid';
 
 export interface LayoutWord {
@@ -39,11 +45,25 @@ function median(values: number[], fallback: number): number {
 }
 
 /** Drops specks that recognizers report as text: leftover border strokes and unreadable single marks. */
-function isNoise(word: LayoutWord): boolean {
+export function isNoise(word: LayoutWord): boolean {
   if (/^[|¦_~`]+$/.test(word.text)) return true;
   return (
     word.confidence < 30 &&
     !/[a-zA-Z0-9\u0600-\u06FF\u3040-\u30FF\u4E00-\u9FFF]{2,}|\d/.test(word.text)
+  );
+}
+
+/** Drops logos and drawings that were read as a few odd characters, such as "(A;", much taller than the text. */
+export function withoutDrawings(words: LayoutWord[]): LayoutWord[] {
+  const typical = median(
+    words.map((w) => w.y1 - w.y0),
+    22,
+  );
+  return words.filter(
+    (w) =>
+      w.y1 - w.y0 < typical * 2.2 ||
+      w.confidence >= 85 ||
+      /[\p{L}\d]{2}/u.test(w.text),
   );
 }
 
@@ -91,6 +111,61 @@ export function groupWordsIntoLines(words: LayoutWord[]): VisualLine[] {
     else lines.push([word]);
   }
   return lines.map(makeLine).sort((a, b) => a.y0 + a.y1 - (b.y0 + b.y1));
+}
+
+interface Extent {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export function placeRule(rule: PageRule) {
+  return { x: rule.xStart, y: rule.y, width: rule.xEnd - rule.xStart, height: 0 };
+}
+
+/** Notes where a text stands, still in page pixels. `applyPrintedLook` adds the size and turns it into mm. */
+export function placeText(parts: Extent[], lines: number): PrintedText {
+  const x = Math.min(...parts.map((p) => p.x0));
+  const y = Math.min(...parts.map((p) => p.y0));
+  return {
+    x,
+    y,
+    width: Math.max(...parts.map((p) => p.x1)) - x,
+    height: Math.max(...parts.map((p) => p.y1)) - y,
+    lines,
+    sizePt: 0,
+  };
+}
+
+/** Makes a text place grow with a line that continues it. */
+function extendPlace(place: PrintedText, line: Extent): PrintedText {
+  const { x, y, width, height, lines } = place;
+  return placeText([{ x0: x, y0: y, x1: x + width, y1: y + height }, line], lines + 1);
+}
+
+/** Row borders halfway between the printed rows; rows without text share the room between their neighbours. */
+function rowEdges(rows: (Extent | null)[], height: number): number[] {
+  const edges: number[] = [];
+  let previous: Extent | null = null;
+  let blanks = 0;
+  for (const row of rows) {
+    if (!row) {
+      blanks++;
+      continue;
+    }
+    if (!previous) edges.push(row.y0 - height * 0.4);
+    else if (blanks === 0) edges.push((previous.y1 + row.y0) / 2);
+    else {
+      const from = previous.y1 + height * 0.3;
+      const to = row.y0 - height * 0.3;
+      for (let n = 0; n <= blanks; n++) edges.push(from + ((to - from) * n) / blanks);
+    }
+    previous = row;
+    blanks = 0;
+  }
+  if (previous) edges.push(previous.y1 + height * 0.4);
+  return edges;
 }
 
 function joinWords(words: LayoutWord[]): string {
@@ -190,6 +265,7 @@ function gridToTable(grid: TableGrid, words: LayoutWord[]): TableBlock {
     () => [],
   );
   const texts: string[][] = Array.from({ length: grid.colCount }, () => []);
+  const printedCells: PrintedCell[][] = rows.map((row) => row.map(() => ({})));
 
   for (const cell of grid.cells) {
     if (cell.rowSpan > 1 || cell.colSpan > 1) merges.push({ ...cell });
@@ -197,6 +273,7 @@ function gridToTable(grid: TableGrid, words: LayoutWord[]): TableBlock {
     if (!inside) continue;
     const text = joinWords(inside);
     rows[cell.row][cell.col] = text;
+    printedCells[cell.row][cell.col].text = placeText(inside, groupWordsIntoLines(inside).length);
     if (cell.colSpan === 1 && cell.row > 0) {
       const bounds = grid.cellBoundsX(cell);
       extents[cell.col].push({
@@ -216,6 +293,12 @@ function gridToTable(grid: TableGrid, words: LayoutWord[]): TableBlock {
     colAligns: extents.map((e, c) => alignmentFrom(e, texts[c], height)),
     merges: merges.length > 0 ? merges : undefined,
     hasHeader: looksLikeHeader(rows),
+    printed: {
+      xs: [...grid.xs],
+      ys: [...grid.ys],
+      cells: printedCells,
+      borderWidth: grid.thickness,
+    },
   };
 }
 
@@ -272,6 +355,13 @@ function takeKeyValueTable(
   const first = parseKeyValue(lines[start]);
   if (!first) return null;
   const rows: string[][] = [[first.key, ':', first.value]];
+  const place = (line: VisualLine, pair: KeyValue): PrintedCell[] => [
+    { text: placeText([{ ...line, x1: Math.max(line.x0 + 1, pair.colonX - 2) }], 1) },
+    { text: placeText([{ ...line, x0: pair.colonX, x1: pair.colonX + line.height * 0.2 }], 1) },
+    { text: placeText([{ ...line, x0: Math.min(pair.valueX, line.x1 - 1) }], 1) },
+  ];
+  const cells = [place(lines[start], first)];
+  const extents: Extent[] = [{ ...lines[start] }];
   let last = first;
   let anyGap = first.hasGap;
   let next = start + 1;
@@ -286,6 +376,8 @@ function takeKeyValueTable(
         Math.abs(line.x0 - lines[start].x0) < line.height)
     ) {
       rows.push([pair.key, ':', pair.value]);
+      cells.push(place(line, pair));
+      extents.push({ ...line });
       anyGap = anyGap || pair.hasGap;
       last = pair;
       continue;
@@ -297,6 +389,9 @@ function takeKeyValueTable(
     ) {
       const row = rows[rows.length - 1];
       row[2] = appendLine(row[2], line.text);
+      const value = cells[cells.length - 1][2];
+      if (value.text) value.text = extendPlace(value.text, line);
+      extents[extents.length - 1].y1 = line.y1;
       continue;
     }
     break;
@@ -310,6 +405,16 @@ function takeKeyValueTable(
       rows,
       borderless: true,
       colWidths: [keyWidth, 0.03, 0.97 - keyWidth],
+      printed: {
+        xs: [
+          Math.min(...extents.map((e) => e.x0)),
+          last.colonX,
+          last.valueX,
+          Math.max(...extents.map((e) => e.x1)),
+        ],
+        ys: rowEdges(extents, lines[start].height),
+        cells,
+      },
     },
     next,
   };
@@ -356,7 +461,7 @@ function takeAlignedColumns(
 ): { block: TableBlock; next: number } | null {
   const height = lines[start].height;
   const wideGap = height * 1.3;
-  const minGutter = height * 0.7;
+  const minGutter = height * 0.95;
   if (gapsOf(lines[start], wideGap).length === 0) return null;
 
   const pageGutter = [{ from: frame.left - height * 4, to: frame.right + height * 4 }];
@@ -410,6 +515,7 @@ function takeAlignedColumns(
 
   const extents: { left: number; right: number }[][] = Array.from({ length: colCount }, () => []);
   const rows: string[][] = [];
+  const printedRows: { cells: PrintedCell[]; extent: Extent | null }[] = [];
   members.forEach((line, rowIndex) => {
     const cells: LayoutWord[][] = Array.from({ length: colCount }, () => []);
     for (const word of line.words) cells[columnOf(word)].push(word);
@@ -428,14 +534,25 @@ function takeAlignedColumns(
       line.y0 - previousLine.y1 < height * 0.45
     ) {
       previousRow[filled[0]] = appendLine(previousRow[filled[0]], texts[filled[0]]);
+      const above = printedRows[printedRows.length - 1];
+      const cell = above.cells[filled[0]];
+      if (cell.text) cell.text = extendPlace(cell.text, line);
+      if (above.extent) above.extent.y1 = line.y1;
       return;
     }
     if (previousLine) {
       // Keep the room left for signatures between the title and the name
       const blankLines = Math.round((line.y0 - previousLine.y1) / (height * 1.6)) - 1;
-      for (let n = 0; n < Math.min(5, blankLines); n++) rows.push(texts.map(() => ''));
+      for (let n = 0; n < Math.min(5, blankLines); n++) {
+        rows.push(texts.map(() => ''));
+        printedRows.push({ cells: texts.map(() => ({})), extent: null });
+      }
     }
     rows.push(texts);
+    printedRows.push({
+      cells: cells.map((c) => (c.length > 0 ? { text: placeText(c, 1) } : {})),
+      extent: { x0: line.x0, y0: line.y0, x1: line.x1, y1: line.y1 },
+    });
     if (rowIndex === 0 && members.length > 2) return;
     cells.forEach((c, i) => {
       if (c.length > 0)
@@ -456,6 +573,14 @@ function takeAlignedColumns(
         alignmentFrom(e, bodyRows.map((r) => r[c]).filter(Boolean), height),
       ),
       hasHeader,
+      printed: {
+        xs: edges,
+        ys: rowEdges(
+          printedRows.map((r) => r.extent),
+          height,
+        ),
+        cells: printedRows.map((r) => r.cells),
+      },
     },
     next,
   };
@@ -467,6 +592,23 @@ function lineAlignment(line: VisualLine, frame: PageFrame): LayoutAlign {
   const rightMargin = frame.right - line.x1;
   const isCentered = Math.abs(leftMargin - rightMargin) < width * 0.08;
   return isCentered && leftMargin > width * 0.07 && rightMargin > width * 0.07 ? 'center' : 'left';
+}
+
+/** Lines that end at the same place but start at different ones, such as a company address on the right. */
+function isRightAligned(lines: VisualLine[], index: number, frame: PageFrame): boolean {
+  const from = frame.left + (frame.right - frame.left) * 0.35;
+  const continues = (a: VisualLine | undefined, b: VisualLine | undefined) =>
+    a !== undefined &&
+    b !== undefined &&
+    Math.min(a.x0, b.x0) > from &&
+    Math.abs(a.x1 - b.x1) < a.height * 0.5 &&
+    b.y0 - a.y1 < a.height * 2;
+  let first = index;
+  let last = index;
+  while (continues(lines[first - 1], lines[first])) first--;
+  while (continues(lines[last], lines[last + 1])) last++;
+  const starts = lines.slice(first, last + 1).map((l) => l.x0);
+  return Math.max(...starts) - Math.min(...starts) > lines[index].height;
 }
 
 /** Turns free text lines into headings and paragraphs, joining lines that were only wrapped. */
@@ -494,7 +636,7 @@ function linesToTextBlocks(
   };
 
   lines.forEach((line, index) => {
-    const align = lineAlignment(line, frame);
+    const align = isRightAligned(lines, index, frame) ? 'right' : lineAlignment(line, frame);
     const isCaps =
       line.text.length <= 80 && line.text === line.text.toUpperCase() && /[A-Z]{2}/.test(line.text);
     const ratio = line.height / bodyHeight;
@@ -512,6 +654,7 @@ function linesToTextBlocks(
         align,
         sizePt: Math.max(12, Math.min(18, Math.round(11.5 * ratio))),
         underline: align === 'center' && /^(SURAT|BERITA ACARA)\b/i.test(line.text),
+        printed: placeText([line], 1),
       });
       return;
     }
@@ -530,6 +673,7 @@ function linesToTextBlocks(
       ) {
         open.block.text = appendLine(open.block.text, line.text);
         open.lines.push(line);
+        open.block.printed = placeText(open.lines, open.lines.length);
         return;
       }
     }
@@ -545,12 +689,43 @@ function linesToTextBlocks(
       bold: isCaps && line.text.length <= 68,
       blankLinesBefore: blankLines >= 2 ? Math.min(5, blankLines) : undefined,
       indent: align === 'left' && indent > 0.12 ? Math.round(indent * 100) / 100 : undefined,
+      printed: placeText([line], 1),
     };
     blocks.push(block);
     if (align === 'left') open = { block, lines: [line], isList: LIST_MARKER.test(line.text) };
   });
   closeParagraph();
   return blocks;
+}
+
+/** Shadows and paper texture come back as whole lines of low-confidence scraps. */
+function isTrustedLine(line: VisualLine): boolean {
+  const letters = line.words.reduce((n, w) => n + w.text.length, 0);
+  const confidence = line.words.reduce((n, w) => n + w.confidence * w.text.length, 0) / letters;
+  return confidence >= (letters <= 2 ? 80 : letters < 6 ? 60 : 40);
+}
+
+/**
+ * Takes out large headings that stand beside several lines of small text, such as "INVOICE" next to an
+ * address. Sorted by height on the page, such a heading would end up inside one of those lines.
+ */
+export function takeSideHeadings(words: LayoutWord[]): { headings: VisualLine[]; rest: LayoutWord[] } {
+  const typical = median(
+    words.map((w) => w.y1 - w.y0),
+    22,
+  );
+  const isLarge = (w: LayoutWord) => w.y1 - w.y0 >= typical * 1.6;
+  const smallLines = groupWordsIntoLines(words.filter((w) => !isLarge(w)));
+  const headings = groupWordsIntoLines(words.filter(isLarge)).filter((heading) => {
+    if (!/\p{L}{2}/u.test(heading.text)) return false;
+    const beside = smallLines.filter((l) => {
+      const overlap = Math.min(l.y1, heading.y1) - Math.max(l.y0, heading.y0);
+      return overlap > l.height * 0.3 && (l.x0 >= heading.x1 || l.x1 <= heading.x0);
+    });
+    return beside.length >= 2;
+  });
+  const taken = new Set(headings.flatMap((h) => h.words));
+  return { headings, rest: words.filter((w) => !taken.has(w)) };
 }
 
 /**
@@ -574,12 +749,9 @@ export function analyzeLayout(
     else freeWords.push(word);
   }
 
-  // Shadows and paper texture come back as whole lines of low-confidence scraps
-  const lines = groupWordsIntoLines(freeWords).filter((line) => {
-    const letters = line.words.reduce((n, w) => n + w.text.length, 0);
-    const confidence = line.words.reduce((n, w) => n + w.confidence * w.text.length, 0) / letters;
-    return confidence >= (letters <= 2 ? 80 : letters < 6 ? 60 : 40);
-  });
+  const { headings, rest } = takeSideHeadings(freeWords);
+  const sideHeadings = headings.filter(isTrustedLine);
+  const lines = groupWordsIntoLines(rest).filter(isTrustedLine);
   const bodyHeight = median(
     lines.map((l) => l.height),
     22,
@@ -588,7 +760,7 @@ export function analyzeLayout(
   const textFrame: PageFrame = {
     left: Math.max(
       frame.left,
-      Math.min(frame.right, ...lines.map((l) => l.x0), ...grids.map((g) => g.x0)),
+      Math.min(frame.right, ...[...lines, ...sideHeadings].map((l) => l.x0), ...grids.map((g) => g.x0)),
     ),
     right: Math.min(
       frame.right,
@@ -608,10 +780,19 @@ export function analyzeLayout(
       items.push({ y: (grid.y0 + grid.y1) / 2, blocks: [gridToTable(grid, inside)] });
   }
 
+  for (const heading of sideHeadings) {
+    // It comes before all the lines beside it
+    const beside = lines.filter((l) => l.y1 > heading.y0 && l.y0 < heading.y1);
+    items.push({
+      y: Math.min(heading.y0, ...beside.map((l) => (l.y0 + l.y1) / 2 - 1)),
+      blocks: linesToTextBlocks([heading], textFrame, bodyHeight),
+    });
+  }
+
   const breaks = [...grids.map((g) => (g.y0 + g.y1) / 2), ...rules.map((r) => r.y)];
   const isSeparated = (a: VisualLine, b: VisualLine) =>
     breaks.some((y) => y > (a.y0 + a.y1) / 2 && y < (b.y0 + b.y1) / 2);
-  const tableRanges: [number, number][] = [];
+  const tableRanges: { from: number; to: number; block: TableBlock }[] = [];
 
   let pending: VisualLine[] = [];
   const flush = () => {
@@ -635,7 +816,13 @@ export function analyzeLayout(
       const from = (lines[i].y0 + lines[i].y1) / 2;
       const last = lines[table.next - 1];
       items.push({ y: from, blocks: [table.block] });
-      if (table.next - i > 2) tableRanges.push([lines[i].y0 - bodyHeight, last.y1 + bodyHeight]);
+      if (table.next - i > 2) {
+        tableRanges.push({
+          from: lines[i].y0 - bodyHeight,
+          to: last.y1 + bodyHeight,
+          block: table.block,
+        });
+      }
       i = table.next;
       continue;
     }
@@ -647,8 +834,15 @@ export function analyzeLayout(
 
   for (const rule of rules) {
     // Lines printed between the rows of an open table are part of that table
-    if (tableRanges.some(([from, to]) => rule.y > from && rule.y < to)) continue;
-    items.push({ y: rule.y, blocks: [{ kind: 'rule', style: rule.style }] });
+    const table = tableRanges.find((t) => rule.y > t.from && rule.y < t.to)?.block;
+    if (table) {
+      if (table.printed) (table.printed.rules ??= []).push({ ...placeRule(rule), style: rule.style });
+      continue;
+    }
+    items.push({
+      y: rule.y,
+      blocks: [{ kind: 'rule', style: rule.style, printed: placeRule(rule) }],
+    });
   }
   return items.sort((a, b) => a.y - b.y).flatMap((item) => item.blocks);
 }
