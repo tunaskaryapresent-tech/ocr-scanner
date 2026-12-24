@@ -221,7 +221,7 @@ export function PdfConverterSheet({
               <div className="cs-file-pill-info">
                 <CheckCircle2 size={16} className="cs-teal-icon" />
                 <strong>{pdfFile.name}</strong>
-                {pages.length > 0 && <span>({pages.length} hal)</span>}
+                {pages.length > 0 && <span>{pages.length} hal</span>}
               </div>
               <button
                 type="button"
@@ -257,7 +257,7 @@ export function PdfConverterSheet({
                     onClick={() => setPreviewTab('word')}
                   >
                     <FileText size={15} />
-                    <span>Pratinjau Word (.docx)</span>
+                    <span>Pratinjau Word</span>
                   </button>
                   <button
                     type="button"
@@ -267,7 +267,7 @@ export function PdfConverterSheet({
                     onClick={() => setPreviewTab('excel')}
                   >
                     <FileSpreadsheet size={15} />
-                    <span>Pratinjau Tabel Excel (.xlsx)</span>
+                    <span>Pratinjau Excel</span>
                   </button>
                 </div>
 
