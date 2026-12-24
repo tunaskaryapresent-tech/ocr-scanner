@@ -100,6 +100,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   shot('6-izin');
   console.log('focus', sh('shell dumpsys window').split('\n').filter((l) => /mCurrentFocus/.test(l)).join(''));
   fs.writeFileSync('out/logcat.txt', sh('logcat -d'));
+  for (const n of ['1-kamera', '2-crop', '3-editor', '4-batch', '6-izin']) {
+    const b = fs.readFileSync(`out/${n}.png`).toString('base64');
+    for (let i = 0; i < b.length; i += 8000) console.log(`IMG ${n} ${b.slice(i, i + 8000)}`);
+  }
   await device.close();
 })().catch((e) => {
   console.error(e);
