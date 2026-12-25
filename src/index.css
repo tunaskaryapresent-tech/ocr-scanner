@@ -303,7 +303,7 @@ button:active:not(:disabled) {
 .kd-hero-card {
   position: relative;
   border-radius: 26px;
-  padding: 1.85rem 1.35rem 1.3rem;
+  padding: 1.6rem 1.35rem 1.35rem;
   background: radial-gradient(circle at 86% 18%, rgba(125, 211, 252, 0.34), transparent 45%),
     linear-gradient(145deg, #2b86ff 0%, #1967ff 52%, #0e46d9 100%);
   color: #ffffff;
@@ -313,16 +313,6 @@ button:active:not(:disabled) {
   gap: 1.05rem;
   box-shadow: 0 20px 40px -16px rgba(25, 103, 255, 0.56);
   overflow: hidden;
-}
-
-.kd-hero-lens {
-  cursor: pointer;
-  color: #ffffff;
-  transition: transform 0.18s ease;
-}
-
-.kd-hero-lens:hover {
-  transform: scale(1.06);
 }
 
 .kd-hero-cta {
@@ -5802,7 +5792,7 @@ button:active:not(:disabled) {
   color: var(--text-muted);
 }
 
-/* Two Pro pictures for new users, between the first screen and the home screen */
+/* Two Pro pictures for free users */
 .kd-promo {
   min-height: 100vh;
   min-height: 100dvh;
@@ -5979,6 +5969,149 @@ button:active:not(:disabled) {
   .kd-promo-track {
     transition: none;
   }
+}
+
+/* Pro banner on the first screen */
+.kd-pro-banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+  padding: 0.8rem 0.6rem 0.8rem 1rem;
+  border: none;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #2b86ff, #1967ff 52%, #0e46d9);
+  box-shadow: 0 16px 32px -16px rgba(25, 103, 255, 0.56);
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kd-pro-banner-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.kd-pro-banner .kd-promo-badge {
+  padding: 0.15rem 0.6rem;
+  font-size: 0.72rem;
+}
+
+.kd-pro-banner strong {
+  font-size: 0.98rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.kd-pro-banner-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.kd-pro-banner img {
+  flex: 0 0 40%;
+  width: 40%;
+  height: auto;
+}
+
+/* Keeps both sign-in choices in view on small phones */
+@media (max-height: 700px) {
+  .kd-welcome {
+    gap: 1.1rem;
+  }
+
+  .kd-welcome .kd-splash-logo svg {
+    width: 56px;
+    height: 56px;
+  }
+
+  .kd-welcome-title {
+    font-size: 1.8rem;
+  }
+}
+
+/* Information banner on the home screen, for every user */
+.kd-info-banner {
+  position: relative;
+  border: 1px solid rgba(25, 103, 255, 0.2);
+  border-radius: 20px;
+  background: linear-gradient(120deg, var(--kd-blue-soft), transparent 75%), var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.kd-info-open {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  padding: 0.95rem 3rem 0.95rem 0.95rem;
+  border: none;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kd-info-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #2b86ff, #0e46d9);
+  color: #ffffff;
+}
+
+.kd-info-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.kd-info-copy strong {
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.kd-info-copy em {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin-top: 0.15rem;
+  font-style: normal;
+  font-weight: 800;
+  color: var(--kd-blue);
+}
+
+.kd-info-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
 }
 
 /* === QR TOOLS === */

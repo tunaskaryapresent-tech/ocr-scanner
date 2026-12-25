@@ -33,7 +33,7 @@ interface ProPromoViewProps {
   onOpenPlans: () => void;
 }
 
-/** Two Pro pictures for new users, shown once before the home screen and always skippable */
+/** Two Pro pictures for free users, always skippable. App.tsx decides when they open. */
 export function ProPromoView({ onFinish, onOpenPlans }: ProPromoViewProps) {
   const [index, setIndex] = useState(0);
   const [canBuy, setCanBuy] = useState(false);
