@@ -1,7 +1,9 @@
+import { isWindowsApp } from './windowsApp';
+
 export interface DeviceInfo {
   os: 'Android' | 'iOS' | 'Windows' | 'macOS' | 'Linux' | 'Lainnya';
   formFactor: 'HP / Ponsel' | 'Tablet' | 'Desktop';
-  runtime: 'APK Android' | 'Aplikasi PWA' | 'Browser Web';
+  runtime: 'APK Android' | 'Aplikasi Windows' | 'Aplikasi PWA' | 'Browser Web';
   browser: string;
   modelHint: string;
   hasCameraApi: boolean;
@@ -50,12 +52,14 @@ export function detectDeviceInfo(): DeviceInfo {
 
   const runtime: DeviceInfo['runtime'] = bridge
     ? 'APK Android'
-    : isStandalone
-      ? 'Aplikasi PWA'
-      : 'Browser Web';
+    : isWindowsApp()
+      ? 'Aplikasi Windows'
+      : isStandalone
+        ? 'Aplikasi PWA'
+        : 'Browser Web';
 
   let browser = 'Browser';
-  if (bridge) browser = 'KlikDo Native';
+  if (bridge || isWindowsApp()) browser = 'KlikDo Native';
   else if (/Edg\//i.test(ua)) browser = 'Edge';
   else if (/OPR\//i.test(ua)) browser = 'Opera';
   else if (/Chrome\//i.test(ua)) browser = 'Chrome';

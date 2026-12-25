@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { isWindowsApp, sendToWindows } from './windowsApp';
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
 const SUPABASE_ANON_KEY =
@@ -67,14 +68,17 @@ export async function signInWithGoogle(drive?: DriveAccessRequest): Promise<void
       }
     : { queryParams: { prompt: 'select_account' } };
 
-  const nativeBridge =
+  const androidBridge =
     typeof window !== 'undefined'
       ? (window as unknown as { KlikDoAndroid?: { openExternalUrl?: (url: string) => void } })
           .KlikDoAndroid
       : undefined;
+  const openInBrowser = isWindowsApp()
+    ? (url: string) => sendToWindows({ type: 'openUrl', url })
+    : androidBridge?.openExternalUrl && ((url: string) => androidBridge.openExternalUrl?.(url));
 
-  // Inside Android APK: open Google OAuth in system browser / Chrome Custom Tab (Google blocks raw WebView OAuth)
-  if (nativeBridge?.openExternalUrl) {
+  // Inside the Android and Windows apps: Google blocks login in an embedded page, so it opens in the browser
+  if (openInBrowser) {
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -85,7 +89,7 @@ export async function signInWithGoogle(drive?: DriveAccessRequest): Promise<void
     });
     if (error) throw error;
     if (data?.url) {
-      nativeBridge.openExternalUrl(data.url);
+      openInBrowser(data.url);
     }
     return;
   }

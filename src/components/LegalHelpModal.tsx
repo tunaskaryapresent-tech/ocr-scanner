@@ -117,6 +117,9 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 dan kode QR.
                 Notifikasi bersifat opsional, untuk info scan, ekspor, dan kuota. APK Android meminta
                 kedua izin saat pertama dibuka, sedangkan versi web memintanya saat fitur dipakai.
+                KlikDo untuk Windows memakai mesin scanner saat Anda menekan Mulai Scan. Jika Anda
+                menyalakan Folder Otomatis, file baru di folder pilihan Anda ikut dibuka. Semuanya
+                diproses di komputer Anda.
               </p>
               <p>
                 <strong>8. Hapus Akun:</strong> Untuk meminta penghapusan akun, hubungi kami lewat

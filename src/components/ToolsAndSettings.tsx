@@ -34,6 +34,7 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react';
+import { WINDOWS_APP_URL } from '../utils/windowsApp';
 import {
   FILTER_OPTIONS,
   LANGUAGE_OPTIONS,
@@ -691,6 +692,19 @@ export function SettingsView({
               <span>Unduh APK</span>
             </a>
           </div>
+
+          {deviceInfo.os === 'Windows' && deviceInfo.runtime !== 'Aplikasi Windows' && (
+            <div className="kd-setting-row">
+              <div>
+                <strong>KlikDo untuk Windows</strong>
+                <span>Scan langsung dari mesin scanner</span>
+              </div>
+              <a href={WINDOWS_APP_URL} className="kd-setting-pill" style={{ textDecoration: 'none' }}>
+                <Download size={14} />
+                <span>Unduh</span>
+              </a>
+            </div>
+          )}
         </div>
       )}
 

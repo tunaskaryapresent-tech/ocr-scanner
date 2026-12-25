@@ -19,6 +19,7 @@ import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
 import { IdCardSheet } from './components/IdCardSheet';
 import { InviteSheet } from './components/InviteSheet';
+import { MachineScanSheet } from './components/MachineScanSheet';
 import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
 import { OcrSheet } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
@@ -97,6 +98,7 @@ import {
 } from './utils/documentLibrary';
 import { suggestDocumentName } from './utils/documentName';
 import { useDriveBackup } from './utils/useDriveBackup';
+import { useScannerFolder } from './utils/useScannerFolder';
 import {
   loadDefaultFilter,
   loadHistory,
@@ -168,6 +170,7 @@ export default function App() {
   const [activeSmartTool, setActiveSmartTool] = useState<SmartPdfToolType | null>(null);
   const [isIdCardOpen, setIsIdCardOpen] = useState(false);
   const [qrTool, setQrTool] = useState<'scan' | 'make' | null>(null);
+  const [isMachineScanOpen, setIsMachineScanOpen] = useState(false);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocKind>(null);
@@ -227,6 +230,8 @@ export default function App() {
   // Pages being prepared one after another, keyed by their photo
   const preparedPagesRef = useRef<Map<File, Promise<ScannedPage>>>(new Map());
   const prepareQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  // Pages from a scanner are already flat and straight, so they are not cropped
+  const flatScansRef = useRef<WeakSet<File>>(new WeakSet());
   // Batch photos taken but not yet confirmed with "Selesai"
   const cameraShotsRef = useRef<Set<File>>(new Set());
   const shutterBusyUntilRef = useRef(0);
@@ -691,10 +696,13 @@ export default function App() {
       isBlob: boolean,
       filterOverride?: FilterMode,
       sourceBlob?: Blob,
+      isFlatScan = false,
     ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
-      const detected = await detectDocumentQuadAsync(img, 0);
+      const detected = isFlatScan
+        ? { quad: FULL_QUAD, detected: false }
+        : await detectDocumentQuadAsync(img, 0);
 
       const options: PreprocessOptions = {
         filter: filterOverride ?? defaultFilter,
@@ -749,6 +757,7 @@ export default function App() {
             true,
             undefined,
             photo,
+            flatScansRef.current.has(file),
           );
         } catch (err) {
           URL.revokeObjectURL(url);
@@ -896,6 +905,36 @@ export default function App() {
     },
     [notify, pages.length, preparePage, startScanJob, updateScanJob],
   );
+
+  const handleMachineScan = useCallback(
+    (files: File[], addToOpenDocument: boolean) => {
+      setIsMachineScanOpen(false);
+      files.forEach((file) => flatScansRef.current.add(file));
+      void handleAddFiles(files, undefined, false, addToOpenDocument);
+    },
+    [handleAddFiles],
+  );
+
+  const scannerFolder = useScannerFolder({
+    isBusy:
+      screen !== 'main' ||
+      !welcomeDone ||
+      proPromoOpen ||
+      isCameraOpen ||
+      scanJob !== null ||
+      isPdfConverterOpen ||
+      activeSmartTool !== null ||
+      isIdCardOpen ||
+      qrTool !== null ||
+      isMachineScanOpen ||
+      isOcrOpen ||
+      isShareOpen ||
+      isInviteOpen ||
+      upgradeModal.isOpen ||
+      legalDoc !== null,
+    onOpen: handleMachineScan,
+    onNotify: notify,
+  });
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -1479,6 +1518,9 @@ export default function App() {
                   }
                 }}
                 onOpenPdfConverter={handleOpenPdfConverter}
+                onOpenMachineScan={
+                  deviceInfo.os === 'Windows' ? () => setIsMachineScanOpen(true) : undefined
+                }
                 onOpenQrScanner={() => void handleOpenQrTool('scan')}
                 onOpenQrMaker={() => void handleOpenQrTool('make')}
                 onOpenFilesTab={() => setActiveTab('files')}
@@ -1727,6 +1769,47 @@ export default function App() {
         onClose={() => setIsInviteOpen(false)}
         onNotify={notify}
       />
+
+      {isMachineScanOpen && (
+        <MachineScanSheet
+          openDocTitle={pages.length > 0 ? docTitle : null}
+          onScanned={handleMachineScan}
+          onClose={() => setIsMachineScanOpen(false)}
+          onNotify={notify}
+        />
+      )}
+
+      {scannerFolder.waitingCount > 0 && (
+        <div className="kd-scan-waiting" role="status">
+          <span>{scannerFolder.waitingCount} halaman baru dari folder scanner</span>
+          <div>
+            {screen === 'studio' && (
+              <button
+                type="button"
+                className="cs-btn cs-btn-secondary"
+                onClick={() => scannerFolder.openWaiting(true)}
+              >
+                Tambahkan ke Sini
+              </button>
+            )}
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary"
+              onClick={() => scannerFolder.openWaiting(false)}
+            >
+              Buka
+            </button>
+            <button
+              type="button"
+              className="cs-icon-btn"
+              onClick={scannerFolder.dismissWaiting}
+              aria-label="Abaikan"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
 
       <LegalHelpModal kind={legalDoc} onClose={() => setLegalDoc(null)} />
 
