@@ -80,6 +80,7 @@ export async function shareFileBlob(
   blob: Blob,
   rawName: string,
   title = 'Dokumen KlikDo',
+  message = `${title} — dipindai dengan KlikDo`,
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const filename = toSafeFileName(rawName);
   // Android WebView has no Web Share, so the APK opens the system share sheet itself
@@ -96,7 +97,7 @@ export async function shareFileBlob(
     if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare({ files: [file] }))) {
       await nav.share({
         title,
-        text: `${title} — dipindai dengan KlikDo`,
+        text: message,
         files: [file],
       });
       return 'shared';

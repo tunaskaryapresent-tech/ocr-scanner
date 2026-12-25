@@ -54,6 +54,18 @@ function photoSettingsFrom({ imageWidth, imageHeight }: PhotoCapabilities) {
   };
 }
 
+export const NO_CAMERA_ACCESS_TEXT =
+  'Browser ini tidak mendukung akses kamera atau halaman belum menggunakan HTTPS.';
+
+export function cameraErrorText(err: unknown): string {
+  if (!(err instanceof Error && err.name === 'NotAllowedError')) {
+    return 'Tidak dapat membuka kamera. Pastikan kamera tidak sedang digunakan aplikasi lain.';
+  }
+  return window.KlikDoAndroid
+    ? 'Izin kamera ditolak. Buka Pengaturan HP > Aplikasi > KlikDo > Izin, lalu izinkan Kamera.'
+    : 'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser Anda.';
+}
+
 export type CameraCaptureMode = 'document' | 'batch';
 
 interface CapturedShot {
@@ -155,7 +167,7 @@ export function CameraModal({
 
     async function startCamera() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('Browser ini tidak mendukung akses kamera atau halaman belum menggunakan HTTPS.');
+        setError(NO_CAMERA_ACCESS_TEXT);
         return;
       }
 
@@ -210,13 +222,7 @@ export function CameraModal({
         }
       } catch (err) {
         if (cancelled) return;
-        const msg =
-          err instanceof Error && err.name === 'NotAllowedError'
-            ? window.KlikDoAndroid
-              ? 'Izin kamera ditolak. Buka Pengaturan HP > Aplikasi > KlikDo > Izin, lalu izinkan Kamera.'
-              : 'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser Anda.'
-            : 'Tidak dapat membuka kamera. Pastikan kamera tidak sedang digunakan aplikasi lain.';
-        setError(msg);
+        setError(cameraErrorText(err));
       }
     }
 

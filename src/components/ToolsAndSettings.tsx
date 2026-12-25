@@ -23,6 +23,7 @@ import {
   Minimize2,
   Moon,
   QrCode,
+  ScanQrCode,
   RotateCw,
   Scissors,
   Shield,
@@ -66,6 +67,8 @@ interface ToolsViewProps {
   onOpenSmartTool: (tool: SmartPdfToolType) => void;
   onOpenIdCard: () => void;
   onOpenBatchCamera: () => void;
+  onOpenQrScanner: () => void;
+  onOpenQrMaker: () => void;
 }
 
 /**
@@ -79,6 +82,8 @@ export function ToolsView({
   onOpenSmartTool,
   onOpenIdCard,
   onOpenBatchCamera,
+  onOpenQrScanner,
+  onOpenQrMaker,
 }: ToolsViewProps) {
   const isPro = license.isPro;
 
@@ -276,6 +281,35 @@ export function ToolsView({
           <div className="kd-f-text">
             <strong>Watermark</strong>
             <span>Stempel pelindung</span>
+          </div>
+        </button>
+      </section>
+
+      <div className="kd-section-heading">
+        <h3>Alat QR</h3>
+        <span>Gratis, tanpa kuota</span>
+      </div>
+
+      <section className="kd-smart-grid" aria-label="Alat QR">
+        <button type="button" className="kd-feature-card" onClick={onOpenQrScanner}>
+          <span className="kd-card-corner-badge free">GRATIS</span>
+          <span className="kd-f-icon icon-blue">
+            <ScanQrCode size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Pindai QR</strong>
+            <span>Kamera & galeri</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenQrMaker}>
+          <span className="kd-card-corner-badge free">GRATIS</span>
+          <span className="kd-f-icon icon-teal">
+            <QrCode size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Buat QR</strong>
+            <span>Tautan, WiFi, WhatsApp</span>
           </div>
         </button>
       </section>

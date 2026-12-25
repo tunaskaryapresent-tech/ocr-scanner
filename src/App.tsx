@@ -1,5 +1,5 @@
 import { FULL_QUAD } from './types/ocr';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -112,6 +112,14 @@ import {
   saveWelcomeDone,
 } from './utils/storage';
 
+// Loaded on first use, so that the QR code library does not slow down the start of the app
+const loadQrTools = {
+  scan: () => import('./components/QrScannerView'),
+  make: () => import('./components/QrMakerSheet'),
+};
+const QrScannerView = lazy(() => loadQrTools.scan().then((m) => ({ default: m.QrScannerView })));
+const QrMakerSheet = lazy(() => loadQrTools.make().then((m) => ({ default: m.QrMakerSheet })));
+
 type MainTab = 'home' | 'files' | 'tools' | 'settings';
 type AppScreen = 'main' | 'studio' | 'admin';
 
@@ -159,6 +167,7 @@ export default function App() {
   const [isPdfConverterOpen, setIsPdfConverterOpen] = useState(false);
   const [activeSmartTool, setActiveSmartTool] = useState<SmartPdfToolType | null>(null);
   const [isIdCardOpen, setIsIdCardOpen] = useState(false);
+  const [qrTool, setQrTool] = useState<'scan' | 'make' | null>(null);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocKind>(null);
@@ -488,6 +497,19 @@ export default function App() {
     }
     setIsPdfConverterOpen(true);
   }, [license.isPro, openUpgradeModal]);
+
+  const handleOpenQrTool = useCallback(
+    async (tool: 'scan' | 'make') => {
+      try {
+        await loadQrTools[tool]();
+        setQrTool(tool);
+      } catch (err) {
+        console.error('[klikdo-qr]', err);
+        notify('Alat QR gagal dibuka. Periksa koneksi internet, lalu coba lagi.');
+      }
+    },
+    [notify],
+  );
 
   const handleOpenIdCard = useCallback(() => {
     if (!license.isPro) {
@@ -1457,6 +1479,8 @@ export default function App() {
                   }
                 }}
                 onOpenPdfConverter={handleOpenPdfConverter}
+                onOpenQrScanner={() => void handleOpenQrTool('scan')}
+                onOpenQrMaker={() => void handleOpenQrTool('make')}
                 onOpenFilesTab={() => setActiveTab('files')}
                 onOpenUpgradeModal={() => openUpgradeModal()}
                 onOpenSettingsTab={() => setActiveTab('settings')}
@@ -1489,6 +1513,8 @@ export default function App() {
                 usage={usage}
                 onOpenUpgradeModal={(reason) => openUpgradeModal(reason ?? null)}
                 onOpenPdfConverter={handleOpenPdfConverter}
+                onOpenQrScanner={() => void handleOpenQrTool('scan')}
+                onOpenQrMaker={() => void handleOpenQrTool('make')}
                 onOpenSmartTool={handleOpenSmartTool}
                 onOpenIdCard={handleOpenIdCard}
                 onOpenBatchCamera={() => openCamera(true)}
@@ -1623,6 +1649,11 @@ export default function App() {
         onClose={() => setIsIdCardOpen(false)}
         onNotify={notify}
       />
+
+      <Suspense fallback={null}>
+        {qrTool === 'scan' && <QrScannerView onClose={() => setQrTool(null)} onNotify={notify} />}
+        {qrTool === 'make' && <QrMakerSheet onClose={() => setQrTool(null)} onNotify={notify} />}
+      </Suspense>
 
       <OcrSheet
         isOpen={isOcrOpen}

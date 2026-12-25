@@ -8,6 +8,8 @@ import {
   Image as ImageIcon,
   Layers,
   Menu,
+  QrCode,
+  ScanQrCode,
   ShieldCheck,
   Type,
   Zap,
@@ -27,6 +29,8 @@ interface HomeViewProps {
   onAddFiles: (files: FileList | File[]) => void;
   onOpenOcrFromHome: (files?: FileList | File[]) => void;
   onOpenPdfConverter: () => void;
+  onOpenQrScanner: () => void;
+  onOpenQrMaker: () => void;
   onOpenFilesTab: () => void;
   onOpenUpgradeModal: () => void;
   onOpenSettingsTab: () => void;
@@ -44,6 +48,8 @@ export function HomeView({
   onAddFiles,
   onOpenOcrFromHome,
   onOpenPdfConverter,
+  onOpenQrScanner,
+  onOpenQrMaker,
   onOpenFilesTab,
   onOpenUpgradeModal,
   onOpenSettingsTab,
@@ -196,7 +202,7 @@ export function HomeView({
         </button>
       )}
 
-      {/* 2x2 Feature Tile Grid */}
+      {/* Feature Tile Grid */}
       <section className="kd-feature-grid" aria-label="Fitur utama KlikDo">
         <button
           type="button"
@@ -247,6 +253,26 @@ export function HomeView({
           <div className="kd-f-text">
             <strong>Riwayat</strong>
             <span>{historyCount > 0 ? `${historyCount} Dokumen` : 'Dokumen'}</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenQrScanner}>
+          <span className="kd-f-icon icon-blue">
+            <ScanQrCode size={21} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Pindai QR</strong>
+            <span>Kamera & Galeri</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenQrMaker}>
+          <span className="kd-f-icon icon-teal">
+            <QrCode size={21} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Buat QR</strong>
+            <span>Tautan & WiFi</span>
           </div>
         </button>
       </section>
