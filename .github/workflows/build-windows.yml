@@ -38,7 +38,7 @@ jobs:
       - name: Build installer
         run: |
           $webview = "windows/dist/MicrosoftEdgeWebview2Setup.exe"
-          Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $webview
+          Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $webview -MaximumRetryCount 5 -RetryIntervalSec 10
           $signature = Get-AuthenticodeSignature $webview
           if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
             throw "WebView2 installer is not signed by Microsoft"
@@ -70,7 +70,7 @@ jobs:
           PRINT_SHOTS: ${{ github.event_name == 'pull_request' }}
         run: |
           $msi = "$env:RUNNER_TEMP\twainds.msi"
-          Invoke-WebRequest "https://raw.githubusercontent.com/twain/twain-samples/18352fe4ac6c8ee25311173f730f4d900964005e/releases/Twain_Ds_sample01_02040100/twainds.win32.installer.msi" -OutFile $msi
+          Invoke-WebRequest "https://raw.githubusercontent.com/twain/twain-samples/18352fe4ac6c8ee25311173f730f4d900964005e/releases/Twain_Ds_sample01_02040100/twainds.win32.installer.msi" -OutFile $msi -MaximumRetryCount 5 -RetryIntervalSec 10
           if ((Get-FileHash $msi).Hash -ne "446C4DBA8BEE53EEBD9F562BF65F67E3766651307A0440A0BE35C04EC7AD36DA") { throw "Unexpected test scanner file" }
           Start-Process msiexec -ArgumentList "/i", $msi, "/qn" -Wait
           Get-ChildItem C:\Windows\twain_32 -Recurse -Filter *.ds | ForEach-Object FullName
