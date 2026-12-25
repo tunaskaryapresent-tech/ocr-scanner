@@ -212,7 +212,9 @@ export function HomeView({
             <Printer size={21} />
           </span>
           <div>
-            <strong>Scan dari Mesin</strong>
+            <strong>
+              Scan dari Mesin{!isPro && <em className="kd-pro-pill">PRO</em>}
+            </strong>
             <span>Fujitsu, Epson, Canon, HP, Brother, dan lainnya</span>
           </div>
           <ChevronRight size={18} />

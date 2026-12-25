@@ -3,6 +3,8 @@ import { pdfToPageImages } from './pdfTools';
 import { fileFromBase64, isWindowsApp, onWindowsMessage, sendToWindows } from './windowsApp';
 
 interface ScannerFolderOptions {
+  /** The folder stays set after Pro ends, but new files are no longer taken in */
+  isPro: boolean;
   /** True while opening a new document would interrupt the user */
   isBusy: boolean;
   onOpen: (files: File[], addToOpenDocument: boolean) => void;
@@ -13,10 +15,10 @@ interface ScannerFolderOptions {
  * Takes in the files a scanner saves to the watched folder (KlikDo for Windows). They open by
  * themselves on the home screen; during other work they wait until the user asks for them.
  */
-export function useScannerFolder({ isBusy, onOpen, onNotify }: ScannerFolderOptions) {
+export function useScannerFolder({ isPro, isBusy, onOpen, onNotify }: ScannerFolderOptions) {
   const [waiting, setWaiting] = useState<File[]>([]);
-  const latest = useRef({ isBusy, onOpen, onNotify });
-  latest.current = { isBusy, onOpen, onNotify };
+  const latest = useRef({ isPro, isBusy, onOpen, onNotify });
+  latest.current = { isPro, isBusy, onOpen, onNotify };
 
   useEffect(() => {
     if (!isWindowsApp()) return;
@@ -51,6 +53,10 @@ export function useScannerFolder({ isBusy, onOpen, onNotify }: ScannerFolderOpti
         if (!message.isLast) return;
         const files = arriving;
         arriving = [];
+        if (!latest.current.isPro) {
+          latest.current.onNotify('Folder Otomatis perlu KlikDo Pro. File tetap aman di folder scanner.');
+          return;
+        }
         latest.current.onNotify('Hasil scan baru masuk dari folder scanner');
         queue = queue.then(() => takeIn(files));
       }

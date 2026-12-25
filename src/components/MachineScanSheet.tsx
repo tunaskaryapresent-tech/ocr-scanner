@@ -72,7 +72,9 @@ function DownloadPanel({ onClose }: { onClose: () => void }) {
           <Download size={16} />
           <span>Unduh untuk Windows</span>
         </a>
-        <p className="kd-machine-note">Untuk Windows 10 dan 11.</p>
+        <p className="kd-machine-note">
+          Untuk Windows 10 dan 11. Unduhannya gratis, scan dari mesin memerlukan KlikDo Pro.
+        </p>
       </div>
     </div>
   );

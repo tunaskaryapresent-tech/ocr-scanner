@@ -100,6 +100,7 @@ import {
 import { suggestDocumentName } from './utils/documentName';
 import { useDriveBackup } from './utils/useDriveBackup';
 import { useScannerFolder } from './utils/useScannerFolder';
+import { isWindowsApp } from './utils/windowsApp';
 import {
   loadDefaultFilter,
   loadHistory,
@@ -527,6 +528,17 @@ export default function App() {
     setIsIdCardOpen(true);
   }, [license.isPro, openUpgradeModal]);
 
+  const handleOpenMachineScan = useCallback(() => {
+    // In a browser this only offers the Windows app, which anyone may download
+    if (isWindowsApp() && !license.isPro) {
+      openUpgradeModal(
+        'Scan dari Mesin adalah fitur KlikDo Pro (Rp 9.900/bln atau Rp 99.000/thn).',
+      );
+      return;
+    }
+    setIsMachineScanOpen(true);
+  }, [license.isPro, openUpgradeModal]);
+
   const handleOpenSmartTool = useCallback(
     (tool: SmartPdfToolType) => {
       // Gabung PDF & Foto->PDF Gratis; sisanya khusus KlikDo Pro
@@ -918,6 +930,7 @@ export default function App() {
   );
 
   const scannerFolder = useScannerFolder({
+    isPro: license.isPro,
     isBusy:
       screen !== 'main' ||
       !welcomeDone ||
@@ -1521,7 +1534,7 @@ export default function App() {
                 }}
                 onOpenPdfConverter={handleOpenPdfConverter}
                 onOpenMachineScan={
-                  deviceInfo.os === 'Windows' ? () => setIsMachineScanOpen(true) : undefined
+                  deviceInfo.os === 'Windows' ? handleOpenMachineScan : undefined
                 }
                 onOpenQrScanner={() => void handleOpenQrTool('scan')}
                 onOpenQrMaker={() => void handleOpenQrTool('make')}

@@ -52,16 +52,25 @@ async function connect() {
 try {
   page = await connect();
   page.setDefaultTimeout(30_000);
-  await page.evaluate(() => {
-    window.logins = [];
-    window.addEventListener('klikdo-auth-callback', (e) => window.logins.push(e.detail));
-  });
   check((await page.evaluate(() => navigator.userAgent)).includes('KlikDoWindows/'), 'site knows it runs in the app');
 
   await page.getByRole('button', { name: /tanpa akun/i }).click();
   const skip = page.getByRole('button', { name: /lewati/i }).first();
   await skip.click({ timeout: 8000 }).catch(() => undefined);
 
+  // Scanning from a machine is a Pro feature
+  await page.getByRole('button', { name: /Scan dari Mesin/ }).click();
+  await page.getByText('Scan dari Mesin adalah fitur KlikDo Pro').waitFor();
+  check(true, 'without Pro the app offers Pro');
+  await page.evaluate((key) => {
+    const license = { isPro: true, plan: 'monthly', expiresAt: Date.now() + 86_400_000 };
+    localStorage.setItem(key, JSON.stringify(license));
+  }, 'klikdo_cloud_license_v2');
+  await page.reload();
+  await page.evaluate(() => {
+    window.logins = [];
+    window.addEventListener('klikdo-auth-callback', (e) => window.logins.push(e.detail));
+  });
   await page.getByRole('button', { name: /Scan dari Mesin/ }).click();
   const machine = page.getByRole('radio').filter({ hasText: /TWAIN2|Software Scanner|FreeImage/i }).first();
   await machine.waitFor({ timeout: 60_000 });
