@@ -1046,3 +1046,11 @@
 .kw-opening svg {
   color: var(--kd-blue);
 }
+
+.kw-news:not(:empty) {
+  margin-top: 0.9rem;
+}
+
+.kw-news .kd-info-banner {
+  margin: 0;
+}

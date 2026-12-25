@@ -21,6 +21,7 @@ import type { ScanHistoryItem } from '../../types/ocr';
 import type { DocumentSummary } from '../../utils/documentLibrary';
 import { formatPlanLabel, type LicenseStatus, type MonthlyUsage } from '../../utils/licenseManager';
 import { BrandLogo } from '../BrandLogo';
+import { InfoBanner } from '../InfoBanner';
 import { DesktopFrame, useFilePicker } from './DesktopFrame';
 import type { Menu } from './DesktopMenu';
 import { TASK_GROUPS, startTasks, type DesktopTask, type DesktopTaskActions } from './desktopTasks';
@@ -224,6 +225,11 @@ export function DesktopMain(props: DesktopMainProps) {
                 hasMachinePlan={license.machineScan}
                 onChoose={props.onChooseScanSource}
               />
+
+              <div className="kw-news">
+                {/* Its Windows news is for people who do not have this app yet */}
+                <InfoBanner canInstallWindowsApp={false} onOpen={props.onOpenInvite} />
+              </div>
 
               <div className="kw-section-head">
                 <h2>Buka dan konversi</h2>

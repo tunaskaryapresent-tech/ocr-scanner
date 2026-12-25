@@ -2,69 +2,14 @@ import { useId } from 'react';
 
 interface BrandLogoProps {
   size?: number;
-  variant?: 'card' | 'ghost';
 }
 
 /**
  * Official KlikDo Typography Wordmark Logo (bold "KlikDo" lettering inside modern rounded emblem).
  */
-export function BrandLogo({ size = 44, variant = 'card' }: BrandLogoProps) {
+export function BrandLogo({ size = 44 }: BrandLogoProps) {
   // Unique per logo: a shared id resolves to the first logo on the page, which is hidden on phones
   const gradientId = `kdLogoGrad${useId().replace(/:/g, '')}`;
-
-  if (variant === 'ghost') {
-    return (
-      <svg
-        width={Math.round(size * 1.45)}
-        height={size}
-        viewBox="0 0 116 80"
-        fill="none"
-        aria-hidden="true"
-        className="kd-logo-svg"
-      >
-        <path
-          d="M12 24V16C12 12.686 14.686 10 18 10H28"
-          stroke="currentColor"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          opacity="0.78"
-        />
-        <path
-          d="M88 10H98C101.314 10 104 12.686 104 16V24"
-          stroke="currentColor"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          opacity="0.78"
-        />
-        <path
-          d="M104 56V64C104 67.314 101.314 70 98 70H88"
-          stroke="currentColor"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          opacity="0.78"
-        />
-        <path
-          d="M28 70H18C14.686 70 12 67.314 12 64V56"
-          stroke="currentColor"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          opacity="0.78"
-        />
-        <text
-          x="58"
-          y="48"
-          textAnchor="middle"
-          fill="currentColor"
-          fontFamily="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif"
-          fontWeight="800"
-          fontSize="26"
-          letterSpacing="-0.9"
-        >
-          Klik<tspan fill="#BAE6FD">Do</tspan>
-        </text>
-      </svg>
-    );
-  }
 
   return (
     <svg

@@ -107,25 +107,24 @@ import {
   type DocumentSnapshot,
   type DocumentSummary,
 } from './utils/documentLibrary';
+import { isProAdDue, recordLogin, saveProAdShown } from './utils/banners';
 import { suggestDocumentName } from './utils/documentName';
 import { useDesktopLayout } from './utils/useDesktopLayout';
 import { useDeviceLink } from './utils/useDeviceLink';
 import { expandPdfFiles, isPdf } from './utils/pdfTools';
 import { useDriveBackup } from './utils/useDriveBackup';
 import { useScannerFolder } from './utils/useScannerFolder';
-import { isWindowsApp, sendToWindows } from './utils/windowsApp';
+import { isWindowsApp, sendToWindows, WINDOWS_APP_URL } from './utils/windowsApp';
 import { forgetThisComputer } from './utils/windowsDevices';
 import {
   loadDefaultFilter,
   loadHistory,
   loadOcrLanguage,
-  loadProPromoSeen,
   loadTheme,
   loadWelcomeDone,
   saveDefaultFilter,
   saveHistory,
   saveOcrLanguage,
-  saveProPromoSeen,
   saveTheme,
   saveWelcomeDone,
 } from './utils/storage';
@@ -157,9 +156,6 @@ function makeDefaultTitle(prefix = 'KlikDo'): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${prefix}_${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}_${pad(now.getHours())}.${pad(now.getMinutes())}`;
 }
-
-/** An account this young counts as a new user, also when its first login took a while */
-const NEW_ACCOUNT_MS = 24 * 60 * 60 * 1000;
 
 /** Quiet time after a photo before cropping starts, so quick successive shots are never held up */
 const SHUTTER_QUIET_MS = 700;
@@ -239,8 +235,17 @@ export default function App() {
   const [isInviteOpen, setIsInviteOpen] = useState<boolean>(
     () => isInvited && !returnedFromGoogle && loadWelcomeDone() && !hasStoredSession(),
   );
-  // Two Pro pictures for new users, once per device
-  const [proPromoOpen, setProPromoOpen] = useState(false);
+  // Two Pro pictures for free users: before and right after the first login, then now and then
+  const [proPromoOpen, setProPromoOpen] = useState<boolean>(
+    () =>
+      welcomeDone &&
+      !returnedFromGoogle &&
+      !isInviteOpen &&
+      !loadCachedLicense().isPro &&
+      isProAdDue(),
+  );
+  // Someone already signed in when the app opens is not logging in now
+  const wasSignedInRef = useRef(hasStoredSession());
   const [license, setLicense] = useState<LicenseStatus>(() => loadCachedLicense());
   const [usage, setUsage] = useState<MonthlyUsage>(() => getMonthlyUsage());
   const [upgradeModal, setUpgradeModal] = useState<{
@@ -304,13 +309,12 @@ export default function App() {
   }, [authUser, finishWelcome]);
 
   useEffect(() => {
-    if (!loadProPromoSeen()) preloadProPromo();
+    if (!loadCachedLicense().isPro) preloadProPromo();
   }, []);
 
-  const finishProPromo = useCallback(() => {
-    saveProPromoSeen();
-    setProPromoOpen(false);
-  }, []);
+  useEffect(() => {
+    if (proPromoOpen) saveProAdShown();
+  }, [proPromoOpen]);
 
   const notify = useCallback((message: string, systemTitle?: string) => {
     setToast(message);
@@ -413,11 +417,11 @@ export default function App() {
       setDriveBackupReady(Boolean(me.driveBackupReady));
       setLicense(me.license);
       saveCachedLicense(me.license);
-      const accountAge = Date.now() - Date.parse(data.session.user.created_at);
-      if (me.license.isPro || upgradeOpenRef.current) {
-        // Already bought, or signing in from the Pro screen in order to buy
-        saveProPromoSeen();
-      } else if (accountAge < NEW_ACCOUNT_MS && !loadProPromoSeen()) {
+      const isFirstLogin = recordLogin(me.user.id) && !wasSignedInRef.current;
+      if (me.license.isPro) {
+        setProPromoOpen(false);
+      } else if (isFirstLogin && !upgradeOpenRef.current) {
+        // Not for someone who signs in from the Pro screen in order to buy
         setProPromoOpen(true);
       }
       if (typeof window !== 'undefined' && window.location.search.includes('code=')) {
@@ -468,6 +472,7 @@ export default function App() {
       if (!session) {
         // Only a real sign-out ends the session here; syncCloudAccount handles the first check
         if (event !== 'SIGNED_OUT') return;
+        wasSignedInRef.current = false;
         setAuthUser(null);
         setLicense(FREE_LICENSE_STATUS);
         clearCachedLicense();
@@ -1611,24 +1616,25 @@ export default function App() {
         }}
       />
 
-      {screen === 'main' && !welcomeDone && (
+      {screen === 'main' && !welcomeDone && !proPromoOpen && (
         <WelcomeView
           authBusy={authBusy || (returnedFromGoogle && authLoading)}
           isInvited={isInvited}
           onSignInGoogle={() => void handleSignInGoogle()}
           onContinueAsGuest={() => {
-            if (!loadProPromoSeen()) setProPromoOpen(true);
+            if (isProAdDue()) setProPromoOpen(true);
             finishWelcome();
           }}
           onOpenLegal={setLegalDoc}
+          onOpenProPromo={() => setProPromoOpen(true)}
         />
       )}
 
-      {screen === 'main' && welcomeDone && proPromoOpen && (
+      {screen === 'main' && proPromoOpen && (
         <ProPromoView
-          onFinish={finishProPromo}
+          onFinish={() => setProPromoOpen(false)}
           onOpenPlans={() => {
-            finishProPromo();
+            setProPromoOpen(false);
             openUpgradeModal();
           }}
         />
@@ -1825,6 +1831,11 @@ export default function App() {
                 onOpenUpgradeModal={() => openUpgradeModal()}
                 onOpenSettingsTab={() => setActiveTab('settings')}
                 onOpenInvite={() => setIsInviteOpen(true)}
+                onOpenInfoBanner={(id) => {
+                  if (id === 'windows') window.open(WINDOWS_APP_URL, '_blank', 'noopener');
+                  else setIsInviteOpen(true);
+                }}
+                canInstallWindowsApp={deviceInfo.os === 'Windows' && !isWindowsApp()}
                 onOpenDeviceLink={() => setIsDeviceLinkOpen(true)}
                 onResumeDocument={() => setScreen('studio')}
               />
