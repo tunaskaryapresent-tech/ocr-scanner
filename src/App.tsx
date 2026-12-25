@@ -52,7 +52,7 @@ import {
   renderDocumentCanvas,
 } from './utils/documentScanner';
 import { useBackButton } from './utils/backButton';
-import { cropLosesContent } from './engine/flatScanCrop';
+import { cropDarkBorder, cropLosesContent } from './engine/flatScanCrop';
 import { movePageContent, rotateQuadClockwise } from './engine/pageGeometry';
 import { renderPageForOcr } from './utils/pdfBuilder';
 import {
@@ -751,8 +751,9 @@ export default function App() {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
       let detected = await detectDocumentQuadAsync(img, 0);
-      if (isMachineScan && detected.detected && cropLosesContent(img, detected.quad)) {
-        detected = { quad: FULL_QUAD, detected: false, confidence: 0 };
+      if (isMachineScan && (!detected.detected || cropLosesContent(img, detected.quad))) {
+        const paper = cropDarkBorder(img);
+        detected = { quad: paper ?? FULL_QUAD, detected: paper !== null, confidence: 0 };
       }
 
       const options: PreprocessOptions = {
