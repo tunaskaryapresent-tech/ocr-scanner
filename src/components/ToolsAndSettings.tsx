@@ -56,7 +56,7 @@ import {
   type LicenseStatus,
   type MonthlyUsage,
 } from '../utils/licenseManager';
-import { REFERRAL_DAYS } from '../utils/referral';
+import { COMMISSION_PERCENT } from '../utils/referral';
 import { DriveBackupCard } from './DriveBackupCard';
 import type { LegalDocKind } from './LegalHelpModal';
 import type { SmartPdfToolType } from './SmartPdfToolsModal';
@@ -558,8 +558,8 @@ export function SettingsView({
           <Gift size={20} />
         </span>
         <div>
-          <strong>Ajak Teman</strong>
-          <span>Sama-sama dapat {REFERRAL_DAYS} hari Pro gratis</span>
+          <strong>Affiliate KlikDo</strong>
+          <span>Ajak teman, dapat komisi {COMMISSION_PERCENT}% dari langganannya</span>
         </div>
         <ChevronRight size={18} />
       </button>

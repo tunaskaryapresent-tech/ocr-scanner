@@ -168,6 +168,47 @@ export async function fetchAdminOverview(): Promise<AdminOverviewData> {
   return apiRequest<AdminOverviewData>('/api/admin/overview', { method: 'GET' });
 }
 
+export interface AdminAffiliateData {
+  /** Payouts still to be transferred come first */
+  payouts: {
+    id: string;
+    userEmail: string;
+    amount: number;
+    method: string;
+    accountNumber: string;
+    accountName: string;
+    status: 'requested' | 'paid' | 'rejected';
+    createdAt: string;
+    finishedAt: string | null;
+  }[];
+  commissions: {
+    id: string;
+    orderId: string;
+    inviterEmail: string;
+    inviteeEmail: string;
+    paymentAmount: number;
+    percent: number;
+    amount: number;
+    state: 'open' | 'in_payout' | 'voided';
+    createdAt: string;
+  }[];
+}
+
+export async function fetchAdminAffiliate(): Promise<AdminAffiliateData> {
+  return apiRequest<AdminAffiliateData>('/api/admin/affiliate', { method: 'GET' });
+}
+
+export async function runAdminAffiliateAction(payload: {
+  action: 'payout_paid' | 'payout_rejected' | 'void_commission';
+  id: string;
+  note?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  return apiRequest<{ ok: boolean; message: string }>('/api/admin/affiliate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function runAdminUserAction(payload: {
   action: 'set_plan' | 'set_role' | 'delete_user';
   userId: string;

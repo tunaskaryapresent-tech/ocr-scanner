@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Gift, Loader2, MessageCircle, X } from 'lucide-react';
-import type { KlikDoAuthUser } from '../utils/authAndBilling';
-import type { LicenseStatus } from '../utils/licenseManager';
+import { fetchPaymentReady, type KlikDoAuthUser } from '../utils/authAndBilling';
+import { PAYMENT_CONFIG, formatRupiah, type LicenseStatus } from '../utils/licenseManager';
 import {
+  COMMISSION_FREQUENCY,
+  COMMISSION_PERCENT,
   REFERRAL_DAYS,
-  REFERRAL_MAX_REWARDS,
   REFERRAL_NEW_ACCOUNT_DAYS,
-  REFERRAL_WINDOW_DAYS,
   buildInviteLink,
   buildInviteWhatsAppUrl,
   claimInviteCode,
@@ -15,6 +15,7 @@ import {
   normalizeInviteCode,
   type ReferralSummary,
 } from '../utils/referral';
+import { AffiliateEarnings } from './AffiliateEarnings';
 import { GoogleLogoSvg } from './UpgradeProModal';
 
 interface InviteSheetProps {
@@ -28,7 +29,7 @@ interface InviteSheetProps {
   onNotify: (msg: string) => void;
 }
 
-/** "Ajak Teman": share the own invite code, or enter a friend's code */
+/** "Affiliate KlikDo": share the own invite code, follow the commission, or enter a friend's code */
 export function InviteSheet({
   isOpen,
   authUser,
@@ -46,6 +47,7 @@ export function InviteSheet({
   const [friendCode, setFriendCode] = useState('');
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [paymentReady, setPaymentReady] = useState(true);
   const onLicenseChangedRef = useRef(onLicenseChanged);
   onLicenseChangedRef.current = onLicenseChanged;
 
@@ -64,12 +66,23 @@ export function InviteSheet({
       })
       .catch((err) => {
         if (stale) return;
-        setLoadError(err instanceof Error ? err.message : 'Ajak Teman belum bisa dibuka.');
+        setLoadError(err instanceof Error ? err.message : 'Affiliate belum bisa dibuka.');
       });
     return () => {
       stale = true;
     };
   }, [isOpen, userId, deviceId, attempt]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let stale = false;
+    void fetchPaymentReady().then((ready) => {
+      if (!stale) setPaymentReady(ready);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -107,7 +120,7 @@ export function InviteSheet({
   };
 
   return (
-    <div className="cs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Ajak Teman">
+    <div className="cs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Affiliate KlikDo">
       <div className="cs-sheet kd-pro-modal">
         <div className="cs-sheet-handle" aria-hidden="true" />
 
@@ -117,11 +130,11 @@ export function InviteSheet({
               <Gift size={19} />
             </span>
             <div>
-              <h3>{invitedBy ? 'Hadiah dari teman Anda' : 'Ajak Teman'}</h3>
+              <h3>{invitedBy ? 'Hadiah dari teman Anda' : 'Affiliate KlikDo'}</h3>
               <p>
                 {invitedBy
                   ? `${REFERRAL_DAYS} hari KlikDo Pro gratis untuk akun baru`
-                  : `Anda dan teman sama-sama dapat ${REFERRAL_DAYS} hari Pro`}
+                  : `Ajak teman, dapat komisi ${COMMISSION_PERCENT}% saat mereka berlangganan Pro`}
               </p>
             </div>
           </div>
@@ -196,27 +209,34 @@ export function InviteSheet({
               </button>
             </div>
 
-            <div className="kd-invite-stats">
-              <div>
-                <strong>{summary.friends}</strong>
-                <span>Teman bergabung</span>
-              </div>
-              <div>
-                <strong>{summary.rewarded * REFERRAL_DAYS} hari</strong>
-                <span>Pro yang Anda dapat</span>
-              </div>
-            </div>
+            <AffiliateEarnings
+              key={summary.code}
+              summary={summary}
+              onPayoutRequested={(message) => {
+                onNotify(message);
+                setAttempt((n) => n + 1);
+              }}
+            />
           </>
         )}
 
         {!invitedBy && (
           <ol className="kd-invite-steps">
             <li>Teman membuka link Anda dan masuk dengan Google.</li>
-            <li>Pro teman langsung aktif {REFERRAL_DAYS} hari.</li>
+            <li>Pro teman langsung aktif {REFERRAL_DAYS} hari, gratis.</li>
             <li>
-              Pro Anda bertambah {REFERRAL_DAYS} hari setelah teman menyimpan dokumen pertamanya.
+              Anda dapat {COMMISSION_PERCENT}% {COMMISSION_FREQUENCY}. Contoh: paket{' '}
+              {formatRupiah(PAYMENT_CONFIG.yearlyPrice)} memberi Anda{' '}
+              {formatRupiah((PAYMENT_CONFIG.yearlyPrice * COMMISSION_PERCENT) / 100)}.
             </li>
           </ol>
+        )}
+
+        {!invitedBy && !paymentReady && (
+          <p className="kd-invite-soon">
+            Pembayaran Pro segera dibuka. Anda sudah bisa mengajak teman sekarang, komisi dihitung
+            saat mereka mulai berlangganan.
+          </p>
         )}
 
         {authUser && summary?.canClaim && (
@@ -257,10 +277,8 @@ export function InviteSheet({
         )}
 
         <p className="kd-invite-note">
-          Berlaku untuk akun baru (maksimal {REFERRAL_NEW_ACCOUNT_DAYS} hari sejak daftar) di
-          perangkat yang belum pernah dipakai untuk Ajak Teman.
-          {!invitedBy &&
-            ` Pengajak mendapat paling banyak ${REFERRAL_MAX_REWARDS} hadiah per ${REFERRAL_WINDOW_DAYS} hari, sisanya diberikan setelahnya.`}
+          Kode ajakan berlaku untuk akun baru (maksimal {REFERRAL_NEW_ACCOUNT_DAYS} hari sejak daftar) di
+          perangkat yang belum pernah dipakai untuk kode ajakan.
         </p>
       </div>
     </div>

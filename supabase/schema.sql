@@ -103,13 +103,17 @@ create policy "Users can read own transactions"
 -- 5. Aktivasi Pro yang aman diulang
 -- Menandai transaksi "paid" DAN menambah masa Pro dalam satu transaksi database: keduanya berhasil
 -- atau keduanya batal. Baris transaksi dikunci, jadi webhook dan polling yang datang bersamaan
--- atau berulang tidak pernah menambah masa Pro dua kali.
+-- atau berulang tidak pernah menambah masa Pro dua kali. Komisi affiliate (bagian 6) dicatat di
+-- transaksi database yang sama, jadi satu pembayaran tidak pernah memberi komisi dua kali.
+drop function if exists public.settle_paid_transaction(text, integer, text, text, jsonb);
 create or replace function public.settle_paid_transaction(
   p_order_id text,
   p_days integer,
   p_payment_type text default null,
   p_midtrans_transaction_id text default null,
-  p_raw_payload jsonb default null
+  p_raw_payload jsonb default null,
+  p_commission_percent integer default 0,
+  p_commission_first_only boolean default false
 )
 returns setof public.profiles
 language plpgsql
@@ -156,6 +160,18 @@ begin
       raw_payload = coalesce(p_raw_payload, raw_payload),
       updated_at = now()
     where id = v_tx.id;
+
+    -- Baris profil pembayar sudah terkunci di atas, jadi dua pembayaran bersamaan tetap berurutan
+    insert into public.affiliate_commissions
+      (order_id, inviter_id, invitee_id, plan, payment_amount, percent, amount)
+    select v_tx.order_id, r.inviter_id, r.invitee_id, v_tx.plan, v_tx.amount,
+      p_commission_percent, v_tx.amount * p_commission_percent / 100
+    from public.referrals r
+    where r.invitee_id = v_tx.user_id
+      and v_tx.amount * p_commission_percent / 100 > 0
+      and not (p_commission_first_only and exists (
+        select 1 from public.affiliate_commissions c where c.invitee_id = r.invitee_id
+      ));
   end if;
 
   return query select * from public.profiles where id = v_tx.user_id;
@@ -163,14 +179,14 @@ end;
 $$;
 
 -- Hanya backend (Service Role Key) yang boleh memanggil fungsi ini
-revoke all on function public.settle_paid_transaction(text, integer, text, text, jsonb)
+revoke all on function public.settle_paid_transaction(text, integer, text, text, jsonb, integer, boolean)
   from public, anon, authenticated;
-grant execute on function public.settle_paid_transaction(text, integer, text, text, jsonb)
+grant execute on function public.settle_paid_transaction(text, integer, text, text, jsonb, integer, boolean)
   to service_role;
 
--- 6. Ajak Teman
--- Teman yang diajak dan pengajaknya sama-sama mendapat hari Pro. Semua fungsi di sini hanya
--- dipanggil backend; batas dan jumlah hari dikirim dari api/_lib/referral.ts.
+-- 6. Affiliate KlikDo
+-- Teman yang diajak mendapat hari Pro, pengajaknya mendapat komisi saat teman itu membayar Pro.
+-- Semua fungsi di sini hanya dipanggil backend; aturannya dikirim dari api/_lib/referral.ts.
 create table if not exists public.referral_codes (
   user_id uuid primary key references public.profiles(id) on delete cascade,
   code text unique not null check (code ~ '^[A-Z2-9]{6}$'),
@@ -178,14 +194,13 @@ create table if not exists public.referral_codes (
   created_at timestamptz not null default now()
 );
 
--- Satu baris per akun yang diajak. Baris ini tetap disimpan setelah hadiah diberikan, sehingga
--- pembayaran di tabel transactions selalu bisa ditelusuri ke pengajaknya.
+-- Satu baris per akun yang diajak
 create table if not exists public.referrals (
   invitee_id uuid primary key references public.profiles(id) on delete cascade,
   inviter_id uuid not null references public.profiles(id) on delete cascade,
   device_id text unique not null,
   created_at timestamptz not null default now(),
-  -- Saat teman menyimpan dokumen pertamanya; sejak itu pengajak berhak atas hadiah
+  -- Catatan Ajak Teman lama (pengajak dapat 7 hari Pro), tidak dipakai lagi
   active_at timestamptz,
   inviter_rewarded_at timestamptz,
   check (invitee_id <> inviter_id)
@@ -271,71 +286,152 @@ begin
 end;
 $$;
 
--- Memberi hadiah pengajak untuk teman yang sudah aktif, paling banyak p_max_rewards per
--- p_window_days hari. Sisanya tetap menunggu dan diberikan pada panggilan berikutnya.
-create or replace function public.settle_referral_rewards(
-  p_inviter uuid,
-  p_days integer,
-  p_max_rewards integer,
-  p_window_days integer
+-- Permintaan pencairan komisi. Admin mentransfer sendiri, lalu menandainya di Portal Admin.
+create table if not exists public.affiliate_payouts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  amount integer not null check (amount > 0),
+  method text not null,
+  account_number text not null,
+  account_name text not null,
+  status text not null default 'requested' check (status in ('requested', 'paid', 'rejected')),
+  note text,
+  created_at timestamptz not null default now(),
+  finished_at timestamptz
+);
+
+create index if not exists idx_affiliate_payouts_user on public.affiliate_payouts (user_id, created_at desc);
+-- Satu akun hanya bisa punya satu permintaan yang menunggu
+create unique index if not exists idx_affiliate_payouts_open
+  on public.affiliate_payouts (user_id) where status = 'requested';
+
+-- Satu baris per pembayaran yang memberi komisi. Tetap ada walau akun teman dihapus.
+create table if not exists public.affiliate_commissions (
+  id uuid primary key default gen_random_uuid(),
+  order_id text unique not null,
+  inviter_id uuid not null references public.profiles(id) on delete cascade,
+  invitee_id uuid references public.profiles(id) on delete set null,
+  plan text not null,
+  payment_amount integer not null,
+  percent integer not null,
+  amount integer not null check (amount > 0),
+  -- Terisi selama komisi ikut pencairan yang menunggu atau sudah dibayar
+  payout_id uuid references public.affiliate_payouts(id) on delete set null,
+  -- Dibatalkan admin, misalnya karena pembayaran dikembalikan atau akun palsu
+  voided_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_affiliate_commissions_inviter
+  on public.affiliate_commissions (inviter_id, created_at desc);
+create index if not exists idx_affiliate_commissions_invitee on public.affiliate_commissions (invitee_id);
+create index if not exists idx_affiliate_commissions_payout on public.affiliate_commissions (payout_id);
+
+alter table public.affiliate_payouts enable row level security;
+alter table public.affiliate_commissions enable row level security;
+
+-- Fungsi hadiah 7 hari untuk pengajak, diganti komisi
+drop function if exists public.mark_referral_active(uuid, integer, integer, integer);
+drop function if exists public.settle_referral_rewards(uuid, integer, integer, integer);
+
+create or replace function public.affiliate_summary(p_user uuid)
+returns table (friends bigint, subscribers bigint, balance bigint, in_payout bigint, paid_out bigint)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    (select count(*) from public.referrals r where r.inviter_id = p_user),
+    count(distinct c.invitee_id),
+    coalesce(sum(c.amount) filter (where c.payout_id is null), 0),
+    coalesce(sum(c.amount) filter (where p.status = 'requested'), 0),
+    coalesce(sum(c.amount) filter (where p.status = 'paid'), 0)
+  from public.affiliate_commissions c
+  left join public.affiliate_payouts p on p.id = c.payout_id
+  where c.inviter_id = p_user and c.voided_at is null;
+$$;
+
+-- Mencairkan seluruh saldo. Hasil: 'ok', 'already_requested', atau 'below_minimum'.
+create or replace function public.request_affiliate_payout(
+  p_user uuid,
+  p_minimum integer,
+  p_method text,
+  p_account_number text,
+  p_account_name text
 )
-returns table (friends bigint, rewarded bigint)
+returns text
 language plpgsql
 security invoker
 set search_path = public
 as $$
 declare
-  v_recent integer;
-  v_granted integer;
+  v_ids uuid[];
+  v_total integer;
+  v_payout uuid;
 begin
-  -- Kunci profil pengajak, supaya dua panggilan bersamaan tidak melewati batas
-  perform 1 from public.profiles where id = p_inviter for no key update;
-
-  select count(*) into v_recent from public.referrals r
-    where r.inviter_id = p_inviter
-      and r.inviter_rewarded_at > now() - make_interval(days => p_window_days);
-
-  update public.referrals set inviter_rewarded_at = now()
-  where invitee_id in (
-    select r.invitee_id from public.referrals r
-    where r.inviter_id = p_inviter and r.active_at is not null and r.inviter_rewarded_at is null
-    order by r.active_at
-    limit greatest(p_max_rewards - v_recent, 0)
-  );
-  get diagnostics v_granted = row_count;
-  if v_granted > 0 then
-    perform public.grant_pro_days(p_inviter, p_days * v_granted);
+  -- Kunci profil, supaya dua permintaan bersamaan tidak mencairkan saldo yang sama
+  perform 1 from public.profiles where id = p_user for no key update;
+  if not found then
+    raise exception 'profile % not found', p_user;
+  end if;
+  if exists (select 1 from public.affiliate_payouts where user_id = p_user and status = 'requested') then
+    return 'already_requested';
   end if;
 
-  return query select count(*), count(r.inviter_rewarded_at)
-    from public.referrals r where r.inviter_id = p_inviter;
+  select array_agg(c.id), coalesce(sum(c.amount), 0) into v_ids, v_total
+  from (
+    select id, amount from public.affiliate_commissions
+    where inviter_id = p_user and payout_id is null and voided_at is null
+    for update
+  ) c;
+  if v_total < greatest(p_minimum, 1) then
+    return 'below_minimum';
+  end if;
+
+  insert into public.affiliate_payouts (user_id, amount, method, account_number, account_name)
+  values (p_user, v_total, p_method, p_account_number, p_account_name)
+  returning id into v_payout;
+  update public.affiliate_commissions set payout_id = v_payout where id = any (v_ids);
+  return 'ok';
 end;
 $$;
 
--- Dipanggil saat pengguna menyimpan dokumen; hanya dokumen pertama teman yang diajak yang berpengaruh
-create or replace function public.mark_referral_active(
-  p_invitee uuid,
-  p_days integer,
-  p_max_rewards integer,
-  p_window_days integer
-)
-returns void
+-- Admin menandai pencairan sudah ditransfer, atau menolaknya sehingga saldonya kembali.
+-- Hasil: false jika pencairan tidak ada atau sudah selesai.
+create or replace function public.finish_affiliate_payout(p_payout uuid, p_paid boolean, p_note text)
+returns boolean
 language plpgsql
 security invoker
 set search_path = public
 as $$
-declare
-  v_inviter uuid;
 begin
-  select inviter_id into v_inviter
-    from public.referrals where invitee_id = p_invitee and active_at is null;
+  update public.affiliate_payouts set
+    status = case when p_paid then 'paid' else 'rejected' end,
+    note = p_note,
+    finished_at = now()
+  where id = p_payout and status = 'requested';
   if not found then
-    return;
+    return false;
   end if;
-  -- Urutan kunci sama dengan settle_referral_rewards: profil pengajak dulu, baru referrals
-  perform 1 from public.profiles where id = v_inviter for no key update;
-  update public.referrals set active_at = now() where invitee_id = p_invitee and active_at is null;
-  perform public.settle_referral_rewards(v_inviter, p_days, p_max_rewards, p_window_days);
+  if not p_paid then
+    update public.affiliate_commissions set payout_id = null where payout_id = p_payout;
+  end if;
+  return true;
+end;
+$$;
+
+-- Membatalkan satu komisi yang belum ikut pencairan
+create or replace function public.void_affiliate_commission(p_commission uuid)
+returns boolean
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  update public.affiliate_commissions set voided_at = now()
+  where id = p_commission and payout_id is null and voided_at is null;
+  return found;
 end;
 $$;
 
@@ -343,12 +439,19 @@ revoke all on table public.referral_codes, public.referrals from anon, authentic
 grant select, insert, update, delete on table public.referral_codes, public.referrals to service_role;
 revoke all on function public.grant_pro_days(uuid, integer) from public, anon, authenticated;
 revoke all on function public.claim_referral(uuid, text, text, integer, integer) from public, anon, authenticated;
-revoke all on function public.settle_referral_rewards(uuid, integer, integer, integer) from public, anon, authenticated;
-revoke all on function public.mark_referral_active(uuid, integer, integer, integer) from public, anon, authenticated;
 grant execute on function public.grant_pro_days(uuid, integer) to service_role;
 grant execute on function public.claim_referral(uuid, text, text, integer, integer) to service_role;
-grant execute on function public.settle_referral_rewards(uuid, integer, integer, integer) to service_role;
-grant execute on function public.mark_referral_active(uuid, integer, integer, integer) to service_role;
+
+revoke all on table public.affiliate_payouts, public.affiliate_commissions from anon, authenticated;
+grant select, insert, update, delete on table public.affiliate_payouts, public.affiliate_commissions to service_role;
+revoke all on function public.affiliate_summary(uuid) from public, anon, authenticated;
+revoke all on function public.request_affiliate_payout(uuid, integer, text, text, text) from public, anon, authenticated;
+revoke all on function public.finish_affiliate_payout(uuid, boolean, text) from public, anon, authenticated;
+revoke all on function public.void_affiliate_commission(uuid) from public, anon, authenticated;
+grant execute on function public.affiliate_summary(uuid) to service_role;
+grant execute on function public.request_affiliate_payout(uuid, integer, text, text, text) to service_role;
+grant execute on function public.finish_affiliate_payout(uuid, boolean, text) to service_role;
+grant execute on function public.void_affiliate_commission(uuid) to service_role;
 
 -- =====================================================================
 -- Kirim ke Perangkat: saluran Realtime pribadi per akun ("devices:<id pengguna>")

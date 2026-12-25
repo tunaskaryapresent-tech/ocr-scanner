@@ -2,14 +2,35 @@ import { randomInt } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const REFERRAL_RULES = {
-  /** Pro days for the invited friend, and again for the inviter */
-  days: 7,
+  /** Pro days for the invited friend */
+  days: 2,
   /** An account can use an invite code this long after it was created */
   newAccountDays: 7,
-  /** Rewards an inviter can get per window; further ones wait for the next window */
-  maxRewards: 4,
-  windowDays: 30,
+  /** Share of a friend's payment that goes to the inviter */
+  commissionPercent: 20,
+  /** false: every payment of the friend earns commission. true: only their first one. */
+  commissionFirstPaymentOnly: false,
+  /** Smallest balance in rupiah that can be paid out */
+  minimumPayout: 50000,
 } as const;
+
+/** Where a commission can be transferred to */
+export const PAYOUT_METHODS = [
+  'DANA',
+  'GoPay',
+  'OVO',
+  'ShopeePay',
+  'BCA',
+  'BRI',
+  'BNI',
+  'Mandiri',
+  'BSI',
+  'BTN',
+  'CIMB Niaga',
+  'Permata',
+  'Bank Jago',
+  'SeaBank',
+];
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_PATTERN = /^[A-Z2-9]{6}$/;
@@ -87,32 +108,87 @@ export async function claimReferral(
   return data as ClaimResult;
 }
 
-/** Gives the inviter every reward that is due and returns their totals */
-export async function settleReferralRewards(
-  supabase: SupabaseClient,
-  inviterId: string,
-): Promise<{ friends: number; rewarded: number }> {
-  const { data, error } = await supabase
-    .rpc('settle_referral_rewards', {
-      p_inviter: inviterId,
-      p_days: REFERRAL_RULES.days,
-      p_max_rewards: REFERRAL_RULES.maxRewards,
-      p_window_days: REFERRAL_RULES.windowDays,
-    })
-    .single<{ friends: number; rewarded: number }>();
-  if (error || !data) throw new Error(error?.message || 'No referral totals');
-  return data;
+export interface PayoutRow {
+  id: string;
+  user_id: string;
+  amount: number;
+  method: string;
+  account_number: string;
+  account_name: string;
+  status: 'requested' | 'paid' | 'rejected';
+  note: string | null;
+  created_at: string;
+  finished_at: string | null;
 }
 
-/** An invited friend saved a document: their inviter's reward is due. Never throws. */
-export async function markReferralActive(supabase: SupabaseClient, inviteeId: string): Promise<void> {
-  const { error } = await supabase.rpc('mark_referral_active', {
-    p_invitee: inviteeId,
-    p_days: REFERRAL_RULES.days,
-    p_max_rewards: REFERRAL_RULES.maxRewards,
-    p_window_days: REFERRAL_RULES.windowDays,
+/** What the inviter earned so far, in rupiah, and their latest payouts */
+export async function fetchAffiliateSummary(supabase: SupabaseClient, inviterId: string) {
+  const [totals, payouts] = await Promise.all([
+    supabase.rpc('affiliate_summary', { p_user: inviterId }).single<{
+      friends: number;
+      subscribers: number;
+      balance: number;
+      in_payout: number;
+      paid_out: number;
+    }>(),
+    supabase
+      .from('affiliate_payouts')
+      .select('*')
+      .eq('user_id', inviterId)
+      .order('created_at', { ascending: false })
+      .limit(5)
+      .returns<PayoutRow[]>(),
+  ]);
+  if (totals.error || !totals.data) throw new Error(totals.error?.message || 'No affiliate totals');
+  if (payouts.error) throw new Error(payouts.error.message);
+  return {
+    friends: totals.data.friends,
+    subscribers: totals.data.subscribers,
+    balance: totals.data.balance,
+    inPayout: totals.data.in_payout,
+    paidOut: totals.data.paid_out,
+    payouts: payouts.data.map((p) => ({
+      id: p.id,
+      amount: p.amount,
+      method: p.method,
+      accountNumber: p.account_number,
+      accountName: p.account_name,
+      status: p.status,
+      note: p.note,
+      createdAt: p.created_at,
+    })),
+  };
+}
+
+export type PayoutResult = 'ok' | 'invalid_account' | 'already_requested' | 'below_minimum';
+
+/** Asks for a payout of the whole balance; the admin transfers it by hand */
+export async function requestPayout(
+  supabase: SupabaseClient,
+  inviterId: string,
+  account: { method?: unknown; accountNumber?: unknown; accountName?: unknown },
+): Promise<PayoutResult> {
+  const { method } = account;
+  const number = typeof account.accountNumber === 'string' ? account.accountNumber.replace(/[\s-]/g, '') : '';
+  const name = typeof account.accountName === 'string' ? account.accountName.trim() : '';
+  if (
+    typeof method !== 'string' ||
+    !PAYOUT_METHODS.includes(method) ||
+    !/^\d{8,20}$/.test(number) ||
+    name.length < 3 ||
+    name.length > 60
+  ) {
+    return 'invalid_account';
+  }
+  const { data, error } = await supabase.rpc('request_affiliate_payout', {
+    p_user: inviterId,
+    p_minimum: REFERRAL_RULES.minimumPayout,
+    p_method: method,
+    p_account_number: number,
+    p_account_name: name,
   });
-  if (error) console.error('[klikdo-referral] mark_referral_active error:', error);
+  if (error) throw new Error(error.message);
+  return data as PayoutResult;
 }
 
 /** Whether this account may still enter a friend's code */

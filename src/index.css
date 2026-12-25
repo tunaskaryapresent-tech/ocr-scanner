@@ -5605,17 +5605,26 @@ button:active:not(:disabled) {
   border-radius: 999px;
 }
 
+.kd-status-pill.open,
+.kd-status-pill.in_payout {
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
 .kd-status-pill.paid {
   background: rgba(16, 185, 129, 0.16);
   color: #059669;
 }
 
+.kd-status-pill.requested,
 .kd-status-pill.pending {
   background: rgba(245, 158, 11, 0.16);
   color: #b45309;
 }
 
 .kd-status-pill.expired,
+.kd-status-pill.rejected,
+.kd-status-pill.voided,
 .kd-status-pill.failed,
 .kd-status-pill.cancelled {
   background: rgba(239, 68, 68, 0.14);
@@ -6215,6 +6224,98 @@ button:active:not(:disabled) {
 .kd-invite-stats span {
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+.kd-invite-payout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.kd-invite-payout-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.kd-invite-payout-head span,
+.kd-invite-payout-head strong {
+  display: block;
+}
+
+.kd-invite-payout-head span,
+.kd-invite-payout-list {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.kd-invite-payout-head strong {
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.kd-invite-payout form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.kd-invite-payout form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.kd-invite-payout form input,
+.kd-invite-payout form select {
+  width: 100%;
+  min-height: 46px;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font: inherit;
+}
+
+.kd-invite-payout form .kd-btn {
+  min-height: 46px;
+}
+
+.kd-invite-payout-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.kd-invite-payout-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.kd-invite-payout-list small {
+  display: block;
+  font-size: 0.75rem;
+}
+
+.kd-invite-soon {
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border-radius: 14px;
+  background: var(--kd-blue-soft);
+  font-size: 0.82rem;
+  line-height: 1.5;
 }
 
 .kd-invite-steps {

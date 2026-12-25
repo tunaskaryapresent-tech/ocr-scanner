@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { REFERRAL_RULES } from './referral.js';
 
 export type ServerPlanType = 'monthly' | 'yearly' | 'windows_monthly' | 'windows_yearly';
 
@@ -397,7 +398,8 @@ export interface MidtransPaymentDetails {
 /**
  * Marks an order as paid and grants its Pro period in ONE database transaction
  * (see settle_paid_transaction in supabase/schema.sql). Either both happen or neither,
- * and repeating the call for an already paid order never adds the period twice.
+ * and repeating the call for an already paid order never adds the period twice. The commission of
+ * the affiliate who invited the payer is recorded in the same step.
  * Throws when it fails; the order then stays unpaid in our database, so it can be retried.
  */
 export async function settlePaidTransaction(
@@ -412,6 +414,9 @@ export async function settlePaidTransaction(
       p_payment_type: details.paymentType || null,
       p_midtrans_transaction_id: details.transactionId || null,
       p_raw_payload: details.rawPayload ?? null,
+      // Sandbox payments bring in no money, so they earn no commission either
+      p_commission_percent: isMidtransProduction() ? REFERRAL_RULES.commissionPercent : 0,
+      p_commission_first_only: REFERRAL_RULES.commissionFirstPaymentOnly,
     })
     .single<ProfileRow>();
 

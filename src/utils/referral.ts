@@ -3,23 +3,62 @@ import { PAYMENT_CONFIG } from './licenseManager';
 import { apiRequest } from './authAndBilling';
 
 /** Texts only; the server applies its own rules (api/_lib/referral.ts) */
-export const REFERRAL_DAYS = 7;
+export const REFERRAL_DAYS = 2;
 export const REFERRAL_NEW_ACCOUNT_DAYS = 7;
-export const REFERRAL_MAX_REWARDS = 4;
-export const REFERRAL_WINDOW_DAYS = 30;
+export const COMMISSION_PERCENT = 20;
+export const MINIMUM_PAYOUT = 50000;
+export const COMMISSION_FREQUENCY = 'setiap kali teman membayar Pro';
+export const PAYOUT_METHODS = [
+  'DANA',
+  'GoPay',
+  'OVO',
+  'ShopeePay',
+  'BCA',
+  'BRI',
+  'BNI',
+  'Mandiri',
+  'BSI',
+  'BTN',
+  'CIMB Niaga',
+  'Permata',
+  'Bank Jago',
+  'SeaBank',
+];
 
 const PENDING_CODE_KEY = 'klikdo_pending_invite_v1';
 const LINK_PARAM = 'ajak';
 
+export interface PayoutAccount {
+  method: string;
+  accountNumber: string;
+  accountName: string;
+}
+
+export interface AffiliatePayout extends PayoutAccount {
+  id: string;
+  amount: number;
+  status: 'requested' | 'paid' | 'rejected';
+  note: string | null;
+  createdAt: string;
+}
+
 export interface ReferralSummary {
   code: string;
   friends: number;
-  rewarded: number;
+  /** Friends who paid for Pro at least once */
+  subscribers: number;
+  /** Commission in rupiah: can be paid out, waits for the transfer, and transferred */
+  balance: number;
+  inPayout: number;
+  paidOut: number;
+  /** Newest first */
+  payouts: AffiliatePayout[];
   /** New account that has not used a friend's code yet */
   canClaim: boolean;
   license: LicenseStatus;
 }
 
+/** Answer to a used code or a payout request */
 export interface ClaimOutcome {
   ok: boolean;
   message: string;
@@ -76,6 +115,13 @@ export function claimInviteCode(code: string, deviceId: string): Promise<ClaimOu
   return apiRequest<ClaimOutcome>('/api/referral', {
     method: 'POST',
     body: JSON.stringify({ code, deviceId }),
+  });
+}
+
+export function requestPayout(account: PayoutAccount): Promise<ClaimOutcome> {
+  return apiRequest<ClaimOutcome>('/api/referral', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'request_payout', ...account }),
   });
 }
 
