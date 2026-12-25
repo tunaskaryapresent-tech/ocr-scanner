@@ -337,3 +337,24 @@ grant execute on function public.grant_pro_days(uuid, integer) to service_role;
 grant execute on function public.claim_referral(uuid, text, text, integer, integer) to service_role;
 grant execute on function public.settle_referral_rewards(uuid, integer, integer, integer) to service_role;
 grant execute on function public.mark_referral_active(uuid, integer, integer, integer) to service_role;
+
+-- =====================================================================
+-- Kirim ke Perangkat: saluran Realtime pribadi per akun ("devices:<id pengguna>")
+-- =====================================================================
+-- Saluran ini hanya menunjukkan perangkat yang online dan meneruskan data sambungan. Isi file
+-- dikirim langsung antar perangkat. Tanpa aturan ini Supabase menolak semua yang mencoba masuk.
+drop policy if exists "Own devices can listen" on realtime.messages;
+create policy "Own devices can listen" on realtime.messages
+  for select to authenticated
+  using (
+    extension in ('broadcast', 'presence')
+    and (select realtime.topic()) = 'devices:' || (select auth.uid())::text
+  );
+
+drop policy if exists "Own devices can send" on realtime.messages;
+create policy "Own devices can send" on realtime.messages
+  for insert to authenticated
+  with check (
+    extension in ('broadcast', 'presence')
+    and (select realtime.topic()) = 'devices:' || (select auth.uid())::text
+  );

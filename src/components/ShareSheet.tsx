@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   Download,
   Printer,
+  MonitorSmartphone,
   Share2,
   ShieldCheck,
   AlertTriangle,
@@ -44,6 +45,8 @@ interface ShareSheetProps {
   onOpenOcr: () => void;
   onDocumentExported: () => void;
   onRequirePro: (reason: string) => void;
+  /** Sends the document to another device of the same account */
+  onOpenDeviceLink: () => void;
   onNotify: (msg: string, systemTitle?: string) => void;
 }
 
@@ -59,6 +62,7 @@ export function ShareSheet({
   onOpenOcr,
   onDocumentExported,
   onRequirePro,
+  onOpenDeviceLink,
   onNotify,
 }: ShareSheetProps) {
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4');
@@ -414,6 +418,15 @@ export function ShareSheet({
           >
             <Printer size={15} />
             <span>Cetak (Print)</span>
+          </button>
+          <button
+            type="button"
+            className="cs-btn cs-btn-secondary"
+            disabled={busy !== null || pages.length === 0}
+            onClick={onOpenDeviceLink}
+          >
+            <MonitorSmartphone size={15} />
+            <span>Perangkat Saya</span>
           </button>
         </div>
 

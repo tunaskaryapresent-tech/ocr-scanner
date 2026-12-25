@@ -55,6 +55,14 @@ Dokumen dikirim langsung dari perangkat ke Google Drive pengguna, tidak lewat se
 2. Buka [Google Auth Platform → Audience](https://console.cloud.google.com/auth/audience). Jika statusnya **Testing**, klik **Publish app**. Dalam mode Testing hanya pengguna uji yang bisa menghubungkan Drive, dan izinnya habis setelah 7 hari. Izin yang dipakai (`drive.file`) termasuk non-sensitif menurut Google.
 3. Di Vercel, tambahkan `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` (sama dengan yang diisi di Supabase **Authentication → Providers → Google**), lalu **Redeploy**.
 
+## 6. Aktifkan Kirim ke Perangkat (HP dan Windows)
+File dikirim langsung antar perangkat (WebRTC). Supabase Realtime hanya menunjukkan perangkat yang online dan meneruskan data sambungan.
+
+1. Di Supabase **SQL Editor**, jalankan bagian terakhir `supabase/schema.sql` ("Kirim ke Perangkat"). Sebelum itu, menu tampil tetapi tidak menemukan perangkat.
+2. Tidak ada kunci baru. Paket gratis Supabase mengizinkan 200 perangkat online bersamaan.
+
+Dua jaringan yang berbeda (misalnya data seluler dan WiFi kantor) tidak selalu bisa tersambung langsung. Pada WiFi yang sama biasanya bisa.
+
 ---
 ### Cara Membuka Portal Admin
 - Buka **`https://ocr-scanner-rho.vercel.app/admin`** di browser, atau login akun Google Admin Anda di **Pengaturan** lalu ketuk **Buka Portal Admin KlikDo**.
