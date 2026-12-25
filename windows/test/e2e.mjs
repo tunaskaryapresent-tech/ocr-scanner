@@ -2,7 +2,7 @@
  * Drives the real Windows app with the free test scanner of the TWAIN Working Group.
  * Usage: node e2e.mjs <KlikDo.exe test build> <folder with sample files>
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -14,6 +14,19 @@ const shots = join(process.env.RUNNER_TEMP, 'shots');
 for (const dir of [data, watched, shots]) mkdirSync(dir, { recursive: true });
 writeFileSync(join(data, 'folder.txt'), watched);
 writeFileSync(join(watched, 'old-file.jpg'), 'was here before');
+
+// Stands in for the scanning program of a machine maker: a Start menu entry that leaves a file behind
+const programs = join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Test Scanner');
+const opened = join(process.env.RUNNER_TEMP, 'scanner-app-opened.txt');
+mkdirSync(programs, { recursive: true });
+execFileSync('powershell', ['-NoProfile', '-Command', `
+  $shell = New-Object -ComObject WScript.Shell
+  foreach ($name in 'ScanSnap Home', 'ScanSnap Home Help') {
+    $link = $shell.CreateShortcut("${programs}\\$name.lnk")
+    $link.TargetPath = "$env:SystemRoot\\System32\\cmd.exe"
+    $link.Arguments = '/c echo opened> "${opened}"'
+    $link.Save()
+  }`]);
 
 // The app shows its offline screen if the site is not up yet
 for (let i = 0; i < 60 && !(await fetch('http://localhost:4173/').then((r) => r.ok, () => false)); i++) {
@@ -59,7 +72,7 @@ try {
   await skip.click({ timeout: 8000 }).catch(() => undefined);
 
   // Scanning from a machine needs the Pro Windows plan
-  await page.getByRole('button', { name: /Scan dari Mesin/ }).click();
+  await page.getByRole('button', { name: /Mesin atau aplikasi scanner/ }).click();
   await page.getByText('Scan dari Mesin ada di paket Pro Windows').waitFor();
   check(true, 'without the plan the app offers Pro Windows');
   await page.evaluate((key) => {
@@ -74,11 +87,16 @@ try {
     window.logins = [];
     window.addEventListener('klikdo-auth-callback', (e) => window.logins.push(e.detail));
   });
-  await page.getByRole('button', { name: /Scan dari Mesin/ }).click();
+  await page.getByRole('button', { name: /Mesin atau aplikasi scanner/ }).click();
   const machine = page.getByRole('radio').filter({ hasText: /TWAIN2|Software Scanner|FreeImage/i }).first();
   await machine.waitFor({ timeout: 60_000 });
   await shot('1-mesin');
   console.log('scanners:', await page.getByRole('radio').allInnerTexts());
+  const programButtons = page.getByRole('button', { name: /ScanSnap Home/ });
+  check((await programButtons.count()) === 1, 'the scanning program is offered, its help file is not');
+  await programButtons.click();
+  for (let i = 0; i < 40 && !existsSync(opened); i++) await page.waitForTimeout(250);
+  check(existsSync(opened), 'the scanning program opens');
   await machine.click();
   await page.getByRole('button', { name: 'Mulai Scan' }).last().click();
   await page.locator('.cs-paper-canvas').first().waitFor({ timeout: 90_000 });

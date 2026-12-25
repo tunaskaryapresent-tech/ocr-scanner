@@ -6,6 +6,7 @@ import {
   Folder,
   Home,
   LayoutDashboard,
+  Loader2,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -14,6 +15,10 @@ import {
 import { AdminPortalView } from './components/AdminPortalView';
 import { BrandLogo } from './components/BrandLogo';
 import { CameraModal } from './components/CameraModal';
+import type { EditorPane } from './components/desktop/DesktopEditor';
+import type { DesktopTab } from './components/desktop/DesktopMain';
+import type { Menu } from './components/desktop/DesktopMenu';
+import type { ScanSource } from './components/desktop/ScanSourceView';
 import { DeviceLinkSheet } from './components/DeviceLinkSheet';
 import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
@@ -22,7 +27,7 @@ import { IdCardSheet } from './components/IdCardSheet';
 import { InviteSheet } from './components/InviteSheet';
 import { MachineScanSheet } from './components/MachineScanSheet';
 import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
-import { OcrSheet } from './components/OcrSheet';
+import { OcrSheet, type OcrPanelProps } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
 import { preloadProPromo, ProPromoView } from './components/ProPromoView';
 import { ShareSheet } from './components/ShareSheet';
@@ -72,6 +77,7 @@ import {
 } from './utils/authAndBilling';
 import {
   FREE_LICENSE_STATUS,
+  buildWhatsAppSupportUrl,
   clearCachedLicense,
   formatPlanLabel,
   getMonthlyUsage,
@@ -102,10 +108,12 @@ import {
   type DocumentSummary,
 } from './utils/documentLibrary';
 import { suggestDocumentName } from './utils/documentName';
+import { useDesktopLayout } from './utils/useDesktopLayout';
 import { useDeviceLink } from './utils/useDeviceLink';
+import { expandPdfFiles, isPdf } from './utils/pdfTools';
 import { useDriveBackup } from './utils/useDriveBackup';
 import { useScannerFolder } from './utils/useScannerFolder';
-import { isWindowsApp } from './utils/windowsApp';
+import { isWindowsApp, sendToWindows } from './utils/windowsApp';
 import { forgetThisComputer } from './utils/windowsDevices';
 import {
   loadDefaultFilter,
@@ -130,7 +138,11 @@ const loadQrTools = {
 const QrScannerView = lazy(() => loadQrTools.scan().then((m) => ({ default: m.QrScannerView })));
 const QrMakerSheet = lazy(() => loadQrTools.make().then((m) => ({ default: m.QrMakerSheet })));
 
-type MainTab = 'home' | 'files' | 'tools' | 'settings';
+// Only KlikDo for Windows has these, so phones do not download them
+const loadDesktop = () => import('./components/desktop');
+
+/** 'scan' exists only in the desktop layout; elsewhere it shows the home tab */
+type MainTab = DesktopTab;
 type AppScreen = 'main' | 'studio' | 'admin';
 
 function isAdminRoutePath(): boolean {
@@ -178,6 +190,15 @@ export default function App() {
   const [isIdCardOpen, setIsIdCardOpen] = useState(false);
   const [qrTool, setQrTool] = useState<'scan' | 'make' | null>(null);
   const [isMachineScanOpen, setIsMachineScanOpen] = useState(false);
+  // Desktop layout of KlikDo for Windows
+  const isDesktopWide = useDesktopLayout();
+  const [desktop, setDesktop] = useState<Awaited<ReturnType<typeof loadDesktop>> | null>(null);
+  const [isMachineScanning, setIsMachineScanning] = useState(false);
+  // A narrower window must not throw away the pages of a running scan
+  const isDesktop = desktop !== null && (isDesktopWide || isMachineScanning);
+  const [scanSource, setScanSource] = useState<ScanSource>('camera');
+  const [editorPane, setEditorPane] = useState<EditorPane>('text');
+  const [openingFile, setOpeningFile] = useState<string | null>(null);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isDeviceLinkOpen, setIsDeviceLinkOpen] = useState(false);
@@ -259,6 +280,12 @@ export default function App() {
     return () => {
       window.clearTimeout(t);
     };
+  }, []);
+
+  useEffect(() => {
+    if (!isWindowsApp()) return;
+    // Without it, for example on a broken connection, the normal layout stays
+    loadDesktop().then(setDesktop, (err) => console.error('[klikdo-desktop] Load failed:', err));
   }, []);
 
   useEffect(() => {
@@ -582,6 +609,24 @@ export default function App() {
     setIsMachineScanOpen(true);
   }, [license.machineScan, openUpgradeModal]);
 
+  const handleChooseScanSource = useCallback(
+    (source: ScanSource) => {
+      if (source === 'machine' && !license.machineScan) {
+        handleOpenMachineScan();
+        return;
+      }
+      setScanSource(source);
+      setActiveTab('scan');
+    },
+    [license.machineScan, handleOpenMachineScan],
+  );
+
+  /** The desktop editor shows the text beside the page, everything else in a sheet */
+  const openOcr = useCallback(() => {
+    if (isDesktop) setEditorPane('text');
+    else setIsOcrOpen(true);
+  }, [isDesktop]);
+
   const handleOpenSmartTool = useCallback(
     (tool: SmartPdfToolType) => {
       // Gabung PDF & Foto->PDF Gratis; sisanya khusus KlikDo Pro
@@ -878,6 +923,7 @@ export default function App() {
       incoming: FileList | File[],
       openOcrAfter = false,
       appendToCurrent = false,
+      title = makeDefaultTitle('KlikDo'),
     ) => {
       setErrorBanner(null);
       // Some Android file pickers leave the type empty
@@ -939,10 +985,10 @@ export default function App() {
         setActivePageId(target.id);
         if (!appendToCurrent || wasEmpty) {
           setDocumentId(makeDocumentId());
-          setDocTitle(makeDefaultTitle('KlikDo'));
+          setDocTitle(title);
         }
         setScreen('studio');
-        if (openOcrAfter) setIsOcrOpen(true);
+        if (openOcrAfter) openOcr();
 
         const autoCount = created.filter((p) => p.autoDetected).length;
         if (failedText) {
@@ -961,7 +1007,7 @@ export default function App() {
         updateScanJob(jobId, null);
       }
     },
-    [notify, pages.length, preparePage, startScanJob, updateScanJob],
+    [notify, openOcr, pages.length, preparePage, startScanJob, updateScanJob],
   );
 
   const handleMachineScan = useCallback(
@@ -972,6 +1018,34 @@ export default function App() {
     },
     [handleAddFiles],
   );
+
+  /** Opens PDF files and pictures on the desktop. A PDF becomes one page per PDF page. */
+  const handleOpenFiles = async (files: File[], addToOpenDocument: boolean) => {
+    if (openingFile) return;
+    if (!files.some((f) => isPdf(f) || f.type.startsWith('image/'))) {
+      notify('Pilih file PDF atau gambar.');
+      return;
+    }
+    setOpeningFile('Membuka file...');
+    try {
+      const pdfs = files.filter(isPdf);
+      const pictures = new Set(files);
+      const pagesToAdd = await expandPdfFiles(
+        files,
+        (file) => notify(`Gagal membuka ${file.name}. Pastikan PDF tidak rusak atau dikunci password.`),
+        (file, page, total) => setOpeningFile(`Membuka ${file.name}, halaman ${page} dari ${total}`),
+      );
+      if (pagesToAdd.length === 0) return;
+      // Pages of a PDF are already flat, like those of a scanner
+      pagesToAdd.forEach((page) => {
+        if (!pictures.has(page)) machineScansRef.current.add(page);
+      });
+      const title = pdfs.length === 1 ? pdfs[0].name.replace(/\.pdf$/i, '') : undefined;
+      await handleAddFiles(pagesToAdd, false, addToOpenDocument, title);
+    } finally {
+      setOpeningFile(null);
+    }
+  };
 
   const scannerFolder = useScannerFolder({
     canScan: license.machineScan,
@@ -986,6 +1060,8 @@ export default function App() {
       isIdCardOpen ||
       qrTool !== null ||
       isMachineScanOpen ||
+      isMachineScanning ||
+      openingFile !== null ||
       isOcrOpen ||
       isShareOpen ||
       isInviteOpen ||
@@ -1416,12 +1492,92 @@ export default function App() {
     documents.length +
     history.filter((h) => !h.documentId || !documents.some((d) => d.id === h.documentId)).length;
 
+  const ocrPanel: OcrPanelProps = {
+    docTitle: ocrTitle,
+    text: ocrText,
+    structuredDoc: screen === 'studio' ? activePage?.structuredDoc : null,
+    confidence: ocrConfidence,
+    lowConfidenceCount: screen === 'studio' ? activePage?.lowConfidenceCount ?? 0 : 0,
+    language,
+    isScanning,
+    progress,
+    canScan: Boolean(activePage && screen === 'studio'),
+    totalPages: pages.length,
+    isPro: license.isPro,
+    onLanguageChange: setLanguage,
+    onStartScan: () => void handleStartOcr(),
+    onStartBatchScan: () => void handleStartBatchOcr(),
+    onCancelScan: () => void handleCancelOcr(),
+    onChangeText: handleOcrTextChange,
+    onCleanText: () => {
+      handleOcrTextChange(cleanOcrText(ocrText));
+      notify('Teks dirapikan');
+    },
+    onDocumentExported: handleDocumentExported,
+    onRequirePro: (reason) => openUpgradeModal(reason),
+    onClose: () => setIsOcrOpen(false),
+    onNotify: notify,
+  };
+
+  const helpMenu: Menu = {
+    label: 'Bantuan',
+    entries: [
+      { label: 'Panduan', onSelect: () => setLegalDoc('guide') },
+      {
+        label: 'Tanya lewat WhatsApp',
+        onSelect: () => sendToWindows({ type: 'openUrl', url: buildWhatsAppSupportUrl(deviceId) }),
+      },
+      null,
+      {
+        label: 'Tampilan gelap',
+        checked: theme === 'dark',
+        onSelect: () => setTheme((t) => (t === 'light' ? 'dark' : 'light')),
+      },
+      null,
+      { label: 'Syarat Layanan', onSelect: () => setLegalDoc('terms') },
+      { label: 'Kebijakan Privasi', onSelect: () => setLegalDoc('privacy') },
+    ],
+  };
+
   const navItems: { id: MainTab; label: string; icon: typeof Home }[] = [
     { id: 'home', label: 'Beranda', icon: Home },
     { id: 'files', label: 'File', icon: Folder },
     { id: 'tools', label: 'Pintar', icon: Sparkles },
     { id: 'settings', label: 'Pengaturan', icon: Settings },
   ];
+
+  const settingsView = (
+    <SettingsView
+      theme={theme}
+      defaultFilter={defaultFilter}
+      defaultLanguage={language}
+      historyCount={libraryCount}
+      authUser={authUser}
+      authBusy={authBusy}
+      driveBackup={driveBackupReady || driveBackup.state.connection ? driveBackup : null}
+      license={license}
+      usage={usage}
+      deviceId={deviceId}
+      deviceInfo={deviceInfo}
+      notifEnabled={notifEnabled}
+      canInstallPwa={Boolean(installPromptEvent)}
+      onInstallPwa={() => void handleInstallPwa()}
+      onSignInGoogle={() => void handleSignInGoogle()}
+      onSignOut={() => void handleSignOutGoogle()}
+      onOpenAdminPortal={navigateToAdmin}
+      onOpenInvite={() => setIsInviteOpen(true)}
+      onOpenDeviceLink={() => setIsDeviceLinkOpen(true)}
+      onOpenLegalDoc={setLegalDoc}
+      onToggleNotifications={() => void handleToggleNotifications()}
+      onTestNotification={handleTestNotification}
+      onOpenUpgradeModal={() => openUpgradeModal()}
+      onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+      onDefaultFilterChange={setDefaultFilter}
+      onDefaultLanguageChange={setLanguage}
+      onClearHistory={handleClearHistory}
+      onNotify={notify}
+    />
+  );
 
   return (
     <div className="kd-app">
@@ -1478,7 +1634,89 @@ export default function App() {
         />
       )}
 
-      {screen === 'main' && welcomeDone && !proPromoOpen && (
+      {desktop && isDesktop && screen === 'main' && welcomeDone && !proPromoOpen && (
+        <desktop.DesktopMain
+          tab={activeTab}
+          onTabChange={setActiveTab}
+          scanSource={scanSource}
+          license={license}
+          usage={usage}
+          documents={documents}
+          history={history}
+          openDocumentId={pages.length > 0 ? documentId : null}
+          openDocTitle={pages.length > 0 ? docTitle : null}
+          helpMenu={helpMenu}
+          error={errorBanner}
+          settings={settingsView}
+          onDismissError={() => setErrorBanner(null)}
+          onChooseScanSource={handleChooseScanSource}
+          onOpenCamera={(batch) => openCamera(batch)}
+          onOpenFiles={(files) => void handleOpenFiles(files, false)}
+          onScanned={handleMachineScan}
+          onScanningChange={setIsMachineScanning}
+          onOpenDocument={(id) => {
+            if (id === documentId && pages.length > 0) setScreen('studio');
+            else void handleOpenDocument(id);
+          }}
+          onSendDocument={(id) =>
+            void handleSendDocument(id === documentId && pages.length > 0 ? undefined : id)
+          }
+          onDeleteDocument={(id) => {
+            if (id === documentId && pages.length > 0) handleClearDocument();
+            else handleDeleteDocument(id);
+          }}
+          onSelectHistory={handleSelectHistory}
+          onDeleteHistory={handleDeleteHistory}
+          onOpenDeviceLink={() => setIsDeviceLinkOpen(true)}
+          onOpenInvite={() => setIsInviteOpen(true)}
+          onOpenUpgradeModal={() => openUpgradeModal()}
+          onOpenAdmin={authUser?.isAdmin ? navigateToAdmin : undefined}
+          onOpenPdfConverter={handleOpenPdfConverter}
+          onOpenSmartTool={handleOpenSmartTool}
+          onOpenIdCard={handleOpenIdCard}
+          onOpenQrScanner={() => void handleOpenQrTool('scan')}
+          onOpenQrMaker={() => void handleOpenQrTool('make')}
+          onNotify={notify}
+        />
+      )}
+
+      {desktop && isDesktop && screen === 'studio' && activePage && (
+        <desktop.DesktopEditor
+          docTitle={docTitle}
+          pages={pages}
+          activePage={activePage}
+          isPro={license.isPro}
+          ocr={ocrPanel}
+          pane={editorPane}
+          onPaneChange={setEditorPane}
+          helpMenu={helpMenu}
+          onBackHome={() => {
+            setActiveTab('home');
+            setScreen('main');
+          }}
+          onNewScan={() => {
+            setActiveTab('scan');
+            setScreen('main');
+          }}
+          onDocTitleChange={setDocTitle}
+          onSelectPage={setActivePageId}
+          onMovePage={handleMovePage}
+          onDeletePage={handleDeletePage}
+          onFilterChange={handleFilterChange}
+          onEraserModeChange={handleEraserModeChange}
+          onRequirePro={(reason) => openUpgradeModal(reason)}
+          onRotatePage={handleRotatePage}
+          onApplyCropQuad={handleApplyCropQuad}
+          onAnnotationsChange={handleAnnotationsChange}
+          onOpenCamera={() => openCamera(true, true)}
+          onOpenMachineScan={handleOpenMachineScan}
+          onAddFiles={(files) => void handleOpenFiles(files, true)}
+          onOpenFiles={(files) => void handleOpenFiles(files, false)}
+          onOpenShare={() => openShareSheet(pages)}
+        />
+      )}
+
+      {!isDesktop && screen === 'main' && welcomeDone && !proPromoOpen && (
         <div className="kd-shell">
           {/* Desktop Sidebar matching KlikDo Blue & White theme */}
           <aside className="kd-sidebar" aria-label="Navigasi utama">
@@ -1560,7 +1798,7 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'home' && (
+            {(activeTab === 'home' || activeTab === 'scan') && (
               <HomeView
                 docTitle={docTitle}
                 pages={pages}
@@ -1624,38 +1862,7 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'settings' && (
-              <SettingsView
-                theme={theme}
-                defaultFilter={defaultFilter}
-                defaultLanguage={language}
-                historyCount={libraryCount}
-                authUser={authUser}
-                authBusy={authBusy}
-                driveBackup={driveBackupReady || driveBackup.state.connection ? driveBackup : null}
-                license={license}
-                usage={usage}
-                deviceId={deviceId}
-                deviceInfo={deviceInfo}
-                notifEnabled={notifEnabled}
-                canInstallPwa={Boolean(installPromptEvent)}
-                onInstallPwa={() => void handleInstallPwa()}
-                onSignInGoogle={() => void handleSignInGoogle()}
-                onSignOut={() => void handleSignOutGoogle()}
-                onOpenAdminPortal={navigateToAdmin}
-                onOpenInvite={() => setIsInviteOpen(true)}
-                onOpenDeviceLink={() => setIsDeviceLinkOpen(true)}
-                onOpenLegalDoc={setLegalDoc}
-                onToggleNotifications={() => void handleToggleNotifications()}
-                onTestNotification={handleTestNotification}
-                onOpenUpgradeModal={() => openUpgradeModal()}
-                onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-                onDefaultFilterChange={setDefaultFilter}
-                onDefaultLanguageChange={setLanguage}
-                onClearHistory={handleClearHistory}
-                onNotify={notify}
-              />
-            )}
+            {activeTab === 'settings' && settingsView}
           </main>
 
           {/* Mobile 4-Tab Bottom Navigation (Exact match to KlikDo mockup: Beranda | File | Pintar | Pengaturan) */}
@@ -1678,7 +1885,7 @@ export default function App() {
         </div>
       )}
 
-      {screen === 'studio' && activePage && (
+      {!isDesktop && screen === 'studio' && activePage && (
         <DocumentStudio
           docTitle={docTitle}
           pages={pages}
@@ -1757,33 +1964,7 @@ export default function App() {
         {qrTool === 'make' && <QrMakerSheet onClose={() => setQrTool(null)} onNotify={notify} />}
       </Suspense>
 
-      <OcrSheet
-        isOpen={isOcrOpen}
-        docTitle={ocrTitle}
-        text={ocrText}
-        structuredDoc={screen === 'studio' ? activePage?.structuredDoc : null}
-        confidence={ocrConfidence}
-        lowConfidenceCount={screen === 'studio' ? activePage?.lowConfidenceCount ?? 0 : 0}
-        language={language}
-        isScanning={isScanning}
-        progress={progress}
-        canScan={Boolean(activePage && screen === 'studio')}
-        totalPages={pages.length}
-        isPro={license.isPro}
-        onLanguageChange={setLanguage}
-        onStartScan={() => void handleStartOcr()}
-        onStartBatchScan={() => void handleStartBatchOcr()}
-        onCancelScan={() => void handleCancelOcr()}
-        onChangeText={handleOcrTextChange}
-        onCleanText={() => {
-          handleOcrTextChange(cleanOcrText(ocrText));
-          notify('Teks dirapikan');
-        }}
-        onDocumentExported={handleDocumentExported}
-        onRequirePro={(reason) => openUpgradeModal(reason)}
-        onClose={() => setIsOcrOpen(false)}
-        onNotify={notify}
-      />
+      <OcrSheet {...ocrPanel} isOpen={isOcrOpen} />
 
       <ShareSheet
         isOpen={isShareOpen}
@@ -1794,7 +1975,7 @@ export default function App() {
         usage={usage}
         onDocTitleChange={setDocTitle}
         onClose={() => setIsShareOpen(false)}
-        onOpenOcr={() => setIsOcrOpen(true)}
+        onOpenOcr={openOcr}
         onDocumentExported={handleDocumentExported}
         onRequirePro={(reason) => openUpgradeModal(reason)}
         onOpenDeviceLink={() => {
@@ -1838,13 +2019,21 @@ export default function App() {
       {isMachineScanOpen && (
         <MachineScanSheet
           openDocTitle={pages.length > 0 ? docTitle : null}
+          addByDefault={screen === 'studio'}
           onScanned={handleMachineScan}
           onClose={() => setIsMachineScanOpen(false)}
           onNotify={notify}
         />
       )}
 
-      {scannerFolder.waitingCount > 0 && (
+      {openingFile && (
+        <div className="kw-opening" role="status">
+          <Loader2 size={18} className="kd-spin" />
+          <span>{openingFile}</span>
+        </div>
+      )}
+
+      {scannerFolder.waitingCount > 0 && !isMachineScanning && (
         <div className="kd-scan-waiting" role="status">
           <span>{scannerFolder.waitingCount} halaman baru dari folder scanner</span>
           <div>

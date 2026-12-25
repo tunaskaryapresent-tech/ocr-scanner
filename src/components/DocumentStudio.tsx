@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -28,7 +28,7 @@ import {
   type ScannedPage,
 } from '../types/ocr';
 import { useBackButton } from '../utils/backButton';
-import { generateFilterPreviews } from '../utils/documentScanner';
+import { useFilterPreviews } from '../utils/useFilterPreviews';
 import { CropEditorOverlay } from './CropEditorOverlay';
 import { PdfAnnotationCanvas, type EditorTool } from './PdfAnnotationCanvas';
 
@@ -55,7 +55,7 @@ interface DocumentStudioProps {
   onOpenShare: () => void;
 }
 
-const ERASER_PRO_REASON =
+export const ERASER_PRO_REASON =
   'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Bayar via QRIS otomatis mulai Rp 9.900/bln!';
 
 export function DocumentStudio({
@@ -118,29 +118,7 @@ export function DocumentStudio({
       ),
   );
 
-  const [filterThumbs, setFilterThumbs] = useState<Partial<Record<FilterMode, string>>>({});
-
-  // Generate miniature filter thumbnails asynchronously AFTER canvas paints so opening Studio never lags
-  useEffect(() => {
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      setFilterThumbs({});
-      void generateFilterPreviews(
-        activePage.image,
-        activePage.options,
-        (mode, dataUrl) => {
-          if (!cancelled) setFilterThumbs((prev) => ({ ...prev, [mode]: dataUrl }));
-        },
-        () => cancelled,
-      );
-    }, 24);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePage.id, activePage.options.quad, activePage.options.rotation]);
+  const filterThumbs = useFilterPreviews(activePage);
 
   const adjustZoom = (delta: number) => {
     setZoom((z) => Math.max(0.75, Math.min(1.5, Math.round((z + delta) * 100) / 100)));

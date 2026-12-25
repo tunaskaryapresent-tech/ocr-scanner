@@ -335,17 +335,47 @@ const SCAN_SCALE = 300 / 72;
 const MAX_SCAN_SIDE = 3600;
 
 /** Turns a scanned PDF back into page pictures, so that it can be edited like any other scan */
-export async function pdfToPageImages(file: File): Promise<File[]> {
+export async function pdfToPageImages(
+  file: File,
+  onPage?: (page: number, total: number) => void,
+): Promise<File[]> {
   const pdf = await openPdfForReading(file);
   const baseName = file.name.replace(/\.pdf$/i, '');
   const images: File[] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
+    onPage?.(i, pdf.numPages);
     const page = await pdf.getPage(i);
     const { width, height } = page.getViewport({ scale: 1 });
     const jpeg = await renderPageToJpeg(page, Math.min(SCAN_SCALE, MAX_SCAN_SIDE / Math.max(width, height)));
     images.push(new File([jpeg.buffer as ArrayBuffer], `${baseName}_${i}.jpg`, { type: 'image/jpeg' }));
   }
   return images;
+}
+
+/** Replaces every PDF among the files by pictures of its pages. One unreadable PDF does not stop the others. */
+export async function expandPdfFiles(
+  files: File[],
+  onFailed: (file: File) => void,
+  onPage?: (file: File, page: number, total: number) => void,
+): Promise<File[]> {
+  const pages: File[] = [];
+  for (const file of files) {
+    if (!isPdf(file)) {
+      pages.push(file);
+      continue;
+    }
+    try {
+      pages.push(...(await pdfToPageImages(file, (page, total) => onPage?.(file, page, total))));
+    } catch (err) {
+      console.error('[klikdo-pdf] PDF failed:', err);
+      onFailed(file);
+    }
+  }
+  return pages;
+}
+
+export function isPdf(file: File): boolean {
+  return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 }
 
 /**
