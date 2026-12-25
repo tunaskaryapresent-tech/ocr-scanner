@@ -711,6 +711,19 @@ button:active:not(:disabled) {
   color: var(--danger);
 }
 
+.kd-row-send {
+  color: #16a34a;
+}
+
+.kd-row-send:hover {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+
+.kd-file-row .kd-row-send + .kd-row-del {
+  margin-left: -0.35rem;
+}
+
 .kd-empty-files {
   margin-top: 1.2rem;
   background: var(--surface);
@@ -4033,6 +4046,33 @@ button:active:not(:disabled) {
 .cs-btn-share {
   background: linear-gradient(135deg, #16a34a, #15803d);
   color: #ffffff;
+}
+
+.kd-wa-send {
+  width: 100%;
+  min-height: 48px;
+  font-size: 0.92rem;
+  white-space: normal;
+}
+
+.kd-wa-attach {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.8rem;
+  border: 1px solid rgba(22, 163, 74, 0.35);
+  border-radius: 14px;
+  background: rgba(22, 163, 74, 0.08);
+}
+
+.kd-wa-attach p {
+  margin: 0;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.kd-wa-attach .cs-btn {
+  text-decoration: none;
 }
 
 .kd-check-stack {

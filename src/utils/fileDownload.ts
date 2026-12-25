@@ -14,6 +14,8 @@ declare global {
       showNotification?: (title: string, body: string) => void;
       getDeviceModel?: () => string;
       shareBase64File?: (base64: string, fileName: string, mimeType: string) => void;
+      /** Opens WhatsApp or WhatsApp Business. False if neither is installed: the share sheet opens. */
+      shareToWhatsApp?: (base64: string, fileName: string, mimeType: string) => boolean;
       printBase64Pdf?: (base64: string, title: string) => void;
       /** Login link the app was started with, returned once */
       consumeAuthCallback?: () => string;
@@ -104,6 +106,46 @@ export async function shareFileBlob(
       return 'cancelled';
     }
     // Fall through to standard download on unsupported environments
+  }
+
+  saveDownloadedBlob(blob, filename);
+  return 'downloaded';
+}
+
+/**
+ * Sends a file to WhatsApp with as few steps as the device allows.
+ * - APK: opens WhatsApp on its chat list, with the file attached.
+ * - Phone browser: opens the share sheet. A website cannot choose the app itself.
+ * - Computer: downloads the file, because WhatsApp Web takes files only from the user.
+ */
+export async function sendFileToWhatsApp(
+  blob: Blob,
+  rawName: string,
+): Promise<'sent' | 'no-whatsapp' | 'downloaded' | 'cancelled' | 'tap-again'> {
+  const filename = toSafeFileName(rawName);
+  const type = blob.type || 'application/pdf';
+  const bridge = window.KlikDoAndroid;
+  if (bridge?.shareToWhatsApp) {
+    return bridge.shareToWhatsApp(await blobToBase64(blob), filename, type) ? 'sent' : 'no-whatsapp';
+  }
+  if (bridge?.shareBase64File) {
+    bridge.shareBase64File(await blobToBase64(blob), filename, type);
+    return 'sent';
+  }
+
+  // Only the file: with a text next to it, some phones send the text and drop the file
+  const data: ShareData = { files: [new File([blob], filename, { type })] };
+  const isPhone = window.matchMedia('(pointer: coarse)').matches;
+  if (isPhone && navigator.canShare?.(data)) {
+    try {
+      await navigator.share(data);
+      return 'sent';
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : '';
+      if (name === 'AbortError') return 'cancelled';
+      // Making a long PDF outlasts the tap that browsers ask for before they open the share sheet
+      if (name === 'NotAllowedError' && !navigator.userActivation?.isActive) return 'tap-again';
+    }
   }
 
   saveDownloadedBlob(blob, filename);

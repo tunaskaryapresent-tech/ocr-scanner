@@ -95,6 +95,7 @@ import {
   type DocumentSnapshot,
   type DocumentSummary,
 } from './utils/documentLibrary';
+import { suggestDocumentName } from './utils/documentName';
 import { useDriveBackup } from './utils/useDriveBackup';
 import {
   loadDefaultFilter,
@@ -1058,9 +1059,15 @@ export default function App() {
     removeStoredDocument(id);
   };
 
-  const handleOpenDocument = async (id: string) => {
+  const openShareSheet = (sharedPages: ScannedPage[]) => {
+    setDocTitle((title) => suggestDocumentName(title, sharedPages));
+    setIsShareOpen(true);
+  };
+
+  /** Opens a stored document. Returns its pages, or null if it could not be opened. */
+  const handleOpenDocument = async (id: string): Promise<ScannedPage[] | null> => {
     const summary = documents.find((d) => d.id === id);
-    if (!summary) return;
+    if (!summary) return null;
     try {
       const loaded = await openDocument(id);
       closeActiveDocument();
@@ -1072,9 +1079,21 @@ export default function App() {
       setDocumentId(id);
       setDocTitle(summary.title);
       setScreen('studio');
+      return loaded;
     } catch (err) {
       console.error('[klikdo-library] Open failed:', err);
       notify('Dokumen gagal dibuka. Coba lagi.');
+      return null;
+    }
+  };
+
+  const handleSendDocument = async (id?: string) => {
+    if (id) {
+      const loaded = await handleOpenDocument(id);
+      if (loaded) openShareSheet(loaded);
+    } else {
+      setScreen('studio');
+      openShareSheet(pages);
     }
   };
 
@@ -1457,6 +1476,7 @@ export default function App() {
                 onClearDocument={handleClearDocument}
                 onOpenDocument={(id) => void handleOpenDocument(id)}
                 onDeleteDocument={handleDeleteDocument}
+                onSendDocument={(id) => void handleSendDocument(id)}
                 onSelectHistory={handleSelectHistory}
                 onDeleteHistory={handleDeleteHistory}
                 onOpenCamera={() => openCamera(false)}
@@ -1551,7 +1571,7 @@ export default function App() {
           onOpenCamera={(batch) => openCamera(batch, true)}
           onAddFiles={(files) => void handleAddFiles(files, undefined, false, true)}
           onOpenOcr={() => setIsOcrOpen(true)}
-          onOpenShare={() => setIsShareOpen(true)}
+          onOpenShare={() => openShareSheet(pages)}
         />
       )}
 
