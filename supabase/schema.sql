@@ -155,3 +155,185 @@ revoke all on function public.settle_paid_transaction(text, integer, text, text,
   from public, anon, authenticated;
 grant execute on function public.settle_paid_transaction(text, integer, text, text, jsonb)
   to service_role;
+
+-- 6. Ajak Teman
+-- Teman yang diajak dan pengajaknya sama-sama mendapat hari Pro. Semua fungsi di sini hanya
+-- dipanggil backend; batas dan jumlah hari dikirim dari api/_lib/referral.ts.
+create table if not exists public.referral_codes (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  code text unique not null check (code ~ '^[A-Z2-9]{6}$'),
+  device_id text,
+  created_at timestamptz not null default now()
+);
+
+-- Satu baris per akun yang diajak. Baris ini tetap disimpan setelah hadiah diberikan, sehingga
+-- pembayaran di tabel transactions selalu bisa ditelusuri ke pengajaknya.
+create table if not exists public.referrals (
+  invitee_id uuid primary key references public.profiles(id) on delete cascade,
+  inviter_id uuid not null references public.profiles(id) on delete cascade,
+  device_id text unique not null,
+  created_at timestamptz not null default now(),
+  -- Saat teman menyimpan dokumen pertamanya; sejak itu pengajak berhak atas hadiah
+  active_at timestamptz,
+  inviter_rewarded_at timestamptz,
+  check (invitee_id <> inviter_id)
+);
+
+create index if not exists idx_referrals_inviter on public.referrals (inviter_id, inviter_rewarded_at);
+
+-- RLS aktif tanpa policy: tidak bisa dibaca langsung dari aplikasi
+alter table public.referral_codes enable row level security;
+alter table public.referrals enable row level security;
+
+create or replace function public.grant_pro_days(p_user uuid, p_days integer)
+returns void
+language sql
+security invoker
+set search_path = public
+as $$
+  update public.profiles set
+    plan = case when plan <> 'free' and pro_expires_at > now() then plan else 'monthly' end,
+    pro_expires_at = case when plan <> 'free' then greatest(coalesce(pro_expires_at, now()), now()) else now() end
+      + make_interval(days => p_days),
+    updated_at = now()
+  where id = p_user;
+$$;
+
+-- Memakai kode ajakan. Hasil: 'ok', atau alasan penolakan.
+create or replace function public.claim_referral(
+  p_invitee uuid,
+  p_code text,
+  p_device_id text,
+  p_days integer,
+  p_new_account_days integer
+)
+returns text
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_code public.referral_codes%rowtype;
+  v_invitee_created timestamptz;
+  v_inviter_created timestamptz;
+begin
+  select created_at into v_invitee_created
+    from public.profiles where id = p_invitee for no key update;
+  if not found then
+    raise exception 'profile % not found', p_invitee;
+  end if;
+
+  if exists (select 1 from public.referrals where invitee_id = p_invitee) then
+    return 'already_claimed';
+  end if;
+
+  select * into v_code from public.referral_codes where code = p_code;
+  if not found then
+    return 'unknown_code';
+  end if;
+  if v_code.user_id = p_invitee then
+    return 'own_code';
+  end if;
+
+  if v_invitee_created < now() - make_interval(days => p_new_account_days) then
+    return 'not_new';
+  end if;
+  -- Pengajak harus akun yang lebih lama, supaya dua akun tidak saling mengajak
+  select created_at into v_inviter_created from public.profiles where id = v_code.user_id;
+  if v_inviter_created >= v_invitee_created then
+    return 'not_new';
+  end if;
+
+  if v_code.device_id = p_device_id then
+    return 'device_used';
+  end if;
+  begin
+    insert into public.referrals (invitee_id, inviter_id, device_id)
+    values (p_invitee, v_code.user_id, p_device_id);
+  exception when unique_violation then
+    return 'device_used';
+  end;
+
+  perform public.grant_pro_days(p_invitee, p_days);
+  return 'ok';
+end;
+$$;
+
+-- Memberi hadiah pengajak untuk teman yang sudah aktif, paling banyak p_max_rewards per
+-- p_window_days hari. Sisanya tetap menunggu dan diberikan pada panggilan berikutnya.
+create or replace function public.settle_referral_rewards(
+  p_inviter uuid,
+  p_days integer,
+  p_max_rewards integer,
+  p_window_days integer
+)
+returns table (friends bigint, rewarded bigint)
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_recent integer;
+  v_granted integer;
+begin
+  -- Kunci profil pengajak, supaya dua panggilan bersamaan tidak melewati batas
+  perform 1 from public.profiles where id = p_inviter for no key update;
+
+  select count(*) into v_recent from public.referrals r
+    where r.inviter_id = p_inviter
+      and r.inviter_rewarded_at > now() - make_interval(days => p_window_days);
+
+  update public.referrals set inviter_rewarded_at = now()
+  where invitee_id in (
+    select r.invitee_id from public.referrals r
+    where r.inviter_id = p_inviter and r.active_at is not null and r.inviter_rewarded_at is null
+    order by r.active_at
+    limit greatest(p_max_rewards - v_recent, 0)
+  );
+  get diagnostics v_granted = row_count;
+  if v_granted > 0 then
+    perform public.grant_pro_days(p_inviter, p_days * v_granted);
+  end if;
+
+  return query select count(*), count(r.inviter_rewarded_at)
+    from public.referrals r where r.inviter_id = p_inviter;
+end;
+$$;
+
+-- Dipanggil saat pengguna menyimpan dokumen; hanya dokumen pertama teman yang diajak yang berpengaruh
+create or replace function public.mark_referral_active(
+  p_invitee uuid,
+  p_days integer,
+  p_max_rewards integer,
+  p_window_days integer
+)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_inviter uuid;
+begin
+  select inviter_id into v_inviter
+    from public.referrals where invitee_id = p_invitee and active_at is null;
+  if not found then
+    return;
+  end if;
+  -- Urutan kunci sama dengan settle_referral_rewards: profil pengajak dulu, baru referrals
+  perform 1 from public.profiles where id = v_inviter for no key update;
+  update public.referrals set active_at = now() where invitee_id = p_invitee and active_at is null;
+  perform public.settle_referral_rewards(v_inviter, p_days, p_max_rewards, p_window_days);
+end;
+$$;
+
+revoke all on table public.referral_codes, public.referrals from anon, authenticated;
+grant select, insert, update, delete on table public.referral_codes, public.referrals to service_role;
+revoke all on function public.grant_pro_days(uuid, integer) from public, anon, authenticated;
+revoke all on function public.claim_referral(uuid, text, text, integer, integer) from public, anon, authenticated;
+revoke all on function public.settle_referral_rewards(uuid, integer, integer, integer) from public, anon, authenticated;
+revoke all on function public.mark_referral_active(uuid, integer, integer, integer) from public, anon, authenticated;
+grant execute on function public.grant_pro_days(uuid, integer) to service_role;
+grant execute on function public.claim_referral(uuid, text, text, integer, integer) to service_role;
+grant execute on function public.settle_referral_rewards(uuid, integer, integer, integer) to service_role;
+grant execute on function public.mark_referral_active(uuid, integer, integer, integer) to service_role;

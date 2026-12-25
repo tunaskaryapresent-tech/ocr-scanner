@@ -1,5 +1,11 @@
 import { BookOpen, FileCheck, ShieldCheck, X } from 'lucide-react';
 import { FREE_MONTHLY_LIMIT, PAYMENT_CONFIG, formatRupiah } from '../utils/licenseManager';
+import {
+  REFERRAL_DAYS,
+  REFERRAL_MAX_REWARDS,
+  REFERRAL_NEW_ACCOUNT_DAYS,
+  REFERRAL_WINDOW_DAYS,
+} from '../utils/referral';
 import { MAX_HISTORY_ITEMS } from '../utils/storage';
 
 const LEGAL_LAST_UPDATED = '25 Desember 2026';
@@ -88,7 +94,10 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 dengan Google, server KlikDo (database Supabase di Singapura) menyimpan nama, email,
                 foto profil, paket dan masa aktif Pro, jumlah ekspor bulanan, model perangkat, serta
                 waktu daftar dan terakhir aktif. Data ini dipakai untuk mengelola akun dan paket Pro,
-                dan dapat dilihat oleh admin KlikDo.
+                dan dapat dilihat oleh admin KlikDo. Jika Anda memakai Ajak Teman, server juga
+                menyimpan kode ajakan, akun yang mengajak dan diajak, waktunya, serta ID perangkat
+                (KD-XXXXXX) untuk mencegah penyalahgunaan. Pengajak hanya melihat jumlah teman,
+                bukan nama atau email mereka.
               </p>
               <p>
                 <strong>5. Data Pembayaran:</strong> Saat Anda membuat QRIS, nama, email, dan detail
@@ -154,6 +163,14 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
               <p>
                 <strong>6. Tanggung Jawab Pengguna:</strong> Pengguna bertanggung jawab penuh atas
                 isi dokumen yang dipindai dan disunting menggunakan aplikasi KlikDo.
+              </p>
+              <p>
+                <strong>7. Ajak Teman:</strong> Akun baru yang memakai kode ajakan dalam{' '}
+                {REFERRAL_NEW_ACCOUNT_DAYS} hari sejak daftar mendapat Pro {REFERRAL_DAYS} hari.
+                Pengajak mendapat {REFERRAL_DAYS} hari setelah teman itu menyimpan dokumen
+                pertamanya, paling banyak {REFERRAL_MAX_REWARDS} hadiah per {REFERRAL_WINDOW_DAYS}{' '}
+                hari. Satu akun dan satu perangkat hanya bisa diajak sekali. Hadiah tidak dapat
+                diuangkan, dan dapat dibatalkan jika didapat dengan akun palsu.
               </p>
               <p>Terakhir diperbarui: {LEGAL_LAST_UPDATED}</p>
             </>

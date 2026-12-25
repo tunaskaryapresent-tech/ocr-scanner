@@ -93,7 +93,7 @@ export interface AdminOverviewData {
   };
 }
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getAccessToken();
   if (!token) {
     throw new Error('Silakan login dengan akun Google terlebih dahulu.');

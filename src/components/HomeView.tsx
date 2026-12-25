@@ -3,6 +3,7 @@ import type { DragEvent } from 'react';
 import {
   ChevronRight,
   FileSpreadsheet,
+  Gift,
   History,
   Image as ImageIcon,
   Layers,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
 import type { LicenseStatus, MonthlyUsage } from '../utils/licenseManager';
+import { REFERRAL_DAYS } from '../utils/referral';
 import { BrandLogo } from './BrandLogo';
 
 interface HomeViewProps {
@@ -28,6 +30,7 @@ interface HomeViewProps {
   onOpenFilesTab: () => void;
   onOpenUpgradeModal: () => void;
   onOpenSettingsTab: () => void;
+  onOpenInvite: () => void;
   onResumeDocument: () => void;
 }
 
@@ -44,6 +47,7 @@ export function HomeView({
   onOpenFilesTab,
   onOpenUpgradeModal,
   onOpenSettingsTab,
+  onOpenInvite,
   onResumeDocument,
 }: HomeViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -246,6 +250,17 @@ export function HomeView({
           </div>
         </button>
       </section>
+
+      <button type="button" className="kd-invite-bar" onClick={onOpenInvite}>
+        <span className="kd-f-icon icon-blue">
+          <Gift size={21} />
+        </span>
+        <div>
+          <strong>Ajak Teman</strong>
+          <span>Sama-sama dapat {REFERRAL_DAYS} hari Pro gratis</span>
+        </div>
+        <ChevronRight size={18} />
+      </button>
 
       {isDragging && (
         <div className="kd-drop-overlay" aria-hidden="true">

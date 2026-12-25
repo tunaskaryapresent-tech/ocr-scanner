@@ -18,6 +18,7 @@ import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
 import { IdCardSheet } from './components/IdCardSheet';
+import { InviteSheet } from './components/InviteSheet';
 import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
 import { OcrSheet } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
@@ -83,6 +84,7 @@ import {
   signOutGoogle,
   supabase,
 } from './utils/supabaseClient';
+import { captureInviteLink, claimPendingInvite, loadPendingInvite } from './utils/referral';
 import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
 import {
   clearDocuments,
@@ -188,11 +190,16 @@ export default function App() {
   const [welcomeDone, setWelcomeDone] = useState<boolean>(
     () => loadWelcomeDone() || hasStoredSession(),
   );
-  // Two Pro pictures for new users, once per device
-  const [proPromoOpen, setProPromoOpen] = useState(false);
   const [returnedFromGoogle] = useState<boolean>(() =>
     new URLSearchParams(window.location.search).has('code'),
   );
+  // Opened through a friend's link: new devices see the gift on the first screen, others in the sheet
+  const [isInvited] = useState<boolean>(() => captureInviteLink() || loadPendingInvite() !== null);
+  const [isInviteOpen, setIsInviteOpen] = useState<boolean>(
+    () => isInvited && !returnedFromGoogle && loadWelcomeDone() && !hasStoredSession(),
+  );
+  // Two Pro pictures for new users, once per device
+  const [proPromoOpen, setProPromoOpen] = useState(false);
   const [license, setLicense] = useState<LicenseStatus>(() => loadCachedLicense());
   const [usage, setUsage] = useState<MonthlyUsage>(() => getMonthlyUsage());
   const [upgradeModal, setUpgradeModal] = useState<{
@@ -313,6 +320,10 @@ export default function App() {
         clearCachedLicense();
         return;
       }
+      await claimPendingInvite(deviceId, (outcome) => {
+        notify(outcome.message);
+        if (outcome.ok) setIsInviteOpen(false);
+      });
       const me = await fetchMyAccount(`${deviceInfo.modelHint} (${deviceInfo.runtime})`);
       setAuthUser(me.user);
       setDriveBackupReady(Boolean(me.driveBackupReady));
@@ -361,7 +372,7 @@ export default function App() {
     } finally {
       setAuthLoading(false);
     }
-  }, [deviceInfo.modelHint, deviceInfo.runtime]);
+  }, [deviceId, deviceInfo.modelHint, deviceInfo.runtime, notify]);
 
   useEffect(() => {
     void syncCloudAccount();
@@ -622,6 +633,7 @@ export default function App() {
   useBackButton(isOcrOpen, () => setIsOcrOpen(false));
   useBackButton(isShareOpen, () => setIsShareOpen(false));
   useBackButton(upgradeModal.isOpen, () => setUpgradeModal((prev) => ({ ...prev, isOpen: false })));
+  useBackButton(isInviteOpen, () => setIsInviteOpen(false));
   useBackButton(legalDoc !== null, () => setLegalDoc(null));
 
   useEffect(() => {
@@ -1325,6 +1337,7 @@ export default function App() {
       {screen === 'main' && !welcomeDone && (
         <WelcomeView
           authBusy={authBusy || (returnedFromGoogle && authLoading)}
+          isInvited={isInvited}
           onSignInGoogle={() => void handleSignInGoogle()}
           onContinueAsGuest={() => {
             if (!loadProPromoSeen()) setProPromoOpen(true);
@@ -1447,6 +1460,7 @@ export default function App() {
                 onOpenFilesTab={() => setActiveTab('files')}
                 onOpenUpgradeModal={() => openUpgradeModal()}
                 onOpenSettingsTab={() => setActiveTab('settings')}
+                onOpenInvite={() => setIsInviteOpen(true)}
                 onResumeDocument={() => setScreen('studio')}
               />
             )}
@@ -1500,6 +1514,7 @@ export default function App() {
                 onSignInGoogle={() => void handleSignInGoogle()}
                 onSignOut={() => void handleSignOutGoogle()}
                 onOpenAdminPortal={navigateToAdmin}
+                onOpenInvite={() => setIsInviteOpen(true)}
                 onOpenLegalDoc={setLegalDoc}
                 onToggleNotifications={() => void handleToggleNotifications()}
                 onTestNotification={handleTestNotification}
@@ -1665,6 +1680,20 @@ export default function App() {
           saveCachedLicense(next);
         }}
         onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
+        onNotify={notify}
+      />
+
+      <InviteSheet
+        isOpen={isInviteOpen}
+        authUser={authUser}
+        authBusy={authBusy}
+        deviceId={deviceId}
+        onSignInGoogle={() => void handleSignInGoogle()}
+        onLicenseChanged={(next) => {
+          setLicense(next);
+          saveCachedLicense(next);
+        }}
+        onClose={() => setIsInviteOpen(false)}
         onNotify={notify}
       />
 
