@@ -49,11 +49,12 @@ Lalu klik **Redeploy** di Vercel!
 Tambahkan `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` di **GitHub Repo → Settings → Secrets and variables → Actions**, lalu jalankan ulang workflow **Build KlikDo Android APK** agar fitur Login Google + Midtrans QRIS juga aktif di dalam APK.
 
 ## 5. Aktifkan Backup Google Drive (fitur Pro)
-Dokumen dikirim langsung dari perangkat ke Google Drive pengguna, tidak lewat server KlikDo atau Supabase. Menu backup baru muncul setelah langkah 3.
+Dokumen dikirim langsung dari perangkat ke Google Drive pengguna, tidak lewat server KlikDo atau Supabase. Menu backup baru muncul setelah langkah 4.
 
 1. Di project Google Cloud yang sama dengan login Google, buka [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) → **Enable**.
-2. Buka [Google Auth Platform → Audience](https://console.cloud.google.com/auth/audience). Jika statusnya **Testing**, klik **Publish app**. Dalam mode Testing hanya pengguna uji yang bisa menghubungkan Drive, dan izinnya habis setelah 7 hari. Izin yang dipakai (`drive.file`) termasuk non-sensitif menurut Google.
-3. Di Vercel, tambahkan `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` (sama dengan yang diisi di Supabase **Authentication → Providers → Google**), lalu **Redeploy**.
+2. Buka [Google Auth Platform → Branding](https://console.cloud.google.com/auth/branding) dan isi: Authorized domain `ocr-scanner-rho.vercel.app` (biarkan domain Supabase yang sudah ada), Home page `https://ocr-scanner-rho.vercel.app`, Privacy policy `https://ocr-scanner-rho.vercel.app/privasi`, Terms of service `https://ocr-scanner-rho.vercel.app/syarat`, dan email kontak. Tanpa ini tombol **Publish app** tidak bisa diklik.
+3. Buka [Google Auth Platform → Audience](https://console.cloud.google.com/auth/audience). Jika statusnya **Testing**, klik **Publish app**. Dalam mode Testing hanya pengguna uji yang bisa menghubungkan Drive, dan izinnya habis setelah 7 hari. Izin yang dipakai (`drive.file`) termasuk non-sensitif menurut Google.
+4. Di Vercel, tambahkan `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` (sama dengan yang diisi di Supabase **Authentication → Providers → Google**), lalu **Redeploy**.
 
 ## 6. Aktifkan Kirim ke Perangkat (HP dan Windows)
 File dikirim langsung antar perangkat (WebRTC). Supabase Realtime hanya menunjukkan perangkat yang online dan meneruskan data sambungan.

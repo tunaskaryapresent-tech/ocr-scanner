@@ -3777,6 +3777,48 @@ button:active:not(:disabled) {
   color: var(--text);
 }
 
+.kd-legal-page {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+}
+
+.kd-legal-page-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 800;
+  text-decoration: none;
+  color: var(--text);
+}
+
+.kd-legal-page h1 {
+  margin: 1.5rem 0 0.25rem;
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+
+.kd-legal-page-subtitle {
+  margin: 0 0 1.25rem;
+  color: var(--text-muted);
+}
+
+.kd-legal-page .kd-legal-body {
+  font-size: 0.94rem;
+}
+
+.kd-legal-page-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-top: 1.75rem;
+}
+
+.kd-legal-page-links a {
+  font-weight: 700;
+  color: var(--kd-blue);
+}
+
 /* === INTERACTIVE 4-CORNER CROP EDITOR === */
 .kd-crop-overlay {
   position: fixed;
@@ -5731,13 +5773,20 @@ button:active:not(:disabled) {
   gap: 0.5rem;
 }
 
-.kd-welcome-legal button {
+.kd-welcome-legal a {
   padding: 0.4rem 0;
-  border: none;
-  background: none;
   font-weight: 700;
+  text-decoration: none;
   color: var(--kd-blue);
-  cursor: pointer;
+}
+
+.kd-welcome-about {
+  max-width: 20rem;
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-muted);
 }
 
 .kd-welcome .kd-splash-tagline {

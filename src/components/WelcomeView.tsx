@@ -1,7 +1,9 @@
+import type { MouseEvent } from 'react';
 import { Gift } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { GoogleLogoSvg } from './UpgradeProModal';
 import type { LegalDocKind } from './LegalHelpModal';
+import { LEGAL_PATHS } from './LegalText';
 import { FREE_MONTHLY_LIMIT } from '../utils/licenseManager';
 import { REFERRAL_DAYS } from '../utils/referral';
 
@@ -22,6 +24,12 @@ export function WelcomeView({
   onContinueAsGuest,
   onOpenLegal,
 }: WelcomeViewProps) {
+  // Real links, because Google checks that the home page links to the privacy policy
+  const openLegal = (event: MouseEvent, kind: LegalDocKind) => {
+    event.preventDefault();
+    onOpenLegal(kind);
+  };
+
   return (
     <main className="kd-welcome">
       <div className="kd-welcome-brand">
@@ -32,6 +40,9 @@ export function WelcomeView({
           Klik<strong>Do</strong>
         </h1>
         <p className="kd-splash-tagline">Scan. Save. Organize.</p>
+        <p className="kd-welcome-about">
+          Scan dokumen dengan kamera HP, baca teksnya, lalu simpan jadi PDF, Word, atau Excel.
+        </p>
       </div>
 
       <div className="kd-welcome-actions">
@@ -61,13 +72,13 @@ export function WelcomeView({
           diperlukan untuk KlikDo Pro, dan Anda bisa masuk kapan saja lewat Pengaturan.
         </p>
         <p className="kd-welcome-legal">
-          <button type="button" onClick={() => onOpenLegal('terms')}>
+          <a href={LEGAL_PATHS.terms} onClick={(e) => openLegal(e, 'terms')}>
             Syarat &amp; Ketentuan
-          </button>
+          </a>
           <span aria-hidden="true">·</span>
-          <button type="button" onClick={() => onOpenLegal('privacy')}>
+          <a href={LEGAL_PATHS.privacy} onClick={(e) => openLegal(e, 'privacy')}>
             Kebijakan Privasi
-          </button>
+          </a>
         </p>
       </div>
     </main>

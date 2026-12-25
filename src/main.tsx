@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { LegalPage, legalKindFromPath } from './components/LegalPage';
 import './index.css';
 
 if (
@@ -25,8 +26,10 @@ window.addEventListener('vite:preloadError', () => {
   window.location.reload();
 });
 
+const legalKind = legalKindFromPath(window.location.pathname);
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {legalKind ? <LegalPage kind={legalKind} /> : <App />}
   </StrictMode>,
 );
