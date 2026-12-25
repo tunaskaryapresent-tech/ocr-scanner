@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Download, FolderSync, Loader2, Printer, RefreshCw, X } from 'lucide-react';
+import { Check, Download, FolderSync, Loader2, Monitor, Printer, RefreshCw, X } from 'lucide-react';
 import { useBackButton } from '../utils/backButton';
+import { PAYMENT_CONFIG, formatIndonesianDate, formatRupiah } from '../utils/licenseManager';
 import {
   WINDOWS_APP_URL,
   fileFromBase64,
@@ -10,6 +11,7 @@ import {
   type MachineScanner,
   type MachineScanSettings,
 } from '../utils/windowsApp';
+import { registerThisComputer, releaseComputer, type WindowsDevice } from '../utils/windowsDevices';
 
 interface MachineScanSheetProps {
   /** Title of the open document, if new pages can be added to it */
@@ -73,7 +75,9 @@ function DownloadPanel({ onClose }: { onClose: () => void }) {
           <span>Unduh untuk Windows</span>
         </a>
         <p className="kd-machine-note">
-          Untuk Windows 10 dan 11. Unduhannya gratis, scan dari mesin memerlukan KlikDo Pro.
+          Untuk Windows 10 dan 11. Unduhannya gratis, scan dari mesin memerlukan paket Pro Windows (
+          {formatRupiah(PAYMENT_CONFIG.windowsMonthlyPrice)}/bulan, {PAYMENT_CONFIG.windowsMaxComputers}{' '}
+          komputer).
         </p>
       </div>
     </div>
@@ -88,6 +92,9 @@ function ScanPanel({ openDocTitle, onScanned, onClose, onNotify }: MachineScanSh
   const [isStopping, setIsStopping] = useState(false);
   const [pageCount, setPageCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
+  /** Set when the account's places are taken by these other computers */
+  const [otherComputers, setOtherComputers] = useState<WindowsDevice[] | null>(null);
   const [addToOpen, setAddToOpen] = useState(false);
   const [folder, setFolder] = useState<{ path: string | null; scanSnapPath: string | null }>({
     path: null,
@@ -161,8 +168,26 @@ function ScanPanel({ openDocTitle, onScanned, onClose, onNotify }: MachineScanSh
     sendToWindows({ type: 'findScanners' });
   };
 
-  const start = () => {
-    if (!chosen) return;
+  const start = async () => {
+    if (!chosen || isChecking) return;
+    setError(null);
+    setIsChecking(true);
+    try {
+      const answer = await registerThisComputer();
+      if (answer.result === 'full') {
+        setOtherComputers(answer.devices);
+        return;
+      }
+      if (answer.result === 'no_plan') {
+        setError('Paket Pro Windows di akun ini tidak aktif.');
+        return;
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Komputer ini belum bisa diperiksa. Coba lagi.');
+      return;
+    } finally {
+      setIsChecking(false);
+    }
     change({ scannerId: chosen.id });
     pagesRef.current = [];
     setPageCount(0);
@@ -170,6 +195,58 @@ function ScanPanel({ openDocTitle, onScanned, onClose, onNotify }: MachineScanSh
     setIsScanning(true);
     sendToWindows({ type: 'scan', ...settings, scannerId: chosen.id });
   };
+
+  const replaceComputer = async (id: string) => {
+    setIsChecking(true);
+    setError(null);
+    try {
+      await releaseComputer(id);
+      setOtherComputers(null);
+      onNotify('Komputer lama dilepas. Tekan Mulai Scan untuk memakai komputer ini.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Komputer belum bisa dilepas. Coba lagi.');
+    } finally {
+      setIsChecking(false);
+    }
+  };
+
+  if (otherComputers) {
+    return (
+      <div className="cs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Ganti komputer">
+        <div className="cs-sheet">
+          <SheetHead subtitle={`Paket ini untuk ${PAYMENT_CONFIG.windowsMaxComputers} komputer`} onClose={close} />
+          <p className="kd-machine-note">
+            Paket Anda sudah dipakai di komputer lain. Lepas salah satu untuk scan di komputer ini.
+            ID setiap komputer ada di menu Pengaturan.
+          </p>
+          <div className="kd-machine-list">
+            {otherComputers.map((c) => (
+              <div key={c.id} className="kd-machine-item">
+                <Monitor size={18} />
+                <span>
+                  {c.id}
+                  <small>Terakhir dipakai {formatIndonesianDate(Date.parse(c.lastUsedAt))}</small>
+                </span>
+                <button
+                  type="button"
+                  className="cs-btn cs-btn-secondary cs-btn-sm"
+                  disabled={isChecking}
+                  onClick={() => void replaceComputer(c.id)}
+                >
+                  Lepas
+                </button>
+              </div>
+            ))}
+          </div>
+          {error && (
+            <p className="kd-machine-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="cs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Scan dari Mesin">
@@ -314,8 +391,11 @@ function ScanPanel({ openDocTitle, onScanned, onClose, onNotify }: MachineScanSh
                   </p>
                 )}
 
-                <button type="button" className="kd-save-primary-btn" onClick={start}>
-                  <Printer size={16} />
+                <button type="button" className="kd-save-primary-btn"
+                  disabled={isChecking}
+                  onClick={() => void start()}
+                >
+                  {isChecking ? <Loader2 size={16} className="kd-spin" /> : <Printer size={16} />}
                   <span>Mulai Scan</span>
                 </button>
               </>

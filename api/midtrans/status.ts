@@ -1,5 +1,5 @@
 import {
-  computeEffectivePlan,
+  buildLicense,
   fetchProfile,
   jsonResponse,
   optionsResponse,
@@ -52,17 +52,12 @@ export async function GET(req: Request): Promise<Response> {
       latestProfile = (await fetchProfile(auth.supabase, tx.user_id)) || latestProfile;
     }
 
-    const effective = computeEffectivePlan(latestProfile);
     return jsonResponse({
       orderId: tx.order_id,
       status: finalStatus,
       plan: tx.plan,
       amount: tx.amount,
-      license: {
-        isPro: effective.isPro,
-        plan: effective.plan,
-        expiresAt: effective.expiresAtMs,
-      },
+      license: buildLicense(latestProfile, auth.isAdmin),
     });
   } catch (err) {
     console.error('[api/midtrans/status] GET error:', err);

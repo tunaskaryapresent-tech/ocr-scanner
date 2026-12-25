@@ -7,6 +7,8 @@ import {
   FileSpreadsheet,
   Infinity as InfinityIcon,
   Loader2,
+  Monitor,
+  Printer,
   QrCode,
   RefreshCw,
   ScanText,
@@ -25,11 +27,13 @@ import {
 import {
   FREE_MONTHLY_LIMIT,
   PAYMENT_CONFIG,
-  formatIndonesianDate,
+  formatActiveUntil,
+  formatOrderLabel,
   formatPlanLabel,
   formatRupiah,
   type LicenseStatus,
   type MonthlyUsage,
+  type PlanTier,
   type ProPlanType,
 } from '../utils/licenseManager';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
@@ -37,6 +41,8 @@ import { isSupabaseConfigured } from '../utils/supabaseClient';
 interface UpgradeProModalProps {
   isOpen: boolean;
   reason?: string | null;
+  /** The plan to show first */
+  initialTier: PlanTier;
   authUser: KlikDoAuthUser | null;
   authBusy?: boolean;
   license: LicenseStatus;
@@ -80,6 +86,7 @@ function formatCountdown(expiresAtIso: string, nowMs: number): string {
 export function UpgradeProModal({
   isOpen,
   reason,
+  initialTier,
   authUser,
   authBusy = false,
   license,
@@ -90,6 +97,7 @@ export function UpgradeProModal({
   onNotify,
 }: UpgradeProModalProps) {
   const [selectedPlan, setSelectedPlan] = useState<ProPlanType>('yearly');
+  const [tier, setTier] = useState<PlanTier>(initialTier);
   const [creatingQr, setCreatingQr] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [activeOrder, setActiveOrder] = useState<QrisOrderData | null>(null);
@@ -107,6 +115,12 @@ export function UpgradeProModal({
     }
   }, [isOpen, orderStatus]);
 
+  // Someone who already has Pro Windows most likely wants to extend it
+  const hasWindowsPlan = license.windowsExpiresAt !== null;
+  useEffect(() => {
+    if (isOpen) setTier(hasWindowsPlan ? 'windows' : initialTier);
+  }, [isOpen, initialTier, hasWindowsPlan]);
+
   const pollStatus = useCallback(
     async (orderId: string, manual = false) => {
       if (manual) setCheckingStatus(true);
@@ -115,9 +129,8 @@ export function UpgradeProModal({
         if (res.status === 'paid') {
           setOrderStatus('paid');
           onLicenseActivated(res.license);
-          const planName = res.plan === 'yearly' ? 'Tahunan' : 'Bulanan';
           onNotify(
-            `Pembayaran QRIS diterima! KlikDo Pro ${planName} aktif otomatis.`,
+            `Pembayaran QRIS diterima! KlikDo ${formatOrderLabel(res.plan)} aktif otomatis.`,
             'KlikDo Pro Aktif Otomatis',
           );
         } else if (res.status === 'expired' || res.status === 'cancelled') {
@@ -158,14 +171,19 @@ export function UpgradeProModal({
 
   if (!isOpen) return null;
 
-  const selectedPrice =
-    selectedPlan === 'yearly' ? PAYMENT_CONFIG.yearlyPrice : PAYMENT_CONFIG.monthlyPrice;
+  const isWindowsTier = tier === 'windows';
+  const monthlyPrice = isWindowsTier ? PAYMENT_CONFIG.windowsMonthlyPrice : PAYMENT_CONFIG.monthlyPrice;
+  const yearlyPrice = isWindowsTier ? PAYMENT_CONFIG.windowsYearlyPrice : PAYMENT_CONFIG.yearlyPrice;
+  const selectedPrice = selectedPlan === 'yearly' ? yearlyPrice : monthlyPrice;
+  const planName = isWindowsTier ? 'KlikDo Pro Windows' : 'KlikDo Pro';
 
   const handleCreateQris = async () => {
     setErrorMsg(null);
     setCreatingQr(true);
     try {
-      const order = await createMidtransQrisOrder(selectedPlan);
+      const order = await createMidtransQrisOrder(
+        isWindowsTier ? `windows_${selectedPlan}` : selectedPlan,
+      );
       setActiveOrder(order);
       setOrderStatus('pending');
       setNowMs(Date.now());
@@ -199,9 +217,7 @@ export function UpgradeProModal({
               <h3>KlikDo Pro</h3>
               <p>
                 {license.isPro
-                  ? `${formatPlanLabel(license.plan)} • Aktif s/d ${
-                      license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'
-                    }`
+                  ? `${formatPlanLabel(license)} • Aktif s/d ${formatActiveUntil(license)}`
                   : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini`}
               </p>
             </div>
@@ -212,7 +228,7 @@ export function UpgradeProModal({
           </button>
         </div>
 
-        {reason && !license.isPro && !activeOrder && (
+        {reason && !activeOrder && (
           <div className="kd-pro-reason-banner">
             <Sparkles size={15} />
             <span>{reason}</span>
@@ -229,7 +245,7 @@ export function UpgradeProModal({
               <h4>Pembayaran QRIS Berhasil!</h4>
               <p>
                 <strong>
-                  KlikDo Pro {activeOrder.plan === 'yearly' ? 'Tahunan (365 Hari)' : 'Bulanan (30 Hari)'}
+                  KlikDo {formatOrderLabel(activeOrder.plan)} ({activeOrder.days} Hari)
                 </strong>{' '}
                 sudah aktif otomatis di akun Google Anda tanpa perlu memasukkan kode apa pun.
               </p>
@@ -267,7 +283,7 @@ export function UpgradeProModal({
               <div className="kd-qris-amount-row">
                 <div>
                   <small>
-                    KlikDo Pro {activeOrder.plan === 'yearly' ? 'Tahunan (365 Hari)' : 'Bulanan (30 Hari)'}
+                    KlikDo {formatOrderLabel(activeOrder.plan)} ({activeOrder.days} Hari)
                   </small>
                   <strong>{formatRupiah(activeOrder.amount)}</strong>
                 </div>
@@ -366,13 +382,37 @@ export function UpgradeProModal({
                 <div className="kd-pro-active-box">
                   <ShieldCheck size={20} />
                   <div>
-                    <strong>KlikDo {formatPlanLabel(license.plan)} Aktif</strong>
+                    <strong>KlikDo {formatPlanLabel(license)} Aktif</strong>
                     <span>
-                      Berlaku s/d {license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}.
-                      Anda dapat memperpanjang kapan saja (masa aktif otomatis ditambah).
+                      Berlaku s/d {formatActiveUntil(license)}.{' '}
+                      {isWindowsTier && !hasWindowsPlan
+                        ? 'Paket Pro Windows langsung aktif, dan sisa masa Pro tidak hangus.'
+                        : 'Anda dapat memperpanjang kapan saja (masa aktif otomatis ditambah).'}
                     </span>
                   </div>
                 </div>
+              )}
+
+              <div className="cs-conv-tabs kd-plan-tabs" role="tablist" aria-label="Pilih paket">
+                {(['pro', 'windows'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="tab"
+                    aria-selected={tier === t}
+                    className={`cs-conv-tab ${tier === t ? 'active' : ''}`}
+                    onClick={() => setTier(t)}
+                  >
+                    {t === 'windows' ? <Monitor size={15} /> : <Zap size={15} />}
+                    <span>{t === 'windows' ? 'Pro Windows' : 'Pro'}</span>
+                  </button>
+                ))}
+              </div>
+              {isWindowsTier && (
+                <p className="kd-machine-note">
+                  Semua fitur Pro, ditambah scan langsung dari mesin scanner di{' '}
+                  {PAYMENT_CONFIG.windowsMaxComputers} komputer Windows.
+                </p>
               )}
 
               <div className="kd-plan-cards">
@@ -386,7 +426,7 @@ export function UpgradeProModal({
                     <span className="kd-plan-tag">30 Hari</span>
                   </div>
                   <div className="kd-plan-price">
-                    {formatRupiah(PAYMENT_CONFIG.monthlyPrice)}
+                    {formatRupiah(monthlyPrice)}
                   </div>
                   <span className="kd-plan-desc">Bayar fleksibel per bulan</span>
                 </button>
@@ -401,13 +441,25 @@ export function UpgradeProModal({
                     <span className="kd-plan-tag best">HEMAT 17%</span>
                   </div>
                   <div className="kd-plan-price">
-                    {formatRupiah(PAYMENT_CONFIG.yearlyPrice)}
+                    {formatRupiah(yearlyPrice)}
                   </div>
-                  <span className="kd-plan-desc">Rp 8.250/bln • 365 hari penuh</span>
+                  <span className="kd-plan-desc">{formatRupiah(yearlyPrice / 12)}/bln • 365 hari penuh</span>
                 </button>
               </div>
 
               <div className="kd-pro-benefit-grid">
+                {isWindowsTier && (
+                  <>
+                    <div className="kd-pro-benefit-chip">
+                      <Printer size={15} />
+                      <span>Scan dari Mesin</span>
+                    </div>
+                    <div className="kd-pro-benefit-chip">
+                      <Monitor size={15} />
+                      <span>{PAYMENT_CONFIG.windowsMaxComputers} Komputer Windows</span>
+                    </div>
+                  </>
+                )}
                 <div className="kd-pro-benefit-chip">
                   <InfinityIcon size={15} />
                   <span>Tanpa Batas & HD</span>
@@ -447,7 +499,7 @@ export function UpgradeProModal({
                     <span className="kd-pay-nominal">{formatRupiah(selectedPrice)}</span>
                   </div>
                   <p className="kd-qris-setup-note">
-                    Masuk dengan akun Google agar paket KlikDo Pro langsung aktif otomatis setelah scan QRIS dan tersinkron di Web maupun APK Android.
+                    Masuk dengan akun Google agar paket {planName} langsung aktif otomatis setelah scan QRIS dan tersinkron di Web maupun APK Android.
                   </p>
                   <button
                     type="button"

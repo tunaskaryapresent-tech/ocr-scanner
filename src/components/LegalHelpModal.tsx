@@ -99,7 +99,8 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 waktu daftar dan terakhir aktif. Data ini dipakai untuk mengelola akun dan paket Pro,
                 dan dapat dilihat oleh admin KlikDo. Jika Anda memakai Ajak Teman, server juga
                 menyimpan kode ajakan, akun yang mengajak dan diajak, waktunya, serta ID perangkat
-                (KD-XXXXXX) untuk mencegah penyalahgunaan. Pengajak hanya melihat jumlah teman,
+                (KD-XXXXXX) untuk mencegah penyalahgunaan. Untuk paket Pro Windows, server menyimpan ID
+                perangkat komputer yang memakai Scan dari Mesin dan waktu terakhir dipakai. Pengajak hanya melihat jumlah teman,
                 bukan nama atau email mereka.
               </p>
               <p>
@@ -149,7 +150,14 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 {formatRupiah(PAYMENT_CONFIG.monthlyPrice)} berlaku {PAYMENT_CONFIG.monthlyDays} hari
                 dan paket Tahunan {formatRupiah(PAYMENT_CONFIG.yearlyPrice)} berlaku{' '}
                 {PAYMENT_CONFIG.yearlyDays} hari. Pro membuka ekspor HD tanpa batas dan tanpa
-                watermark, ekspor Word/Excel, Hapus Coretan, serta semua alat PDF.
+                watermark, ekspor Word/Excel, Hapus Coretan, serta semua alat PDF. Paket Pro Windows{' '}
+                {formatRupiah(PAYMENT_CONFIG.windowsMonthlyPrice)} per {PAYMENT_CONFIG.monthlyDays}{' '}
+                hari atau {formatRupiah(PAYMENT_CONFIG.windowsYearlyPrice)} per{' '}
+                {PAYMENT_CONFIG.yearlyDays} hari berisi semua fitur Pro, ditambah Scan dari Mesin dan
+                Folder Otomatis di KlikDo untuk Windows. Scan dari mesin dapat dipakai di{' '}
+                {PAYMENT_CONFIG.windowsMaxComputers} komputer per akun, dan komputer lama dapat
+                dilepas untuk diganti. Jika Anda membelinya saat Pro masih aktif, sisa masa Pro tetap
+                ditambahkan.
               </p>
               <p>
                 <strong>3. Pembayaran & Aktivasi:</strong> Pro memerlukan login Google dan dibayar
@@ -175,7 +183,7 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
               <p>
                 <strong>7. Ajak Teman:</strong> Akun baru yang memakai kode ajakan dalam{' '}
                 {REFERRAL_NEW_ACCOUNT_DAYS} hari sejak daftar mendapat Pro {REFERRAL_DAYS} hari.
-                Pengajak mendapat {REFERRAL_DAYS} hari setelah teman itu menyimpan dokumen
+                Hari Pro ini tidak termasuk Scan dari Mesin. Pengajak mendapat {REFERRAL_DAYS} hari setelah teman itu menyimpan dokumen
                 pertamanya, paling banyak {REFERRAL_MAX_REWARDS} hadiah per {REFERRAL_WINDOW_DAYS}{' '}
                 hari. Satu akun dan satu perangkat hanya bisa diajak sekali. Hadiah tidak dapat
                 diuangkan, dan dapat dibatalkan jika didapat dengan akun palsu.

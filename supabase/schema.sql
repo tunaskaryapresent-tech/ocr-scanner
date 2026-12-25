@@ -14,6 +14,8 @@ create table if not exists public.profiles (
   role text not null default 'user' check (role in ('user', 'admin')),
   plan text not null default 'free' check (plan in ('free', 'monthly', 'yearly')),
   pro_expires_at timestamptz,
+  -- Paket Pro Windows: scan dari mesin aktif sampai waktu ini (tidak pernah melewati pro_expires_at)
+  windows_expires_at timestamptz,
   monthly_exports integer not null default 0,
   export_month text,
   device_info text,
@@ -32,7 +34,7 @@ create table if not exists public.transactions (
   order_id text unique not null,
   user_id uuid not null references public.profiles(id) on delete cascade,
   user_email text not null,
-  plan text not null check (plan in ('monthly', 'yearly')),
+  plan text not null check (plan in ('monthly', 'yearly', 'windows_monthly', 'windows_yearly')),
   amount integer not null check (amount > 0),
   status text not null default 'pending' check (status in ('pending', 'paid', 'expired', 'failed', 'cancelled')),
   payment_type text not null default 'qris',
@@ -116,6 +118,7 @@ set search_path = public
 as $$
 declare
   v_tx public.transactions%rowtype;
+  v_windows boolean;
 begin
   if p_days is null or p_days <= 0 then
     raise exception 'p_days must be positive';
@@ -127,9 +130,18 @@ begin
   end if;
 
   if v_tx.status <> 'paid' then
+    v_windows := v_tx.plan in ('windows_monthly', 'windows_yearly');
+    -- Paket Windows menambah masa Pro dan masa scan dari mesin sekaligus, jadi sisa Pro tidak hangus
     update public.profiles set
-      plan = v_tx.plan,
+      plan = case
+        when v_windows and plan = 'yearly' and pro_expires_at > now() then plan
+        else replace(v_tx.plan, 'windows_', '')
+      end,
       pro_expires_at = greatest(coalesce(pro_expires_at, now()), now()) + make_interval(days => p_days),
+      windows_expires_at = case
+        when v_windows then greatest(coalesce(windows_expires_at, now()), now()) + make_interval(days => p_days)
+        else windows_expires_at
+      end,
       updated_at = now()
     where id = v_tx.user_id;
     if not found then
@@ -358,3 +370,54 @@ create policy "Own devices can send" on realtime.messages
     extension in ('broadcast', 'presence')
     and (select realtime.topic()) = 'devices:' || (select auth.uid())::text
   );
+
+-- =====================================================================
+-- Komputer Windows yang memakai scan dari mesin (paket Pro Windows)
+-- =====================================================================
+create table if not exists public.windows_devices (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  device_id text not null,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz not null default now(),
+  primary key (user_id, device_id)
+);
+
+-- RLS aktif tanpa policy: hanya backend yang membaca dan mengubahnya
+alter table public.windows_devices enable row level security;
+revoke all on table public.windows_devices from anon, authenticated;
+grant select, insert, update, delete on table public.windows_devices to service_role;
+
+-- Mendaftarkan komputer, paling banyak p_max per akun. Hasil: true jika komputer ini boleh dipakai.
+create or replace function public.register_windows_device(
+  p_user uuid,
+  p_device_id text,
+  p_max integer
+)
+returns boolean
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  -- Kunci profil, supaya dua komputer yang mendaftar bersamaan tidak melewati batas
+  perform 1 from public.profiles where id = p_user for no key update;
+  if not found then
+    raise exception 'profile % not found', p_user;
+  end if;
+
+  update public.windows_devices set last_used_at = now()
+    where user_id = p_user and device_id = p_device_id;
+  if found then
+    return true;
+  end if;
+
+  if (select count(*) from public.windows_devices where user_id = p_user) >= p_max then
+    return false;
+  end if;
+  insert into public.windows_devices (user_id, device_id) values (p_user, p_device_id);
+  return true;
+end;
+$$;
+
+revoke all on function public.register_windows_device(uuid, text, integer) from public, anon, authenticated;
+grant execute on function public.register_windows_device(uuid, text, integer) to service_role;
