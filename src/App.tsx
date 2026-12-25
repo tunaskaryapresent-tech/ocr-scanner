@@ -51,6 +51,7 @@ import {
   renderDocumentCanvas,
 } from './utils/documentScanner';
 import { useBackButton } from './utils/backButton';
+import { cropLosesContent } from './engine/flatScanCrop';
 import { movePageContent, rotateQuadClockwise } from './engine/pageGeometry';
 import { renderPageForOcr } from './utils/pdfBuilder';
 import {
@@ -230,8 +231,8 @@ export default function App() {
   // Pages being prepared one after another, keyed by their photo
   const preparedPagesRef = useRef<Map<File, Promise<ScannedPage>>>(new Map());
   const prepareQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-  // Pages from a scanner are already flat and straight, so they are not cropped
-  const flatScansRef = useRef<WeakSet<File>>(new WeakSet());
+  // Pages from a scanner, where the paper usually fills the picture
+  const machineScansRef = useRef<WeakSet<File>>(new WeakSet());
   // Batch photos taken but not yet confirmed with "Selesai"
   const cameraShotsRef = useRef<Set<File>>(new Set());
   const shutterBusyUntilRef = useRef(0);
@@ -696,13 +697,14 @@ export default function App() {
       isBlob: boolean,
       filterOverride?: FilterMode,
       sourceBlob?: Blob,
-      isFlatScan = false,
+      isMachineScan = false,
     ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
-      const detected = isFlatScan
-        ? { quad: FULL_QUAD, detected: false }
-        : await detectDocumentQuadAsync(img, 0);
+      let detected = await detectDocumentQuadAsync(img, 0);
+      if (isMachineScan && detected.detected && cropLosesContent(img, detected.quad)) {
+        detected = { quad: FULL_QUAD, detected: false, confidence: 0 };
+      }
 
       const options: PreprocessOptions = {
         filter: filterOverride ?? defaultFilter,
@@ -757,7 +759,7 @@ export default function App() {
             true,
             undefined,
             photo,
-            flatScansRef.current.has(file),
+            machineScansRef.current.has(file),
           );
         } catch (err) {
           URL.revokeObjectURL(url);
@@ -909,7 +911,7 @@ export default function App() {
   const handleMachineScan = useCallback(
     (files: File[], addToOpenDocument: boolean) => {
       setIsMachineScanOpen(false);
-      files.forEach((file) => flatScansRef.current.add(file));
+      files.forEach((file) => machineScansRef.current.add(file));
       void handleAddFiles(files, undefined, false, addToOpenDocument);
     },
     [handleAddFiles],
