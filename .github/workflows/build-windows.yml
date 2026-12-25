@@ -59,7 +59,9 @@ jobs:
           $app.Refresh()
           if ($app.HasExited) { throw "The installed app closed by itself" }
           "Window: $($app.MainWindowTitle)"
-          Stop-Process $app
+          if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(20000)) { throw "The app did not close" }
+          # Its browser processes end shortly after it
+          Start-Sleep 5
           Get-Content "$env:LOCALAPPDATA\KlikDo\log.txt" -ErrorAction SilentlyContinue
           Get-Item windows/dist/KlikDo-Setup.exe | Select-Object Length
 

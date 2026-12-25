@@ -15,6 +15,11 @@ for (const dir of [data, watched, shots]) mkdirSync(dir, { recursive: true });
 writeFileSync(join(data, 'folder.txt'), watched);
 writeFileSync(join(watched, 'old-file.jpg'), 'was here before');
 
+// The app shows its offline screen if the site is not up yet
+for (let i = 0; i < 60 && !(await fetch('http://localhost:4173/').then((r) => r.ok, () => false)); i++) {
+  await new Promise((r) => setTimeout(r, 500));
+}
+
 const app = spawn(exe, [], { env: { ...process.env, KLIKDO_TEST_SITE: 'http://localhost:4173/' }, stdio: 'ignore' });
 let page;
 
@@ -27,18 +32,20 @@ const shot = async (name) => {
 };
 
 async function connect() {
+  let seen = 'no debugging port';
   for (let i = 0; i < 60; i++) {
     try {
       const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
       const found = browser.contexts()[0].pages().find((p) => p.url().startsWith('http://localhost:4173'));
       if (found) return found;
+      seen = browser.contexts()[0].pages().map((p) => p.url()).join(', ');
       await browser.close();
     } catch {
       // Not open yet
     }
     await new Promise((r) => setTimeout(r, 1000));
   }
-  throw new Error('The app window did not open');
+  throw new Error(`The app window did not open (${seen}, exit code ${app.exitCode})`);
 }
 
 

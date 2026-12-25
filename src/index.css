@@ -6314,7 +6314,7 @@ button:active:not(:disabled) {
 
 .kd-machine-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 0.7rem;
 }
 
