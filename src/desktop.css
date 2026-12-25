@@ -1,0 +1,1056 @@
+/* KlikDo for Windows: start screen, scan screen and editor. Loaded only there (components/desktop). */
+.kw-app {
+  position: relative;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  font-size: 0.86rem;
+  overflow: hidden;
+}
+
+.kw-app h1,
+.kw-app h2,
+.kw-app p {
+  margin: 0;
+}
+
+.kw-app h1 {
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.kw-app h2 {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.kw-app button {
+  cursor: pointer;
+}
+
+.kw-app button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* Menu bar */
+.kw-menubar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1rem;
+  min-height: 36px;
+  padding: 0 0.5rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.kw-menubar-menus {
+  display: flex;
+}
+
+.kw-menubar-title {
+  min-width: 0;
+}
+
+.kw-menu {
+  position: relative;
+}
+
+.kw-menu-title {
+  padding: 0.3rem 0.65rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.kw-menu-title:hover,
+.kw-menu-title.open {
+  background: var(--surface-hover);
+}
+
+.kw-menu-popup {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 60;
+  min-width: 250px;
+  max-height: calc(100dvh - 60px);
+  overflow-y: auto;
+  padding: 0.3rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.32);
+}
+
+.kw-menu-popup button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.6rem 0.4rem 0.3rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 0.82rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.kw-menu-popup button:hover:not(:disabled),
+.kw-menu-popup button:focus-visible {
+  background: var(--kd-blue-soft);
+  outline: none;
+}
+
+.kw-menu-popup hr {
+  margin: 0.3rem 0.4rem;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.kw-menu-popup kbd {
+  margin-left: auto;
+  padding-left: 1.5rem;
+  font-family: inherit;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.kw-menu-check {
+  width: 18px;
+  display: grid;
+  place-items: center;
+  color: var(--kd-blue);
+}
+
+.kw-title-input {
+  width: min(38vw, 420px);
+  padding: 0.25rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+
+.kw-title-input:hover {
+  background: var(--surface-subtle);
+}
+
+.kw-title-input:focus {
+  border-color: var(--kd-blue);
+  background: var(--surface);
+  outline: none;
+}
+
+/* Status bar */
+.kw-statusbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  padding: 0.3rem 0.9rem;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.kw-statusbar > :last-child {
+  margin-left: auto;
+}
+
+/* Files dropped from Explorer */
+.kw-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  background: rgba(25, 103, 255, 0.88);
+  color: #ffffff;
+  font-size: 1.05rem;
+  pointer-events: none;
+}
+
+/* Navigation */
+.kw-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.kw-rail {
+  width: 212px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 0.7rem 0.8rem;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.kw-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0 0.4rem;
+}
+
+.kw-rail nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kw-rail nav hr {
+  width: 100%;
+  margin: 0.6rem 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.kw-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.52rem 0.65rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.kw-rail-item:hover:not(:disabled, .active) {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.kw-rail-item.active {
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
+.kw-plan {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--kd-blue);
+  text-align: left;
+}
+
+.kw-plan:hover {
+  background: var(--kd-blue-soft);
+}
+
+.kw-plan strong,
+.kw-plan small {
+  display: block;
+}
+
+.kw-plan strong {
+  font-size: 0.82rem;
+}
+
+.kw-plan small {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.kw-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.kw-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1.6rem 2rem 2.2rem;
+}
+
+.kw-page > h1 {
+  margin-bottom: 1rem;
+}
+
+.kw-main > .kd-error-banner {
+  margin: 1rem 2rem 0;
+}
+
+.kw-settings {
+  max-width: 780px;
+}
+
+.kw-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 1.8rem 0 0.7rem;
+}
+
+.kw-section-head.first {
+  margin-top: 0;
+}
+
+.kw-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.3rem;
+  border: none;
+  background: transparent;
+  color: var(--kd-blue);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.kw-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.kw-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.kw-icon-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.kw-icon-btn.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* The two ways to scan */
+.kw-sources {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.9rem;
+}
+
+.kw-source {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  min-height: 128px;
+  padding: 1.2rem 1.4rem;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2b86ff, #1967ff);
+  color: #ffffff;
+  text-align: left;
+}
+
+.kw-source:hover:not(:disabled) {
+  background: linear-gradient(135deg, #1f7bf7, #0e58ee);
+}
+
+.kw-source-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.17);
+}
+
+.kw-source strong {
+  display: block;
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.kw-source small {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.83rem;
+  line-height: 1.45;
+}
+
+.kw-source .kd-pro-pill {
+  margin-left: 0.5rem;
+  background: #ffffff;
+  color: #0e4ad9;
+}
+
+.kw-sources.compact .kw-source {
+  min-height: 0;
+  padding: 0.8rem 1rem;
+  gap: 0.85rem;
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.kw-sources.compact .kw-source:hover:not(:disabled) {
+  border-color: var(--kd-blue);
+}
+
+.kw-sources.compact .kw-source.active {
+  border-color: var(--kd-blue);
+  background: var(--kd-blue-soft);
+  box-shadow: inset 0 0 0 1px var(--kd-blue);
+}
+
+.kw-sources.compact .kw-source-icon {
+  width: 42px;
+  height: 42px;
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
+.kw-sources.compact .kw-source strong {
+  font-size: 0.94rem;
+}
+
+.kw-sources.compact .kw-source small {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+/* Tools */
+.kw-tasks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 0.6rem;
+}
+
+.kw-task,
+.kw-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: left;
+}
+
+.kw-task:hover,
+.kw-choice:hover {
+  border-color: var(--kd-blue);
+}
+
+.kw-task > svg,
+.kw-choice > svg {
+  color: var(--kd-blue);
+}
+
+.kw-task strong,
+.kw-choice strong {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.kw-task small,
+.kw-choice small {
+  display: block;
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+/* Documents */
+.kw-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+  overflow: hidden;
+}
+
+.kw-table th {
+  padding: 0.5rem 0.9rem;
+  background: var(--surface-subtle);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.kw-table td {
+  padding: 0.35rem 0.9rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.kw-table tbody tr:hover {
+  background: var(--surface-subtle);
+}
+
+.kw-doc-name {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.15rem 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.kw-doc-name > span {
+  overflow-wrap: anywhere;
+}
+
+.kw-doc-name img {
+  width: 28px;
+  height: 36px;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.kw-doc-name svg {
+  width: 28px;
+  color: var(--kd-blue);
+}
+
+.kw-doc-name em {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+  font-size: 0.72rem;
+  font-style: normal;
+}
+
+.kw-table .kw-col-pages {
+  width: 84px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.kw-table .kw-col-text {
+  width: 136px;
+}
+
+.kw-table .kw-col-date {
+  width: 144px;
+  white-space: nowrap;
+}
+
+.kw-table .kw-col-actions {
+  width: 92px;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.kw-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 2.2rem 1rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.kw-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 280px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.kw-search:focus-within {
+  border-color: var(--kd-blue);
+}
+
+.kw-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.84rem;
+  outline: none;
+}
+
+.kw-search button {
+  display: grid;
+  padding: 0.15rem;
+  border: none;
+  background: transparent;
+}
+
+/* Scan screen */
+.kw-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1.1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.kw-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.kw-panel-head h2 {
+  color: var(--text);
+}
+
+.kw-camera-choice {
+  margin-top: 0.9rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.kw-camera-choice p {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+}
+
+.kw-scan-columns {
+  display: grid;
+  grid-template-columns: minmax(300px, 370px) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.9rem;
+  margin-top: 0.9rem;
+}
+
+.kw-scan-settings fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.kw-scan-settings .kd-machine-options {
+  grid-template-columns: 1fr 1fr;
+}
+
+.kw-scan-settings .cs-field {
+  min-width: 0;
+}
+
+.kw-panel .cs-select,
+.kw-panel .kd-machine-item,
+.kw-panel .kd-machine-folder {
+  border-radius: 9px;
+}
+
+.kw-scan-settings .cs-select {
+  padding-inline: 0.55rem;
+  font-size: 0.82rem;
+}
+
+.kw-scan-start {
+  min-height: 44px;
+}
+
+.kw-scan-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.kw-preview .kw-empty {
+  min-height: 220px;
+}
+
+.kw-preview-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  align-items: end;
+  gap: 0.9rem;
+  max-height: 420px;
+  margin: 0;
+  padding: 0.3rem;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.kw-preview-pages li {
+  text-align: center;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.kw-preview-pages canvas {
+  width: 100%;
+  display: block;
+  margin-bottom: 0.3rem;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.kw-app-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.kw-panel .kd-machine-folder .cs-conv-actions > * {
+  flex: 0 1 auto;
+}
+
+/* Editor */
+.kw-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.35rem 0.7rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.kw-toolbar > hr {
+  align-self: stretch;
+  margin: 0.3rem 0.4rem;
+  border: none;
+  border-left: 1px solid var(--border-strong);
+}
+
+.kw-tool {
+  min-width: 66px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.35rem 0.6rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.kw-tool > svg {
+  color: var(--kd-blue);
+}
+
+.kw-tool > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.kw-tool:hover:not(:disabled),
+.kw-tool.open {
+  background: var(--surface-hover);
+}
+
+.kw-tool.active {
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
+.kw-save {
+  margin-left: auto;
+  border-radius: 9px;
+  padding-inline: 1.3rem;
+}
+
+.kw-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.kw-pages {
+  width: 142px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-subtle);
+  border-right: 1px solid var(--border-strong);
+}
+
+.kw-pages ol {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.kw-pages li.drop-target .kw-page-thumb {
+  border-color: var(--kd-blue);
+  border-style: dashed;
+}
+
+.kw-page-thumb {
+  width: 100%;
+  padding: 0.45rem 0.45rem 0.25rem;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.kw-page-thumb:hover {
+  background: var(--surface-hover);
+}
+
+.kw-page-thumb.active {
+  border-color: var(--kd-blue);
+  background: var(--kd-blue-soft);
+}
+
+.kw-page-thumb img {
+  max-width: 100%;
+  max-height: 120px;
+  display: block;
+  margin: 0 auto 0.25rem;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.kw-page-thumb > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.kw-pages-actions {
+  display: flex;
+  justify-content: space-around;
+  padding: 0.3rem;
+  border-top: 1px solid var(--border-strong);
+}
+
+.kw-image-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas-bg);
+}
+
+.kw-image-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 40px;
+  padding: 0 0.6rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.kw-zoom {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.kw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.55rem;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.kw-chip:hover {
+  background: var(--surface-hover);
+}
+
+.kw-chip.active {
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
+.kw-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 1rem;
+  overflow: auto;
+  container-type: size;
+}
+
+/* At 100% the whole page fits the pane */
+.kw-stage .cs-paper-canvas {
+  max-width: calc(100cqw * var(--kd-zoom, 1));
+  max-height: calc(100cqh * var(--kd-zoom, 1));
+}
+
+.kw-stage .cs-paper-stage.is-editing .cs-paper-canvas {
+  max-height: calc((100cqh - 100px) * var(--kd-zoom, 1));
+}
+
+.kw-stage .annotator-toolbar {
+  max-width: 100cqw;
+}
+
+.kw-splitter {
+  width: 7px;
+  flex-shrink: 0;
+  background: var(--surface-subtle);
+  border-inline: 1px solid var(--border);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.kw-splitter:hover,
+.kw-splitter:focus-visible {
+  background: var(--kd-blue);
+  outline: none;
+}
+
+.kw-side-pane {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.kw-tabs {
+  display: flex;
+  min-height: 40px;
+  padding: 0 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.kw-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.8rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.kw-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--kd-blue);
+  color: var(--kd-blue);
+}
+
+.kw-text-pane,
+.kw-image-options {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  overflow-y: auto;
+}
+
+/* The pane is always there, so the sheet's title and close button are not needed */
+.kw-text-pane .cs-sheet-head {
+  display: none;
+}
+
+.kw-text-pane .cs-ocr-textarea {
+  border-radius: 9px;
+}
+
+.kw-text-pane .cs-btn,
+.kw-text-pane .cs-select {
+  border-radius: 9px;
+}
+
+.kw-image-options .kd-eraser-chip {
+  padding-block: 0.4rem;
+}
+
+/* A PDF is being read */
+.kw-opening {
+  position: fixed;
+  left: 50%;
+  bottom: 3rem;
+  z-index: 96;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: min(100% - 2rem, 560px);
+  padding: 0.7rem 1.1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  font-size: 0.84rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.kw-opening svg {
+  color: var(--kd-blue);
+}
+
+.kw-news:not(:empty) {
+  margin-top: 0.9rem;
+}
+
+.kw-news .kd-info-banner {
+  margin: 0;
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { pdfToPageImages } from './pdfTools';
+import { expandPdfFiles } from './pdfTools';
 import { registerThisComputer } from './windowsDevices';
 import { fileFromBase64, isWindowsApp, onWindowsMessage, sendToWindows } from './windowsApp';
 
@@ -45,19 +45,9 @@ export function useScannerFolder({ canScan, isBusy, onOpen, onNotify }: ScannerF
         return;
       }
       latest.current.onNotify('Hasil scan baru masuk dari folder scanner');
-      const pages: File[] = [];
-      for (const file of files) {
-        if (file.type !== 'application/pdf') {
-          pages.push(file);
-          continue;
-        }
-        try {
-          pages.push(...(await pdfToPageImages(file)));
-        } catch (err) {
-          console.error('[klikdo-folder] PDF failed:', err);
-          latest.current.onNotify(`Gagal membuka ${file.name}.`);
-        }
-      }
+      const pages = await expandPdfFiles(files, (file) =>
+        latest.current.onNotify(`Gagal membuka ${file.name}.`),
+      );
       if (pages.length === 0) return;
       if (latest.current.isBusy) setWaiting((prev) => [...prev, ...pages]);
       else latest.current.onOpen(pages, false);

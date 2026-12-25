@@ -22,8 +22,17 @@ export interface MachineScanner {
   name: string;
 }
 
+/** An installed program that scans by itself, such as ScanSnap Home */
+export interface ScannerApp {
+  id: string;
+  name: string;
+}
+
 type ToWindows =
   | { type: 'ready' | 'findScanners' | 'cancelScan' }
+  /** Older versions of the app do not answer these */
+  | { type: 'findScannerApps' }
+  | { type: 'openScannerApp'; id: string }
   | { type: 'chooseFolder' | 'useScanSnapFolder' | 'stopFolder' }
   | { type: 'openUrl'; url: string }
   | ({ type: 'scan' } & MachineScanSettings);
@@ -31,6 +40,7 @@ type ToWindows =
 export type FromWindows =
   | { type: 'auth'; url: string }
   | { type: 'scanners'; scanners: MachineScanner[]; done: boolean }
+  | { type: 'scannerApps'; apps: ScannerApp[] }
   | { type: 'scanPage'; number: number; data: string }
   | { type: 'scanDone'; pages: number; error: string | null }
   | { type: 'folder'; path: string | null; scanSnapPath: string | null }

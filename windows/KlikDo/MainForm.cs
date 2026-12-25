@@ -46,7 +46,7 @@ internal sealed class MainForm : Form
         Text = "KlikDo";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(1180, 780);
+        ClientSize = new Size(1320, 840);
         MinimumSize = new Size(420, 560);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.White;
@@ -56,7 +56,13 @@ internal sealed class MainForm : Form
 
         _folder = new FolderWatcher(files => OnUi(() => SendFiles(files)));
         if (loginLink.Length > 0) Send(new { type = "auth", url = loginLink });
-        Load += async (_, _) => await StartAsync();
+        Load += async (_, _) =>
+        {
+            // On a small screen the window would hang over the edges
+            var screen = Screen.FromControl(this).WorkingArea;
+            if (Width >= screen.Width || Height >= screen.Height) WindowState = FormWindowState.Maximized;
+            await StartAsync();
+        };
     }
 
     private static Uri SiteAddress()
@@ -240,6 +246,12 @@ internal sealed class MainForm : Form
                         UseDriverWindow = message.TryGetValue("useDriverWindow", out var own) && own is true,
                     });
                     break;
+                case "findScannerApps":
+                    _ = SendScannerAppsAsync();
+                    break;
+                case "openScannerApp":
+                    ScannerApps.Open(Text("id"));
+                    break;
                 case "cancelScan":
                     _scanners.Cancel();
                     break;
@@ -270,6 +282,12 @@ internal sealed class MainForm : Form
         scanners = machines.Select(m => new { id = m.Id, name = m.Name }).ToArray(),
         done,
     })));
+
+    private async Task SendScannerAppsAsync()
+    {
+        var apps = await Task.Run(ScannerApps.Find);
+        Send(new { type = "scannerApps", apps = apps.Select(a => new { id = a.Id, name = a.Name }).ToArray() });
+    }
 
     private async Task ScanAsync(ScanRequest request)
     {
