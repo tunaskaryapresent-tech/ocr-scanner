@@ -39,7 +39,7 @@ import { WINDOWS_APP_URL } from '../utils/windowsApp';
 import {
   FILTER_OPTIONS,
   LANGUAGE_OPTIONS,
-  type FilterMode,
+  type DefaultFilter,
   type OcrLanguage,
 } from '../types/ocr';
 import type { KlikDoAuthUser } from '../utils/authAndBilling';
@@ -322,7 +322,7 @@ export function ToolsView({
 
 interface SettingsViewProps {
   theme: 'light' | 'dark';
-  defaultFilter: FilterMode;
+  defaultFilter: DefaultFilter;
   defaultLanguage: OcrLanguage;
   historyCount: number;
   authUser: KlikDoAuthUser | null;
@@ -346,7 +346,7 @@ interface SettingsViewProps {
   onTestNotification: () => void;
   onOpenUpgradeModal: () => void;
   onToggleTheme: () => void;
-  onDefaultFilterChange: (f: FilterMode) => void;
+  onDefaultFilterChange: (f: DefaultFilter) => void;
   onDefaultLanguageChange: (l: OcrLanguage) => void;
   onClearHistory: () => void;
   onNotify: (msg: string) => void;
@@ -622,8 +622,9 @@ export function SettingsView({
           <select
             className="kd-setting-select"
             value={defaultFilter}
-            onChange={(e) => onDefaultFilterChange(e.target.value as FilterMode)}
+            onChange={(e) => onDefaultFilterChange(e.target.value as DefaultFilter)}
           >
+            <option value="auto">Otomatis (terbaik)</option>
             {FILTER_OPTIONS.map((f) => (
               <option key={f.value} value={f.value}>
                 {f.label}

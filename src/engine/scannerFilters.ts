@@ -115,18 +115,42 @@ function isCardShaped(w: number, h: number): boolean {
   return ratio > 1.545 && ratio < 1.64;
 }
 
+/** How sure it is that the paper is colored itself, and not white paper under a lamp (0..1). */
+function paperColor(surface: PaperSurface, w: number, h: number): { strong: number; cool: number } {
+  const [r, g, b] = surface.tint;
+  const top = Math.max(r, g, b, 1);
+  const saturation = 1 - Math.min(r, g, b) / top;
+  return {
+    // Warm lamps tint white paper up to about 0.35
+    strong: smoothstep(0.36, 0.48, saturation),
+    // Lamps rarely tint paper blue or green, so on a card such a tint is the card's own color
+    cool: isCardShaped(w, h) ? smoothstep(0.02, 0.07, (Math.max(g, b) - r) / top) : 0,
+  };
+}
+
 /** Color to give back to the paper: white for ordinary paper, its own color for colored paper. */
 function keptPaperTint(surface: PaperSurface, w: number, h: number, keep: number): [number, number, number] {
   const [r, g, b] = surface.tint;
   const top = Math.max(r, g, b, 1);
-  const saturation = 1 - Math.min(r, g, b) / top;
-  // Warm lamps tint white paper up to about 0.35
-  const strong = smoothstep(0.36, 0.48, saturation);
-  // Lamps rarely tint paper blue or green, so on a card such a tint is the card's own color
-  const cool = isCardShaped(w, h) ? smoothstep(0.02, 0.07, (Math.max(g, b) - r) / top) : 0;
-  const colored = Math.max(strong, cool);
-  const k = colored * keep;
+  const { strong, cool } = paperColor(surface, w, h);
+  const k = Math.max(strong, cool) * keep;
   return [1 - k * (1 - r / top), 1 - k * (1 - g / top), 1 - k * (1 - b / top)];
+}
+
+/** Share of the page covered by photos and colored areas from which their colors matter most */
+const PICTURE_PAGE = 0.15;
+
+/**
+ * Picks the filter that suits a page best: the whitest paper and heaviest text for ordinary documents,
+ * vivid colors for ID cards and pages with photos.
+ */
+export function bestFilterFor(surface: PaperSurface, w: number, h: number): FilterMode {
+  const { strong, cool } = paperColor(surface, w, h);
+  if (cool > 0.5) return 'magic';
+  // Magic keeps a strong paper tint, which leaves a page photographed in dim yellow light yellow
+  if (strong > 0 && !isCardShaped(w, h)) return 'ai_clean';
+  const pictureShare = surface.picture.reduce((sum, v) => sum + v, 0) / Math.max(1, surface.picture.length);
+  return pictureShare > PICTURE_PAGE ? 'magic' : 'ai_clean';
 }
 
 /**

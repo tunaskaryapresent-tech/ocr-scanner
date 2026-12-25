@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { AdminPortalView } from './components/AdminPortalView';
 import { BrandLogo } from './components/BrandLogo';
-import { CameraModal, type CameraCaptureMode } from './components/CameraModal';
+import { CameraModal } from './components/CameraModal';
 import { DeviceLinkSheet } from './components/DeviceLinkSheet';
 import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
@@ -33,6 +33,7 @@ import { UpgradeProModal } from './components/UpgradeProModal';
 import { WelcomeView } from './components/WelcomeView';
 import {
   type DocumentQuad,
+  type DefaultFilter,
   type FilterMode,
   type HandwritingEraserMode,
   type OcrLanguage,
@@ -43,6 +44,7 @@ import {
   type ScannedPage,
 } from './types/ocr';
 import {
+  chooseBestFilter,
   createThumbnailDataUrl,
   detectDocumentQuadAsync,
   flattenTransparentImage,
@@ -160,7 +162,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [screen, setScreen] = useState<AppScreen>(() => (isAdminRoutePath() ? 'admin' : 'main'));
 
-  const [defaultFilter, setDefaultFilter] = useState<FilterMode>(() => loadDefaultFilter());
+  const [defaultFilter, setDefaultFilter] = useState<DefaultFilter>(() => loadDefaultFilter());
   const [docTitle, setDocTitle] = useState<string>(() => makeDefaultTitle());
   const [pages, setPages] = useState<ScannedPage[]>([]);
   const [activePageId, setActivePageId] = useState<string | null>(null);
@@ -170,7 +172,6 @@ export default function App() {
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [cameraBatchMode, setCameraBatchMode] = useState(false);
-  const [autoOpenCrop, setAutoOpenCrop] = useState(false);
   const [scanJob, setScanJob] = useState<ScanJob | null>(null);
   const [isPdfConverterOpen, setIsPdfConverterOpen] = useState(false);
   const [activeSmartTool, setActiveSmartTool] = useState<SmartPdfToolType | null>(null);
@@ -763,8 +764,12 @@ export default function App() {
         detected = { quad: paper ?? FULL_QUAD, detected: paper !== null, confidence: 0 };
       }
 
+      const wantedFilter = filterOverride ?? defaultFilter;
       const options: PreprocessOptions = {
-        filter: filterOverride ?? defaultFilter,
+        filter:
+          wantedFilter === 'auto'
+            ? chooseBestFilter(img, { rotation: 0, quad: detected.quad })
+            : wantedFilter,
         contrast: 0,
         sharpness: 35,
         rotation: 0,
@@ -871,7 +876,6 @@ export default function App() {
   const handleAddFiles = useCallback(
     async (
       incoming: FileList | File[],
-      captureMode?: CameraCaptureMode,
       openOcrAfter = false,
       appendToCurrent = false,
     ) => {
@@ -938,12 +942,7 @@ export default function App() {
           setDocTitle(makeDefaultTitle('KlikDo'));
         }
         setScreen('studio');
-        if (openOcrAfter) {
-          setIsOcrOpen(true);
-        } else if (captureMode === 'document' && created.length === 1) {
-          // CamScanner single-photo flow: immediately show 4 AI-detected crop corners for 1-tap confirm/adjust!
-          setAutoOpenCrop(true);
-        }
+        if (openOcrAfter) setIsOcrOpen(true);
 
         const autoCount = created.filter((p) => p.autoDetected).length;
         if (failedText) {
@@ -969,7 +968,7 @@ export default function App() {
     (files: File[], addToOpenDocument: boolean) => {
       setIsMachineScanOpen(false);
       files.forEach((file) => machineScansRef.current.add(file));
-      void handleAddFiles(files, undefined, false, addToOpenDocument);
+      void handleAddFiles(files, false, addToOpenDocument);
     },
     [handleAddFiles],
   );
@@ -1008,7 +1007,7 @@ export default function App() {
             e.preventDefault();
             const ext = item.type.split('/')[1] || 'png';
             const file = new File([blob], `Clipboard_${Date.now()}.${ext}`, { type: item.type });
-            void handleAddFiles([file], undefined, false, screen === 'studio');
+            void handleAddFiles([file], false, screen === 'studio');
             break;
           }
         }
@@ -1450,7 +1449,7 @@ export default function App() {
           if (e.target.files?.length) {
             const shouldAppend = pendingAppendModeRef.current;
             pendingAppendModeRef.current = false;
-            void handleAddFiles(e.target.files, undefined, false, shouldAppend);
+            void handleAddFiles(e.target.files, false, shouldAppend);
           }
           e.target.value = '';
         }}
@@ -1569,10 +1568,10 @@ export default function App() {
                 license={license}
                 usage={usage}
                 onOpenCamera={(batch) => openCamera(batch, false)}
-                onAddFiles={(files) => void handleAddFiles(files, undefined, false, false)}
+                onAddFiles={(files) => void handleAddFiles(files, false, false)}
                 onOpenOcrFromHome={(files) => {
                   if (files && files.length > 0) {
-                    void handleAddFiles(files, undefined, true, false);
+                    void handleAddFiles(files, true, false);
                   } else {
                     setScreen('studio');
                     setIsOcrOpen(true);
@@ -1686,8 +1685,6 @@ export default function App() {
           activePage={activePage}
           isScanning={isScanning}
           isPro={license.isPro}
-          autoOpenCrop={autoOpenCrop}
-          onAutoOpenCropHandled={() => setAutoOpenCrop(false)}
           onBackHome={() => setScreen('main')}
           onDocTitleChange={setDocTitle}
           onSelectPage={setActivePageId}
@@ -1700,7 +1697,7 @@ export default function App() {
           onApplyCropQuad={handleApplyCropQuad}
           onAnnotationsChange={handleAnnotationsChange}
           onOpenCamera={(batch) => openCamera(batch, true)}
-          onAddFiles={(files) => void handleAddFiles(files, undefined, false, true)}
+          onAddFiles={(files) => void handleAddFiles(files, false, true)}
           onOpenOcr={() => setIsOcrOpen(true)}
           onOpenShare={() => openShareSheet(pages)}
         />
@@ -1724,11 +1721,11 @@ export default function App() {
         onShotAdded={handleShotAdded}
         onShotRemoved={handleShotRemoved}
         onCapturingChange={handleCapturingChange}
-        onCaptureBatch={(files, mode) => {
+        onCaptureBatch={(files) => {
           cameraShotsRef.current.clear();
           const shouldAppend = pendingAppendModeRef.current;
           pendingAppendModeRef.current = false;
-          void handleAddFiles(files, mode, false, shouldAppend);
+          void handleAddFiles(files, false, shouldAppend);
         }}
         onCameraReady={prewarmDocumentDetector}
         onPickGallery={() => galleryInputRef.current?.click()}

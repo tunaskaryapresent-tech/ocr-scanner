@@ -1,13 +1,14 @@
 import {
   FILTER_OPTIONS,
   LANGUAGE_OPTIONS,
-  type FilterMode,
+  type DefaultFilter,
   type OcrLanguage,
   type ScanHistoryItem,
 } from '../types/ocr';
 
 const HISTORY_KEY = 'scanringan_ocr_history_v1';
-const FILTER_KEY = 'klikdo_default_filter_v1';
+// v1 was written on every start, so it can't tell a chosen filter from the old default
+const FILTER_KEY = 'klikdo_default_filter_v2';
 const LANGUAGE_KEY = 'klikdo_ocr_language_v1';
 const THEME_KEY = 'scanringan_ocr_theme_v1';
 const WELCOME_KEY = 'klikdo_welcome_done_v1';
@@ -82,8 +83,8 @@ function saveOption(key: string, value: string): void {
 }
 
 export const loadDefaultFilter = () =>
-  loadOption<FilterMode>(FILTER_KEY, FILTER_OPTIONS, 'ai_clean');
-export const saveDefaultFilter = (filter: FilterMode) => saveOption(FILTER_KEY, filter);
+  loadOption<DefaultFilter>(FILTER_KEY, FILTER_OPTIONS, 'auto');
+export const saveDefaultFilter = (filter: DefaultFilter) => saveOption(FILTER_KEY, filter);
 export const loadOcrLanguage = () =>
   loadOption<OcrLanguage>(LANGUAGE_KEY, LANGUAGE_OPTIONS, 'ind+eng');
 export const saveOcrLanguage = (language: OcrLanguage) => saveOption(LANGUAGE_KEY, language);

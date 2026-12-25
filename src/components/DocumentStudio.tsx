@@ -38,8 +38,6 @@ interface DocumentStudioProps {
   activePage: ScannedPage;
   isScanning: boolean;
   isPro: boolean;
-  autoOpenCrop?: boolean;
-  onAutoOpenCropHandled?: () => void;
   onBackHome: () => void;
   onDocTitleChange: (title: string) => void;
   onSelectPage: (id: string) => void;
@@ -66,8 +64,6 @@ export function DocumentStudio({
   activePage,
   isScanning,
   isPro,
-  autoOpenCrop = false,
-  onAutoOpenCropHandled,
   onBackHome,
   onDocTitleChange,
   onSelectPage,
@@ -101,14 +97,8 @@ export function DocumentStudio({
     onEraserModeChange(mode);
   };
 
-  // Before the first paint, so the crop screen follows the photo without a flash of the editor
-  useLayoutEffect(() => {
-    if (autoOpenCrop) {
-      setShowOriginal(false);
-      setIsCropping(true);
-      onAutoOpenCropHandled?.();
-    }
-  }, [autoOpenCrop, onAutoOpenCropHandled]);
+  // "Bandingkan" belongs to one page: a page that was just added must open with its filter
+  useLayoutEffect(() => setShowOriginal(false), [activePage.id]);
   const [editorTool, setEditorTool] = useState<EditorTool>('select');
   const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState(1);

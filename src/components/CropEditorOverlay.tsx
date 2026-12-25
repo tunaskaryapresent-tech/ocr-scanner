@@ -3,6 +3,7 @@ import { Check, Eye, Maximize2, Sparkles, X } from 'lucide-react';
 import { FULL_QUAD, type DocumentQuad, type ScannedPage } from '../types/ocr';
 import { detectDocumentQuadAsync, renderRotatedCanvas } from '../utils/documentScanner';
 import { warpPerspectiveCanvas } from '../engine/perspectiveCorrection';
+import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
 
 interface CropEditorOverlayProps {
   page: Pick<ScannedPage, 'image' | 'options'>;
@@ -95,7 +96,7 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
     const src = canvasRef.current;
     if (!src) return;
     try {
-      const warped = warpPerspectiveCanvas(src, quad);
+      const warped = applyScannerFilterToCanvas(warpPerspectiveCanvas(src, quad), page.options.filter);
       setLivePreviewUrl(warped.toDataURL('image/jpeg', 0.82));
     } catch {
       // ignore
@@ -110,7 +111,7 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
     }
     const src = canvasRef.current;
     if (!src) return;
-    const warped = warpPerspectiveCanvas(src, quad);
+    const warped = applyScannerFilterToCanvas(warpPerspectiveCanvas(src, quad), page.options.filter);
     setLivePreviewUrl(warped.toDataURL('image/jpeg', 0.84));
   };
 

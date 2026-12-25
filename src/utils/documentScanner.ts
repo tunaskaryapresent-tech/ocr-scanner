@@ -12,7 +12,7 @@ import {
 import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
 import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
 import { estimatePaperSurface } from '../engine/paperSurface';
-import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
+import { applyScannerFilterToCanvas, bestFilterFor } from '../engine/scannerFilters';
 
 export { renderRotatedCanvas };
 
@@ -89,6 +89,18 @@ export function renderDocumentCanvas(
     applyHandwritingEraserToCanvas(canvas, options.eraserMode);
   }
   return applyScannerFilterToCanvas(canvas, options.filter);
+}
+
+/** Picks the filter that suits the cropped page best */
+export function chooseBestFilter(
+  img: HTMLImageElement,
+  options: Pick<PreprocessOptions, 'rotation' | 'quad'>,
+): FilterMode {
+  const page = renderWarpedDocumentCanvas(img, options, MIN_FILTER_SIZE);
+  const ctx = page.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return 'ai_clean';
+  const { data, width, height } = ctx.getImageData(0, 0, page.width, page.height);
+  return bestFilterFor(estimatePaperSurface(data, width, height), width, height);
 }
 
 export function createThumbnailDataUrl(sourceCanvas: HTMLCanvasElement, maxSize = 140): string {
