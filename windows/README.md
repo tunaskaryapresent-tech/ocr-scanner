@@ -6,6 +6,8 @@ Jendela kecil (WebView2) yang membuka situs KlikDo dan menambahkan hal yang tida
 - **Folder Otomatis** untuk ScanSnap dan mesin lain yang hanya menyimpan ke folder.
 - **Login Google** lewat browser biasa, lalu kembali lewat `com.klikdo.scanner://auth-callback`.
 
+Scan dari Mesin dan Folder Otomatis memerlukan paket Pro Windows, untuk 2 komputer per akun (`api/windows-devices.ts`).
+
 Tampilannya berasal dari situs, jadi perubahan di `src/` langsung ikut tanpa memasang ulang. Pesan antara situs dan aplikasi ada di `src/utils/windowsApp.ts`.
 
 `.github/workflows/build-windows.yml` membuat `KlikDo-Setup.exe`, mengujinya dengan scanner tiruan, dan menerbitkannya di rilis `latest-windows` saat masuk ke `main`.

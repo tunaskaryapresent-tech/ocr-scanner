@@ -1,4 +1,4 @@
-import type { LicenseStatus, ProPlanType } from './licenseManager';
+import type { LicenseStatus, OrderPlanType } from './licenseManager';
 import { getAccessToken, getApiBaseUrl } from './supabaseClient';
 
 export interface KlikDoAuthUser {
@@ -23,7 +23,7 @@ export interface AccountMeResponse {
 
 export interface QrisOrderData {
   orderId: string;
-  plan: ProPlanType;
+  plan: OrderPlanType;
   amount: number;
   days: number;
   qrUrl: string | null;
@@ -35,7 +35,7 @@ export interface QrisOrderData {
 export interface QrisStatusResponse {
   orderId: string;
   status: 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled';
-  plan: ProPlanType;
+  plan: OrderPlanType;
   amount: number;
   license: LicenseStatus;
 }
@@ -49,6 +49,7 @@ export interface AdminUserItem {
   plan: 'free' | 'monthly' | 'yearly';
   isPro: boolean;
   proExpiresAt: number | null;
+  windowsExpiresAt: number | null;
   monthlyExports: number;
   deviceInfo: string | null;
   lastSeenAt: string;
@@ -59,7 +60,7 @@ export interface AdminTransactionItem {
   id: string;
   orderId: string;
   userEmail: string;
-  plan: ProPlanType;
+  plan: OrderPlanType;
   amount: number;
   status: 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled';
   paymentType: string;
@@ -74,6 +75,7 @@ export interface AdminOverviewData {
     freeUsers: number;
     monthlyProUsers: number;
     yearlyProUsers: number;
+    windowsProUsers: number;
     newUsersToday: number;
     newUsers7d: number;
     totalExports: number;
@@ -148,7 +150,7 @@ export async function fetchPaymentReady(): Promise<boolean> {
   }
 }
 
-export async function createMidtransQrisOrder(plan: ProPlanType): Promise<QrisOrderData> {
+export async function createMidtransQrisOrder(plan: OrderPlanType): Promise<QrisOrderData> {
   return apiRequest<QrisOrderData>('/api/midtrans/create-qris', {
     method: 'POST',
     body: JSON.stringify({ plan }),
@@ -169,7 +171,7 @@ export async function fetchAdminOverview(): Promise<AdminOverviewData> {
 export async function runAdminUserAction(payload: {
   action: 'set_plan' | 'set_role' | 'delete_user';
   userId: string;
-  plan?: 'free' | 'monthly' | 'yearly';
+  plan?: 'free' | OrderPlanType;
   days?: number;
   role?: 'user' | 'admin';
 }): Promise<{ ok: boolean; message: string }> {

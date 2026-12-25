@@ -6283,6 +6283,17 @@ button:active:not(:disabled) {
   font-weight: 700;
 }
 
+.kd-machine-item small {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+div.kd-machine-item {
+  cursor: default;
+}
+
 .kd-machine-item.active {
   border-color: var(--kd-blue);
   background: var(--kd-blue-soft);

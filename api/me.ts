@@ -1,6 +1,6 @@
 import { markReferralActive } from './_lib/referral.js';
 import {
-  computeEffectivePlan,
+  buildLicense,
   getGoogleOAuthClient,
   jakartaDay,
   jsonResponse,
@@ -24,7 +24,6 @@ export async function GET(req: Request): Promise<Response> {
       console.error('[api/me] Payment recovery error:', err);
       return null;
     });
-    const effective = computeEffectivePlan(recovered || auth.profile);
     return jsonResponse({
       user: {
         id: auth.profile.id,
@@ -34,11 +33,7 @@ export async function GET(req: Request): Promise<Response> {
         role: auth.isAdmin ? 'admin' : auth.profile.role,
         isAdmin: auth.isAdmin,
       },
-      license: {
-        isPro: effective.isPro,
-        plan: effective.plan,
-        expiresAt: effective.expiresAtMs,
-      },
+      license: buildLicense(recovered || auth.profile, auth.isAdmin),
       usage: {
         monthlyExports: auth.profile.monthly_exports || 0,
         exportMonth: auth.profile.export_month,

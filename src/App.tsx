@@ -79,6 +79,7 @@ import {
   saveCachedLicense,
   type LicenseStatus,
   type MonthlyUsage,
+  type PlanTier,
 } from './utils/licenseManager';
 import {
   handleNativeAuthCallback,
@@ -103,6 +104,7 @@ import { useDeviceLink } from './utils/useDeviceLink';
 import { useDriveBackup } from './utils/useDriveBackup';
 import { useScannerFolder } from './utils/useScannerFolder';
 import { isWindowsApp } from './utils/windowsApp';
+import { forgetThisComputer } from './utils/windowsDevices';
 import {
   loadDefaultFilter,
   loadHistory,
@@ -222,7 +224,8 @@ export default function App() {
   const [upgradeModal, setUpgradeModal] = useState<{
     isOpen: boolean;
     reason: string | null;
-  }>({ isOpen: false, reason: null });
+    tier: PlanTier;
+  }>({ isOpen: false, reason: null, tier: 'pro' });
 
   const upgradeOpenRef = useRef(false);
   upgradeOpenRef.current = upgradeModal.isOpen;
@@ -370,6 +373,7 @@ export default function App() {
         setAuthUser(null);
         setLicense(FREE_LICENSE_STATUS);
         clearCachedLicense();
+        forgetThisComputer();
         return;
       }
       await claimPendingInvite(deviceId, (outcome) => {
@@ -439,6 +443,7 @@ export default function App() {
         setAuthUser(null);
         setLicense(FREE_LICENSE_STATUS);
         clearCachedLicense();
+        forgetThisComputer();
         disconnectDrive();
         setAuthLoading(false);
       } else {
@@ -510,8 +515,8 @@ export default function App() {
     };
   }, []);
 
-  const openUpgradeModal = useCallback((reason: string | null = null) => {
-    setUpgradeModal({ isOpen: true, reason });
+  const openUpgradeModal = useCallback((reason: string | null = null, tier: PlanTier = 'pro') => {
+    setUpgradeModal({ isOpen: true, reason, tier });
   }, []);
 
   const handleDocumentExported = useCallback(() => {
@@ -566,14 +571,15 @@ export default function App() {
 
   const handleOpenMachineScan = useCallback(() => {
     // In a browser this only offers the Windows app, which anyone may download
-    if (isWindowsApp() && !license.isPro) {
+    if (isWindowsApp() && !license.machineScan) {
       openUpgradeModal(
-        'Scan dari Mesin adalah fitur KlikDo Pro (Rp 9.900/bln atau Rp 99.000/thn).',
+        'Scan dari Mesin ada di paket Pro Windows, untuk 2 komputer dalam satu akun.',
+        'windows',
       );
       return;
     }
     setIsMachineScanOpen(true);
-  }, [license.isPro, openUpgradeModal]);
+  }, [license.machineScan, openUpgradeModal]);
 
   const handleOpenSmartTool = useCallback(
     (tool: SmartPdfToolType) => {
@@ -654,6 +660,7 @@ export default function App() {
     setAuthUser(null);
     setLicense(FREE_LICENSE_STATUS);
     clearCachedLicense();
+    forgetThisComputer();
     notify('Berhasil keluar dari akun Google');
   }, [notify]);
 
@@ -968,7 +975,7 @@ export default function App() {
   );
 
   const scannerFolder = useScannerFolder({
-    isPro: license.isPro,
+    canScan: license.machineScan,
     isBusy:
       screen !== 'main' ||
       !welcomeDone ||
@@ -1531,7 +1538,7 @@ export default function App() {
               {license.isPro ? <ShieldCheck size={18} /> : <Zap size={18} />}
               <div>
                 <strong>
-                  {license.isPro ? `KlikDo ${formatPlanLabel(license.plan)}` : 'Upgrade KlikDo Pro'}
+                  {license.isPro ? `KlikDo ${formatPlanLabel(license)}` : 'Upgrade KlikDo Pro'}
                 </strong>
                 <span>
                   {license.isPro
@@ -1803,6 +1810,7 @@ export default function App() {
       <UpgradeProModal
         isOpen={upgradeModal.isOpen}
         reason={upgradeModal.reason}
+        initialTier={upgradeModal.tier}
         authUser={authUser}
         authBusy={authBusy}
         license={license}

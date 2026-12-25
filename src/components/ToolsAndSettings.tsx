@@ -50,6 +50,7 @@ import {
   PAYMENT_CONFIG,
   buildWhatsAppSupportUrl,
   formatIndonesianDate,
+  formatActiveUntil,
   formatPlanLabel,
   formatRupiah,
   type LicenseStatus,
@@ -97,7 +98,7 @@ export function ToolsView({
             {isPro ? <ShieldCheck size={24} /> : <Sparkles size={24} />}
           </div>
           <div className="kd-pro-hero-copy">
-            <h2>{isPro ? `KlikDo ${formatPlanLabel(license.plan)}` : 'KlikDo Pro'}</h2>
+            <h2>{isPro ? `KlikDo ${formatPlanLabel(license)}` : 'KlikDo Pro'}</h2>
             <p>
               {isPro
                 ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'} • Semua 10 alat PDF terbuka`
@@ -423,11 +424,7 @@ export function SettingsView({
           <div className="kd-account-identity">
             <div className="kd-account-badge-row">
               <span className="kd-account-plan-pill">
-                {license.plan === 'yearly'
-                  ? 'PRO TAHUNAN'
-                  : license.plan === 'monthly'
-                    ? 'PRO BULANAN'
-                    : 'PAKET GRATIS'}
+                {isPro ? formatPlanLabel(license).toUpperCase() : 'PAKET GRATIS'}
               </span>
               {authUser?.isAdmin && <span className="kd-account-plan-pill admin">ADMIN</span>}
             </div>
@@ -435,7 +432,7 @@ export function SettingsView({
               {authUser
                 ? authUser.fullName
                 : isPro
-                  ? `KlikDo ${formatPlanLabel(license.plan)}`
+                  ? `KlikDo ${formatPlanLabel(license)}`
                   : 'Mode Tamu (Gratis)'}
             </h3>
             {authUser && (
@@ -447,7 +444,7 @@ export function SettingsView({
             <p>
               {authUser
                 ? isPro
-                  ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
+                  ? `Aktif s/d ${formatActiveUntil(license)}`
                   : `Sisa ${usage.remaining}/${usage.limit} dokumen HD bulan ini`
                 : `${usage.remaining > 0 ? `Sisa ${usage.remaining}` : 'Kuota habis'} dari ${usage.limit} dokumen HD bulan ini`}
             </p>

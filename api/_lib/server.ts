@@ -1,25 +1,48 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-export type ServerPlanType = 'monthly' | 'yearly';
+export type ServerPlanType = 'monthly' | 'yearly' | 'windows_monthly' | 'windows_yearly';
 
 export const PLAN_CATALOG: Record<
   ServerPlanType,
-  { price: number; days: number; itemId: string; label: string }
+  { price: number; days: number; itemId: string; label: string; orderCode: string }
 > = {
   monthly: {
     price: 9900,
     days: 30,
     itemId: 'klikdo-pro-monthly',
     label: 'KlikDo Pro Bulanan (30 Hari)',
+    orderCode: 'M',
   },
   yearly: {
     price: 99000,
     days: 365,
     itemId: 'klikdo-pro-yearly',
     label: 'KlikDo Pro Tahunan (365 Hari)',
+    orderCode: 'Y',
+  },
+  windows_monthly: {
+    price: 15000,
+    days: 30,
+    itemId: 'klikdo-pro-windows-monthly',
+    label: 'KlikDo Pro Windows Bulanan (30 Hari)',
+    orderCode: 'WM',
+  },
+  windows_yearly: {
+    price: 150000,
+    days: 365,
+    itemId: 'klikdo-pro-windows-yearly',
+    label: 'KlikDo Pro Windows Tahunan (365 Hari)',
+    orderCode: 'WY',
   },
 };
+
+/** Computers per account that may scan from a machine */
+export const MAX_WINDOWS_DEVICES = 2;
+
+export function isServerPlan(value: unknown): value is ServerPlanType {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PLAN_CATALOG, value);
+}
 
 export interface ProfileRow {
   id: string;
@@ -29,6 +52,7 @@ export interface ProfileRow {
   role: 'user' | 'admin';
   plan: 'free' | 'monthly' | 'yearly';
   pro_expires_at: string | null;
+  windows_expires_at: string | null;
   monthly_exports: number;
   export_month: string | null;
   device_info: string | null;
@@ -174,14 +198,33 @@ export function computeEffectivePlan(profile: ProfileRow): {
   isPro: boolean;
   plan: 'free' | 'monthly' | 'yearly';
   expiresAtMs: number | null;
+  windowsExpiresAtMs: number | null;
 } {
   if (profile.plan === 'monthly' || profile.plan === 'yearly') {
     const expMs = profile.pro_expires_at ? Date.parse(profile.pro_expires_at) : NaN;
     if (Number.isFinite(expMs) && expMs > Date.now()) {
-      return { isPro: true, plan: profile.plan, expiresAtMs: expMs };
+      const windowsMs = profile.windows_expires_at ? Date.parse(profile.windows_expires_at) : NaN;
+      return {
+        isPro: true,
+        plan: profile.plan,
+        expiresAtMs: expMs,
+        windowsExpiresAtMs: windowsMs > Date.now() ? windowsMs : null,
+      };
     }
   }
-  return { isPro: false, plan: 'free', expiresAtMs: null };
+  return { isPro: false, plan: 'free', expiresAtMs: null, windowsExpiresAtMs: null };
+}
+
+/** What the app may unlock. Admins can always scan from a machine, to test and help users. */
+export function buildLicense(profile: ProfileRow, isAdmin: boolean) {
+  const effective = computeEffectivePlan(profile);
+  return {
+    isPro: effective.isPro,
+    plan: effective.plan,
+    expiresAt: effective.expiresAtMs,
+    machineScan: isAdmin || effective.windowsExpiresAtMs !== null,
+    windowsExpiresAt: effective.windowsExpiresAtMs,
+  };
 }
 
 export async function verifyAuthenticatedProfile(
@@ -301,15 +344,24 @@ export async function activateUserProPlan(
 
   const days = customDays && customDays > 0 ? customDays : PLAN_CATALOG[plan].days;
   const now = Date.now();
-  const existingExp = current?.pro_expires_at ? Date.parse(current.pro_expires_at) : 0;
-  const baseMs = Number.isFinite(existingExp) && existingExp > now ? existingExp : now;
-  const nextExpiresIso = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+  const extend = (current: string | null | undefined) => {
+    const existingExp = current ? Date.parse(current) : 0;
+    const baseMs = Number.isFinite(existingExp) && existingExp > now ? existingExp : now;
+    return new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+  };
+  // Same rules as settle_paid_transaction in supabase/schema.sql
+  const isWindows = plan === 'windows_monthly' || plan === 'windows_yearly';
+  const isYearly =
+    plan === 'yearly' ||
+    plan === 'windows_yearly' ||
+    (isWindows && current && computeEffectivePlan(current).plan === 'yearly');
 
   const { data: updated, error } = await supabase
     .from('profiles')
     .update({
-      plan,
-      pro_expires_at: nextExpiresIso,
+      plan: isYearly ? 'yearly' : 'monthly',
+      pro_expires_at: extend(current?.pro_expires_at),
+      ...(isWindows ? { windows_expires_at: extend(current?.windows_expires_at) } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq('id', userId)

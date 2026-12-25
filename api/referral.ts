@@ -8,7 +8,7 @@ import {
   type ClaimResult,
 } from './_lib/referral.js';
 import {
-  computeEffectivePlan,
+  buildLicense,
   fetchProfile,
   jsonResponse,
   optionsResponse,
@@ -42,17 +42,12 @@ export async function GET(req: Request): Promise<Response> {
     ]);
     // Settling may just have added Pro days
     const profile = (await fetchProfile(auth.supabase, auth.profile.id)) || auth.profile;
-    const effective = computeEffectivePlan(profile);
     return jsonResponse({
       code,
       friends: totals.friends,
       rewarded: totals.rewarded,
       canClaim,
-      license: {
-        isPro: effective.isPro,
-        plan: effective.plan,
-        expiresAt: effective.expiresAtMs,
-      },
+      license: buildLicense(profile, auth.isAdmin),
     });
   } catch (err) {
     console.error('[api/referral] GET error:', err);

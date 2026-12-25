@@ -216,7 +216,7 @@ export function HomeView({
           </span>
           <div>
             <strong>
-              Scan dari Mesin{!isPro && <em className="kd-pro-pill">PRO</em>}
+              Scan dari Mesin{!license.machineScan && <em className="kd-pro-pill">PRO WINDOWS</em>}
             </strong>
             <span>Fujitsu, Epson, Canon, HP, Brother, dan lainnya</span>
           </div>

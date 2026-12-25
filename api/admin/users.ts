@@ -1,8 +1,11 @@
 import {
+  PLAN_CATALOG,
   activateUserProPlan,
+  isServerPlan,
   jsonResponse,
   optionsResponse,
   verifyAuthenticatedProfile,
+  type ServerPlanType,
 } from '../_lib/server.js';
 
 export async function OPTIONS(): Promise<Response> {
@@ -21,7 +24,7 @@ export async function POST(req: Request): Promise<Response> {
     const body = (await req.json().catch(() => ({}))) as {
       action?: 'set_plan' | 'set_role' | 'delete_user';
       userId?: string;
-      plan?: 'free' | 'monthly' | 'yearly';
+      plan?: 'free' | ServerPlanType;
       days?: number;
       role?: 'user' | 'admin';
     };
@@ -38,17 +41,18 @@ export async function POST(req: Request): Promise<Response> {
           .update({
             plan: 'free',
             pro_expires_at: null,
+            windows_expires_at: null,
             updated_at: new Date().toISOString(),
           })
           .eq('id', userId);
         if (error) throw new Error(error.message);
         return jsonResponse({ ok: true, message: 'Paket pengguna diubah ke Gratis.' });
       }
-      const plan = body.plan === 'yearly' ? 'yearly' : 'monthly';
+      const plan = isServerPlan(body.plan) ? body.plan : 'monthly';
       const updated = await activateUserProPlan(auth.supabase, userId, plan, body.days);
       return jsonResponse({
         ok: true,
-        message: `KlikDo Pro (${plan === 'yearly' ? 'Tahunan' : 'Bulanan'}) aktif untuk ${updated.email}.`,
+        message: `${PLAN_CATALOG[plan].label} aktif untuk ${updated.email}.`,
       });
     }
 

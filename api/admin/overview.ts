@@ -61,6 +61,7 @@ export async function GET(req: Request): Promise<Response> {
     let activeProUsers = 0;
     let monthlyProUsers = 0;
     let yearlyProUsers = 0;
+    let windowsProUsers = 0;
     let newUsersToday = 0;
     let newUsers7d = 0;
     let totalExports = 0;
@@ -71,6 +72,7 @@ export async function GET(req: Request): Promise<Response> {
         activeProUsers++;
         if (eff.plan === 'monthly') monthlyProUsers++;
         if (eff.plan === 'yearly') yearlyProUsers++;
+        if (eff.windowsExpiresAtMs) windowsProUsers++;
       }
       const createdDay = jakartaDay(u.created_at);
       if (createdDay === today) newUsersToday++;
@@ -132,6 +134,7 @@ export async function GET(req: Request): Promise<Response> {
         freeUsers: Math.max(0, userList.length - activeProUsers),
         monthlyProUsers,
         yearlyProUsers,
+        windowsProUsers,
         newUsersToday,
         newUsers7d,
         totalExports,
@@ -152,6 +155,7 @@ export async function GET(req: Request): Promise<Response> {
           plan: eff.plan,
           isPro: eff.isPro,
           proExpiresAt: eff.expiresAtMs,
+          windowsExpiresAt: eff.windowsExpiresAtMs,
           monthlyExports: u.monthly_exports || 0,
           deviceInfo: u.device_info,
           lastSeenAt: u.last_seen_at,

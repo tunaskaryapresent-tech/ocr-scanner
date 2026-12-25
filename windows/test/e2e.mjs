@@ -58,13 +58,16 @@ try {
   const skip = page.getByRole('button', { name: /lewati/i }).first();
   await skip.click({ timeout: 8000 }).catch(() => undefined);
 
-  // Scanning from a machine is a Pro feature
+  // Scanning from a machine needs the Pro Windows plan
   await page.getByRole('button', { name: /Scan dari Mesin/ }).click();
-  await page.getByText('Scan dari Mesin adalah fitur KlikDo Pro').waitFor();
-  check(true, 'without Pro the app offers Pro');
+  await page.getByText('Scan dari Mesin ada di paket Pro Windows').waitFor();
+  check(true, 'without the plan the app offers Pro Windows');
   await page.evaluate((key) => {
-    const license = { isPro: true, plan: 'monthly', expiresAt: Date.now() + 86_400_000 };
+    const until = Date.now() + 86_400_000;
+    const license = { isPro: true, plan: 'monthly', expiresAt: until, machineScan: true, windowsExpiresAt: until };
     localStorage.setItem(key, JSON.stringify(license));
+    // The test site has no server that could register this computer
+    localStorage.setItem('klikdo_scan_computer_v1', String(Date.now()));
   }, 'klikdo_cloud_license_v2');
   await page.reload();
   await page.evaluate(() => {

@@ -4,10 +4,10 @@ import {
   getMidtransBaseUrl,
   isMidtransConfigured,
   isMidtransProduction,
+  isServerPlan,
   jsonResponse,
   optionsResponse,
   verifyAuthenticatedProfile,
-  type ServerPlanType,
 } from '../_lib/server.js';
 
 interface MidtransAction {
@@ -42,11 +42,11 @@ export async function POST(req: Request): Promise<Response> {
     if (auth instanceof Response) return auth;
 
     const body = (await req.json().catch(() => ({}))) as { plan?: string };
-    const plan: ServerPlanType = body.plan === 'yearly' ? 'yearly' : 'monthly';
+    const plan = isServerPlan(body.plan) ? body.plan : 'monthly';
     const spec = PLAN_CATALOG[plan];
 
     const shortRand = Math.random().toString(36).slice(2, 6).toUpperCase();
-    const orderId = `KD-${plan === 'yearly' ? 'Y' : 'M'}-${Date.now()}-${shortRand}`;
+    const orderId = `KD-${spec.orderCode}-${Date.now()}-${shortRand}`;
 
     const chargePayload = {
       payment_type: 'qris',
