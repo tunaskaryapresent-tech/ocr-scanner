@@ -18,8 +18,10 @@ import {
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
 import type { LicenseStatus, MonthlyUsage } from '../utils/licenseManager';
+import type { InfoBannerId } from '../utils/banners';
 import { REFERRAL_DAYS } from '../utils/referral';
 import { BrandLogo } from './BrandLogo';
+import { InfoBanner } from './InfoBanner';
 
 interface HomeViewProps {
   docTitle: string;
@@ -39,6 +41,8 @@ interface HomeViewProps {
   onOpenUpgradeModal: () => void;
   onOpenSettingsTab: () => void;
   onOpenInvite: () => void;
+  onOpenInfoBanner: (id: InfoBannerId) => void;
+  canInstallWindowsApp: boolean;
   onOpenDeviceLink: () => void;
   onResumeDocument: () => void;
 }
@@ -60,6 +64,8 @@ export function HomeView({
   onOpenUpgradeModal,
   onOpenSettingsTab,
   onOpenInvite,
+  onOpenInfoBanner,
+  canInstallWindowsApp,
   onOpenDeviceLink,
   onResumeDocument,
 }: HomeViewProps) {
@@ -156,16 +162,6 @@ export function HomeView({
 
       {/* Signature Vivid Royal-Blue Hero Scan Card */}
       <section className="kd-hero-card">
-        <div
-          className="kd-hero-lens"
-          onClick={() => onOpenCamera(false)}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => e.key === 'Enter' && onOpenCamera(false)}
-        >
-          <BrandLogo size={72} variant="ghost" />
-        </div>
-
         <button
           type="button"
           className="kd-hero-cta"
@@ -208,6 +204,8 @@ export function HomeView({
           <ChevronRight size={18} />
         </button>
       )}
+
+      <InfoBanner canInstallWindowsApp={canInstallWindowsApp} onOpen={onOpenInfoBanner} />
 
       {onOpenMachineScan && (
         <button type="button" className="kd-invite-bar" onClick={onOpenMachineScan}>

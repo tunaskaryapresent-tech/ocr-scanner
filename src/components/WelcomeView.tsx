@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
-import { Gift } from 'lucide-react';
+import { ChevronRight, Gift } from 'lucide-react';
+import convertImage from '../assets/pro-convert.webp';
 import { BrandLogo } from './BrandLogo';
 import { GoogleLogoSvg } from './UpgradeProModal';
 import type { LegalDocKind } from './LegalHelpModal';
@@ -14,6 +15,7 @@ interface WelcomeViewProps {
   onSignInGoogle: () => void;
   onContinueAsGuest: () => void;
   onOpenLegal: (kind: LegalDocKind) => void;
+  onOpenProPromo: () => void;
 }
 
 /** First screen on a new device: sign in with Google or go on without an account */
@@ -23,6 +25,7 @@ export function WelcomeView({
   onSignInGoogle,
   onContinueAsGuest,
   onOpenLegal,
+  onOpenProPromo,
 }: WelcomeViewProps) {
   // Real links, because Google checks that the home page links to the privacy policy
   const openLegal = (event: MouseEvent, kind: LegalDocKind) => {
@@ -46,6 +49,17 @@ export function WelcomeView({
       </div>
 
       <div className="kd-welcome-actions">
+        <button type="button" className="kd-pro-banner" onClick={onOpenProPromo}>
+          <span className="kd-pro-banner-copy">
+            <span className="kd-promo-badge">KlikDo Pro</span>
+            <strong>Scan jadi Word dan Excel, tanpa batas</strong>
+            <span className="kd-pro-banner-more">
+              Lihat isinya
+              <ChevronRight size={15} />
+            </span>
+          </span>
+          <img src={convertImage} alt="" width={800} height={720} />
+        </button>
         {isInvited && (
           <p className="kd-welcome-gift">
             <Gift size={20} />
