@@ -1,3 +1,4 @@
+import { markReferralActive } from './_lib/referral.js';
 import {
   computeEffectivePlan,
   getGoogleOAuthClient,
@@ -80,6 +81,7 @@ export async function POST(req: Request): Promise<Response> {
       if (error) {
         console.error('[api/me] track_export error:', error);
       }
+      await markReferralActive(auth.supabase, auth.profile.id);
       return jsonResponse({ ok: true, monthlyExports: nextCount, exportMonth: monthKey });
     }
 

@@ -18,6 +18,7 @@ import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
 import { IdCardSheet } from './components/IdCardSheet';
+import { InviteSheet } from './components/InviteSheet';
 import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
 import { OcrSheet } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
@@ -83,6 +84,7 @@ import {
   signOutGoogle,
   supabase,
 } from './utils/supabaseClient';
+import { captureInviteLink, claimPendingInvite, loadPendingInvite } from './utils/referral';
 import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
 import {
   clearDocuments,
@@ -93,6 +95,7 @@ import {
   type DocumentSnapshot,
   type DocumentSummary,
 } from './utils/documentLibrary';
+import { suggestDocumentName } from './utils/documentName';
 import { useDriveBackup } from './utils/useDriveBackup';
 import {
   loadDefaultFilter,
@@ -196,11 +199,16 @@ export default function App() {
   const [welcomeDone, setWelcomeDone] = useState<boolean>(
     () => loadWelcomeDone() || hasStoredSession(),
   );
-  // Two Pro pictures for new users, once per device
-  const [proPromoOpen, setProPromoOpen] = useState(false);
   const [returnedFromGoogle] = useState<boolean>(() =>
     new URLSearchParams(window.location.search).has('code'),
   );
+  // Opened through a friend's link: new devices see the gift on the first screen, others in the sheet
+  const [isInvited] = useState<boolean>(() => captureInviteLink() || loadPendingInvite() !== null);
+  const [isInviteOpen, setIsInviteOpen] = useState<boolean>(
+    () => isInvited && !returnedFromGoogle && loadWelcomeDone() && !hasStoredSession(),
+  );
+  // Two Pro pictures for new users, once per device
+  const [proPromoOpen, setProPromoOpen] = useState(false);
   const [license, setLicense] = useState<LicenseStatus>(() => loadCachedLicense());
   const [usage, setUsage] = useState<MonthlyUsage>(() => getMonthlyUsage());
   const [upgradeModal, setUpgradeModal] = useState<{
@@ -321,6 +329,10 @@ export default function App() {
         clearCachedLicense();
         return;
       }
+      await claimPendingInvite(deviceId, (outcome) => {
+        notify(outcome.message);
+        if (outcome.ok) setIsInviteOpen(false);
+      });
       const me = await fetchMyAccount(`${deviceInfo.modelHint} (${deviceInfo.runtime})`);
       setAuthUser(me.user);
       setDriveBackupReady(Boolean(me.driveBackupReady));
@@ -369,7 +381,7 @@ export default function App() {
     } finally {
       setAuthLoading(false);
     }
-  }, [deviceInfo.modelHint, deviceInfo.runtime]);
+  }, [deviceId, deviceInfo.modelHint, deviceInfo.runtime, notify]);
 
   useEffect(() => {
     void syncCloudAccount();
@@ -643,6 +655,7 @@ export default function App() {
   useBackButton(isOcrOpen, () => setIsOcrOpen(false));
   useBackButton(isShareOpen, () => setIsShareOpen(false));
   useBackButton(upgradeModal.isOpen, () => setUpgradeModal((prev) => ({ ...prev, isOpen: false })));
+  useBackButton(isInviteOpen, () => setIsInviteOpen(false));
   useBackButton(legalDoc !== null, () => setLegalDoc(null));
 
   useEffect(() => {
@@ -1068,9 +1081,15 @@ export default function App() {
     removeStoredDocument(id);
   };
 
-  const handleOpenDocument = async (id: string) => {
+  const openShareSheet = (sharedPages: ScannedPage[]) => {
+    setDocTitle((title) => suggestDocumentName(title, sharedPages));
+    setIsShareOpen(true);
+  };
+
+  /** Opens a stored document. Returns its pages, or null if it could not be opened. */
+  const handleOpenDocument = async (id: string): Promise<ScannedPage[] | null> => {
     const summary = documents.find((d) => d.id === id);
-    if (!summary) return;
+    if (!summary) return null;
     try {
       const loaded = await openDocument(id);
       closeActiveDocument();
@@ -1082,9 +1101,21 @@ export default function App() {
       setDocumentId(id);
       setDocTitle(summary.title);
       setScreen('studio');
+      return loaded;
     } catch (err) {
       console.error('[klikdo-library] Open failed:', err);
       notify('Dokumen gagal dibuka. Coba lagi.');
+      return null;
+    }
+  };
+
+  const handleSendDocument = async (id?: string) => {
+    if (id) {
+      const loaded = await handleOpenDocument(id);
+      if (loaded) openShareSheet(loaded);
+    } else {
+      setScreen('studio');
+      openShareSheet(pages);
     }
   };
 
@@ -1328,6 +1359,7 @@ export default function App() {
       {screen === 'main' && !welcomeDone && (
         <WelcomeView
           authBusy={authBusy || (returnedFromGoogle && authLoading)}
+          isInvited={isInvited}
           onSignInGoogle={() => void handleSignInGoogle()}
           onContinueAsGuest={() => {
             if (!loadProPromoSeen()) setProPromoOpen(true);
@@ -1452,6 +1484,7 @@ export default function App() {
                 onOpenFilesTab={() => setActiveTab('files')}
                 onOpenUpgradeModal={() => openUpgradeModal()}
                 onOpenSettingsTab={() => setActiveTab('settings')}
+                onOpenInvite={() => setIsInviteOpen(true)}
                 onResumeDocument={() => setScreen('studio')}
               />
             )}
@@ -1467,6 +1500,7 @@ export default function App() {
                 onClearDocument={handleClearDocument}
                 onOpenDocument={(id) => void handleOpenDocument(id)}
                 onDeleteDocument={handleDeleteDocument}
+                onSendDocument={(id) => void handleSendDocument(id)}
                 onSelectHistory={handleSelectHistory}
                 onDeleteHistory={handleDeleteHistory}
                 onOpenCamera={() => openCamera(false)}
@@ -1506,6 +1540,7 @@ export default function App() {
                 onSignInGoogle={() => void handleSignInGoogle()}
                 onSignOut={() => void handleSignOutGoogle()}
                 onOpenAdminPortal={navigateToAdmin}
+                onOpenInvite={() => setIsInviteOpen(true)}
                 onOpenLegalDoc={setLegalDoc}
                 onToggleNotifications={() => void handleToggleNotifications()}
                 onTestNotification={handleTestNotification}
@@ -1562,7 +1597,7 @@ export default function App() {
           onOpenCamera={(batch) => openCamera(batch, true)}
           onAddFiles={(files) => void handleAddFiles(files, undefined, false, true)}
           onOpenOcr={() => setIsOcrOpen(true)}
-          onOpenShare={() => setIsShareOpen(true)}
+          onOpenShare={() => openShareSheet(pages)}
         />
       )}
 
@@ -1676,6 +1711,20 @@ export default function App() {
           saveCachedLicense(next);
         }}
         onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
+        onNotify={notify}
+      />
+
+      <InviteSheet
+        isOpen={isInviteOpen}
+        authUser={authUser}
+        authBusy={authBusy}
+        deviceId={deviceId}
+        onSignInGoogle={() => void handleSignInGoogle()}
+        onLicenseChanged={(next) => {
+          setLicense(next);
+          saveCachedLicense(next);
+        }}
+        onClose={() => setIsInviteOpen(false)}
         onNotify={notify}
       />
 

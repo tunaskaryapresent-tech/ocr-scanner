@@ -11,6 +11,7 @@ import {
   FileImage,
   FilePlus2,
   FileSpreadsheet,
+  Gift,
   IdCard,
   Images,
   Infinity as InfinityIcon,
@@ -52,6 +53,7 @@ import {
   type LicenseStatus,
   type MonthlyUsage,
 } from '../utils/licenseManager';
+import { REFERRAL_DAYS } from '../utils/referral';
 import { DriveBackupCard } from './DriveBackupCard';
 import type { LegalDocKind } from './LegalHelpModal';
 import type { SmartPdfToolType } from './SmartPdfToolsModal';
@@ -334,6 +336,7 @@ interface SettingsViewProps {
   onSignInGoogle: () => void;
   onSignOut: () => void;
   onOpenAdminPortal: () => void;
+  onOpenInvite: () => void;
   onOpenLegalDoc: (kind: LegalDocKind) => void;
   onToggleNotifications: () => void;
   onTestNotification: () => void;
@@ -363,6 +366,7 @@ export function SettingsView({
   onSignInGoogle,
   onSignOut,
   onOpenAdminPortal,
+  onOpenInvite,
   onOpenLegalDoc,
   onToggleNotifications,
   onTestNotification,
@@ -536,6 +540,17 @@ export function SettingsView({
           )}
         </div>
       </section>
+
+      <button type="button" className="kd-invite-bar" onClick={onOpenInvite}>
+        <span className="kd-f-icon icon-blue">
+          <Gift size={20} />
+        </span>
+        <div>
+          <strong>Ajak Teman</strong>
+          <span>Sama-sama dapat {REFERRAL_DAYS} hari Pro gratis</span>
+        </div>
+        <ChevronRight size={18} />
+      </button>
 
       {authUser && driveBackup && (
         <DriveBackupCard

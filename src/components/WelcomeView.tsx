@@ -1,10 +1,14 @@
+import { Gift } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { GoogleLogoSvg } from './UpgradeProModal';
 import type { LegalDocKind } from './LegalHelpModal';
 import { FREE_MONTHLY_LIMIT } from '../utils/licenseManager';
+import { REFERRAL_DAYS } from '../utils/referral';
 
 interface WelcomeViewProps {
   authBusy: boolean;
+  /** Opened through a friend's invite link */
+  isInvited: boolean;
   onSignInGoogle: () => void;
   onContinueAsGuest: () => void;
   onOpenLegal: (kind: LegalDocKind) => void;
@@ -13,6 +17,7 @@ interface WelcomeViewProps {
 /** First screen on a new device: sign in with Google or go on without an account */
 export function WelcomeView({
   authBusy,
+  isInvited,
   onSignInGoogle,
   onContinueAsGuest,
   onOpenLegal,
@@ -30,6 +35,15 @@ export function WelcomeView({
       </div>
 
       <div className="kd-welcome-actions">
+        {isInvited && (
+          <p className="kd-welcome-gift">
+            <Gift size={20} />
+            <span>
+              Teman Anda memberi {REFERRAL_DAYS} hari KlikDo Pro gratis. Masuk dengan Google untuk
+              mengaktifkannya.
+            </span>
+          </p>
+        )}
         <button
           type="button"
           className="kd-google-btn"

@@ -36,6 +36,7 @@ import {
 import { printCardSheet, printPdfInApp, saveDownloadedBlob, shareFileBlob } from '../utils/fileDownload';
 import { CameraModal } from './CameraModal';
 import { CropEditorOverlay } from './CropEditorOverlay';
+import { WhatsAppSendButton } from './WhatsAppSendButton';
 
 type PhotoSource = 'camera' | 'gallery';
 
@@ -250,6 +251,11 @@ export function IdCardSheet({ isOpen, onClose, onNotify }: IdCardSheetProps) {
       'Gagal membagikan PDF.',
     );
 
+  const buildWhatsAppFile = async () => ({
+    blob: await buildCardSheetPdf(pictures, title),
+    filename: `${title}.pdf`,
+  });
+
   const handlePrint = () =>
     run(
       'Menyiapkan cetak...',
@@ -452,6 +458,14 @@ export function IdCardSheet({ isOpen, onClose, onNotify }: IdCardSheetProps) {
                   <Download size={16} />
                   <span>Simpan PDF</span>
                 </button>
+                <WhatsAppSendButton
+                  key={pictures.join('|')}
+                  buildFile={buildWhatsAppFile}
+                  disabled={!isReady || busy !== null}
+                  onBusyChange={(isBusy) => setBusy(isBusy ? 'Membuat PDF...' : null)}
+                  onDelivered={() => undefined}
+                  onNotify={onNotify}
+                />
                 <div className="cs-conv-actions">
                   <button
                     type="button"

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ScanHistoryItem, ScannedPage } from '../types/ocr';
 import type { DocumentSummary } from '../utils/documentLibrary';
+import { WhatsAppIcon } from './WhatsAppSendButton';
 
 interface FilesViewProps {
   docTitle: string;
@@ -22,6 +23,8 @@ interface FilesViewProps {
   onClearDocument: () => void;
   onOpenDocument: (id: string) => void;
   onDeleteDocument: (id: string) => void;
+  /** Opens the send options of a document; without an id, of the open one */
+  onSendDocument: (id?: string) => void;
   onSelectHistory: (item: ScanHistoryItem) => void;
   onDeleteHistory: (id: string) => void;
   onOpenCamera: () => void;
@@ -39,6 +42,7 @@ export function FilesView({
   onClearDocument,
   onOpenDocument,
   onDeleteDocument,
+  onSendDocument,
   onSelectHistory,
   onDeleteHistory,
   onOpenCamera,
@@ -153,6 +157,15 @@ export function FilesView({
             </button>
             <button
               type="button"
+              className="kd-row-del kd-row-send"
+              onClick={() => onSendDocument()}
+              aria-label={`Kirim ${docTitle} ke WhatsApp`}
+              title="Kirim ke WhatsApp"
+            >
+              <WhatsAppIcon />
+            </button>
+            <button
+              type="button"
               className="kd-row-del"
               onClick={onClearDocument}
               aria-label="Hapus dokumen aktif"
@@ -188,6 +201,15 @@ export function FilesView({
                   })}
                 </span>
               </div>
+            </button>
+            <button
+              type="button"
+              className="kd-row-del kd-row-send"
+              onClick={() => onSendDocument(doc.id)}
+              aria-label={`Kirim ${doc.title} ke WhatsApp`}
+              title="Kirim ke WhatsApp"
+            >
+              <WhatsAppIcon />
             </button>
             <button
               type="button"

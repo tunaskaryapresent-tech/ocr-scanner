@@ -60,6 +60,13 @@ jobs:
                 "    <uses-permission android:name=\"android.permission.CAMERA\" />\n    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n    <uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\" android:maxSdkVersion=\"28\" />\n    <uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />\n\n    <application"
               );
             }
+            // Since Android 11 an app sees another app only if it is listed here
+            if (!xml.includes("com.whatsapp")) {
+              xml = xml.replace(
+                "<application",
+                "    <queries>\n        <package android:name=\"com.whatsapp\" />\n        <package android:name=\"com.whatsapp.w4b\" />\n    </queries>\n\n    <application"
+              );
+            }
             if (!xml.includes("com.klikdo.scanner")) {
               xml = xml.replace(
                 "</activity>",
@@ -355,33 +362,77 @@ jobs:
                       return url;
                   }
 
+                  /** Stores the file where other apps may read it, and prepares sending it. */
+                  private Intent buildSendIntent(String base64, String fileName, String mimeType) throws Exception {
+                      File dir = new File(getCacheDir(), "shared");
+                      if (!dir.exists()) dir.mkdirs();
+                      File[] old = dir.listFiles();
+                      // Keeps the last day: the receiving app may still be reading a file shared just now
+                      if (old != null) {
+                          for (File f : old) {
+                              if (System.currentTimeMillis() - f.lastModified() > 86400000L) f.delete();
+                          }
+                      }
+                      File file = new File(dir, fileName);
+                      try (FileOutputStream out = new FileOutputStream(file)) {
+                          out.write(Base64.decode(base64, Base64.DEFAULT));
+                      }
+                      Uri uri = FileProvider.getUriForFile(
+                              MainActivity.this, getPackageName() + ".fileprovider", file);
+                      Intent send = new Intent(Intent.ACTION_SEND);
+                      send.setType(resolveMimeType(fileName, mimeType));
+                      send.putExtra(Intent.EXTRA_STREAM, uri);
+                      send.setClipData(ClipData.newRawUri(fileName, uri));
+                      send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      return send;
+                  }
+
+                  private void startShare(Intent intent) {
+                      runOnUiThread(() -> {
+                          try {
+                              startActivity(intent);
+                          } catch (Exception e) {
+                              showError("Gagal membagikan file: " + e.getMessage());
+                          }
+                      });
+                  }
+
                   @JavascriptInterface
                   public void shareBase64File(String base64, String fileName, String mimeType) {
                       try {
-                          File dir = new File(getCacheDir(), "shared");
-                          if (!dir.exists()) dir.mkdirs();
-                          File[] old = dir.listFiles();
-                          // Keeps the last day: the receiving app may still be reading a file shared just now
-                          if (old != null) {
-                              for (File f : old) {
-                                  if (System.currentTimeMillis() - f.lastModified() > 86400000L) f.delete();
-                              }
-                          }
-                          File file = new File(dir, fileName);
-                          try (FileOutputStream out = new FileOutputStream(file)) {
-                              out.write(Base64.decode(base64, Base64.DEFAULT));
-                          }
-                          Uri uri = FileProvider.getUriForFile(
-                                  MainActivity.this, getPackageName() + ".fileprovider", file);
-                          Intent send = new Intent(Intent.ACTION_SEND);
-                          send.setType(resolveMimeType(fileName, mimeType));
-                          send.putExtra(Intent.EXTRA_STREAM, uri);
-                          send.setClipData(ClipData.newRawUri(fileName, uri));
-                          send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                          runOnUiThread(() -> startActivity(Intent.createChooser(send, "Bagikan dokumen")));
+                          Intent send = buildSendIntent(base64, fileName, mimeType);
+                          startShare(Intent.createChooser(send, "Bagikan dokumen"));
                       } catch (Exception e) {
                           showError("Gagal membagikan file: " + e.getMessage());
                       }
+                  }
+
+                  /** Opens WhatsApp with the file. False if it is not installed: all apps are offered then. */
+                  @JavascriptInterface
+                  public boolean shareToWhatsApp(String base64, String fileName, String mimeType) {
+                      try {
+                          Intent send = buildSendIntent(base64, fileName, mimeType);
+                          List<Intent> installed = new ArrayList<>();
+                          for (String app : new String[] {"com.whatsapp", "com.whatsapp.w4b"}) {
+                              Intent target = new Intent(send).setPackage(app);
+                              if (target.resolveActivity(getPackageManager()) != null) installed.add(target);
+                          }
+                          if (installed.isEmpty()) {
+                              startShare(Intent.createChooser(send, "Bagikan dokumen"));
+                              return false;
+                          }
+                          if (installed.size() == 1) {
+                              startShare(installed.get(0));
+                              return true;
+                          }
+                          // Both WhatsApp and WhatsApp Business: the user picks one
+                          Intent chooser = Intent.createChooser(installed.get(0), "Kirim lewat");
+                          chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] {installed.get(1)});
+                          startShare(chooser);
+                      } catch (Exception e) {
+                          showError("Gagal membagikan file: " + e.getMessage());
+                      }
+                      return true;
                   }
 
                   @JavascriptInterface
