@@ -6228,6 +6228,156 @@ button:active:not(:disabled) {
   color: var(--kd-blue);
 }
 
+/* === SCAN DARI MESIN (KlikDo untuk Windows) === */
+.kd-machine-note,
+.kd-machine-error {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.kd-machine-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.kd-machine-steps {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.kd-machine-download {
+  text-decoration: none;
+}
+
+.kd-machine-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.kd-machine-item {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 48px;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kd-machine-item > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.kd-machine-item.active {
+  border-color: var(--kd-blue);
+  background: var(--kd-blue-soft);
+}
+
+.kd-machine-item.active svg {
+  color: var(--kd-blue);
+}
+
+.kd-machine-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1.4rem 1rem;
+  text-align: center;
+}
+
+.kd-machine-empty > svg {
+  color: var(--kd-blue);
+}
+
+.kd-machine-empty > span {
+  max-width: 26rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.kd-machine-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.7rem;
+}
+
+.kd-machine-folder {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-subtle);
+}
+
+.kd-machine-folder > svg {
+  color: var(--kd-blue);
+}
+
+.kd-machine-folder > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.kd-machine-folder strong {
+  display: block;
+  font-size: 0.9rem;
+}
+
+.kd-machine-folder > div > span {
+  display: block;
+  margin: 0.15rem 0 0.7rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.kd-scan-waiting {
+  position: fixed;
+  top: 0.9rem;
+  left: 1rem;
+  right: 1rem;
+  z-index: 94;
+  width: fit-content;
+  max-width: min(100% - 2rem, 560px);
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.kd-scan-waiting > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 /* Kirim ke Perangkat */
 .kd-send-text {
   margin: 0;

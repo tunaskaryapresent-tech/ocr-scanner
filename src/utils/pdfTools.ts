@@ -1,3 +1,4 @@
+import type { PDFPageProxy } from 'pdfjs-dist';
 import { FULL_QUAD } from '../types/ocr';
 import { flattenTransparentImage, loadImageFromSource, renderDocumentCanvas } from './documentScanner';
 import { saveDownloadedBlob } from './fileDownload';
@@ -315,6 +316,38 @@ export async function protectPdfWithPassword(
   return encrypted.byteLength;
 }
 
+async function renderPageToJpeg(page: PDFPageProxy, scale: number): Promise<Uint8Array> {
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Perangkat tidak dapat menggambar halaman PDF.');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+  return canvasToJpegBytes(canvas, 0.92);
+}
+
+/** 300 dpi, the usual setting of a scanner */
+const SCAN_SCALE = 300 / 72;
+const MAX_SCAN_SIDE = 3600;
+
+/** Turns a scanned PDF back into page pictures, so that it can be edited like any other scan */
+export async function pdfToPageImages(file: File): Promise<File[]> {
+  const pdf = await openPdfForReading(file);
+  const baseName = file.name.replace(/\.pdf$/i, '');
+  const images: File[] = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const { width, height } = page.getViewport({ scale: 1 });
+    const jpeg = await renderPageToJpeg(page, Math.min(SCAN_SCALE, MAX_SCAN_SIDE / Math.max(width, height)));
+    images.push(new File([jpeg.buffer as ArrayBuffer], `${baseName}_${i}.jpg`, { type: 'image/jpeg' }));
+  }
+  return images;
+}
+
 /**
  * Renders every page of a PDF file to high-clarity JPG images and downloads them.
  */
@@ -329,19 +362,7 @@ export async function convertPdfToJpgImages(
 
   for (let i = 1; i <= total; i++) {
     onProgress(Math.round(((i - 1) / total) * 95) + 3);
-    const page = await srcPdf.getPage(i);
-    const vp = page.getViewport({ scale: 2.0 });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(vp.width);
-    canvas.height = Math.round(vp.height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Perangkat tidak dapat menggambar halaman PDF.');
-
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
-
-    const jpgBytes = await canvasToJpegBytes(canvas, 0.92);
+    const jpgBytes = await renderPageToJpeg(await srcPdf.getPage(i), 2.0);
     const suffix = total > 1 ? `_hal-${i}` : '';
     triggerDownload(
       new Blob([jpgBytes.buffer as ArrayBuffer], { type: 'image/jpeg' }),

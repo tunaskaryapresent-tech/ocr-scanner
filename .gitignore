@@ -30,3 +30,7 @@ npm-debug.log*
 .idea
 .DS_Store
 Thumbs.db
+
+windows/**/bin/
+windows/**/obj/
+windows/dist/

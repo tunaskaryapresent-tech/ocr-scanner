@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Layers,
   Menu,
+  Printer,
   QrCode,
   ScanQrCode,
   ShieldCheck,
@@ -30,6 +31,8 @@ interface HomeViewProps {
   onAddFiles: (files: FileList | File[]) => void;
   onOpenOcrFromHome: (files?: FileList | File[]) => void;
   onOpenPdfConverter: () => void;
+  /** Missing on phones, which cannot reach a scanner */
+  onOpenMachineScan?: () => void;
   onOpenQrScanner: () => void;
   onOpenQrMaker: () => void;
   onOpenFilesTab: () => void;
@@ -50,6 +53,7 @@ export function HomeView({
   onAddFiles,
   onOpenOcrFromHome,
   onOpenPdfConverter,
+  onOpenMachineScan,
   onOpenQrScanner,
   onOpenQrMaker,
   onOpenFilesTab,
@@ -200,6 +204,21 @@ export function HomeView({
           <div className="kd-resume-copy">
             <strong>{docTitle}</strong>
             <span>{pages.length} halaman aktif — ketuk untuk lanjut</span>
+          </div>
+          <ChevronRight size={18} />
+        </button>
+      )}
+
+      {onOpenMachineScan && (
+        <button type="button" className="kd-invite-bar" onClick={onOpenMachineScan}>
+          <span className="kd-f-icon icon-blue">
+            <Printer size={21} />
+          </span>
+          <div>
+            <strong>
+              Scan dari Mesin{!isPro && <em className="kd-pro-pill">PRO</em>}
+            </strong>
+            <span>Fujitsu, Epson, Canon, HP, Brother, dan lainnya</span>
           </div>
           <ChevronRight size={18} />
         </button>
