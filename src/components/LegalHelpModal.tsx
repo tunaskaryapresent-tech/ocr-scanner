@@ -104,7 +104,8 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 isi dokumen.
               </p>
               <p>
-                <strong>7. Izin Kamera & Notifikasi:</strong> Kamera dipakai untuk memindai dokumen.
+                <strong>7. Izin Kamera & Notifikasi:</strong> Kamera dipakai untuk memindai dokumen
+                dan kode QR.
                 Notifikasi bersifat opsional, untuk info scan, ekspor, dan kuota. APK Android meminta
                 kedua izin saat pertama dibuka, sedangkan versi web memintanya saat fitur dipakai.
               </p>
