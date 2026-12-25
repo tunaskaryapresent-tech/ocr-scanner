@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
 import { printImageDataUrls, printPdfInApp } from '../utils/fileDownload';
+import { tidyFileName } from '../utils/documentName';
 import type { MonthlyUsage } from '../utils/licenseManager';
 import {
   exportStructuredLayoutToPdf,
@@ -29,6 +30,7 @@ import {
   shareHybridEditablePdf,
   type PdfPageSize,
 } from '../utils/pdfBuilder';
+import { WhatsAppSendButton } from './WhatsAppSendButton';
 
 interface ShareSheetProps {
   isOpen: boolean;
@@ -80,7 +82,7 @@ export function ShareSheet({
           : documentFromText(p.ocrText),
       );
 
-  const safeTitle = docTitle.trim() || 'KlikDo-Dokumen';
+  const safeTitle = tidyFileName(docTitle) || 'KlikDo-Dokumen';
 
   const handleExportPdfScan = async () => {
     if (pages.length === 0) return;
@@ -312,8 +314,8 @@ export function ShareSheet({
         <div className="kd-name-card">
           <div className="kd-name-card-head">
             <label htmlFor="kd-save-doc-name">Nama Dokumen</label>
-            {/* The name used when the field is left empty */}
-            {!docTitle.trim() && (
+            {/* The name the file gets when it differs from what is in the field */}
+            {safeTitle !== docTitle.trim() && (
               <span className="kd-name-preview-badge">{safeTitle}.pdf</span>
             )}
           </div>
@@ -373,16 +375,36 @@ export function ShareSheet({
           </div>
         </div>
 
-        {/* Instant Direct Share (WA / HP) & Print Bar */}
+        <WhatsAppSendButton
+          key={[safeTitle, pageSize, embedOcr, addPageNumbers, twoUpLayout].join('|')}
+          buildFile={() =>
+            buildHybridEditablePdfBlob(pages, {
+              fileName: safeTitle,
+              pageSize,
+              jpgQuality: freeLimitDegraded ? 0.42 : 0.91,
+              embedSearchableOcr: embedOcr,
+              addPageNumbers,
+              twoUpLayout: twoUpLayout && pages.length >= 2,
+              freeLimitDegraded,
+            })
+          }
+          disabled={busy !== null || pages.length === 0}
+          onBusyChange={(isBusy) => setBusy(isBusy ? 'whatsapp' : null)}
+          onDelivered={onDocumentExported}
+          onFinished={onClose}
+          onNotify={onNotify}
+        />
+
+        {/* Other apps & Print Bar */}
         <div className="cs-office-mini-row">
           <button
             type="button"
-            className="cs-btn cs-btn-share"
+            className="cs-btn cs-btn-secondary"
             disabled={busy !== null || pages.length === 0}
             onClick={() => void handleShareDirect()}
           >
             <Share2 size={15} />
-            <span>{busy === 'share' ? 'Menyiapkan...' : 'Bagikan Langsung'}</span>
+            <span>{busy === 'share' ? 'Menyiapkan...' : 'Aplikasi Lain'}</span>
           </button>
           <button
             type="button"
