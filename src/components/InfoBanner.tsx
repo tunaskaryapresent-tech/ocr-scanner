@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { ChevronRight, Gift, HandCoins, MonitorDown, X } from 'lucide-react';
+import { ChevronRight, HandCoins, MonitorDown, X } from 'lucide-react';
 import { pickInfoBanner, saveInfoBannerClosed, type InfoBannerId } from '../utils/banners';
 
-const ICONS: Record<InfoBannerId, typeof Gift> = {
+const ICONS: Record<InfoBannerId, typeof HandCoins> = {
   affiliate: HandCoins,
-  invite: Gift,
   windows: MonitorDown,
 };
 

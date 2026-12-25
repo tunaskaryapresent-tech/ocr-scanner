@@ -9,6 +9,7 @@ import {
   CreditCard,
   Crown,
   FileCheck2,
+  Gift,
   Loader2,
   LogOut,
   Printer,
@@ -38,6 +39,7 @@ import {
   type OrderPlanType,
 } from '../utils/licenseManager';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
+import { AdminAffiliatePanel } from './AdminAffiliatePanel';
 import { BrandLogo } from './BrandLogo';
 import { GoogleLogoSvg } from './UpgradeProModal';
 
@@ -50,7 +52,7 @@ interface AdminPortalViewProps {
   onNotify: (msg: string) => void;
 }
 
-type AdminTab = 'overview' | 'users' | 'transactions' | 'system';
+type AdminTab = 'overview' | 'users' | 'transactions' | 'affiliate' | 'system';
 type UserFilter = 'all' | 'pro' | 'free' | 'admin';
 type TxFilter = 'all' | 'paid' | 'pending' | 'other';
 
@@ -319,6 +321,7 @@ export function AdminPortalView({
             ['overview', 'Ringkasan', BarChart3],
             ['users', `Pengguna (${data?.stats.totalUsers ?? 0})`, Users],
             ['transactions', `Transaksi (${data?.transactions.length ?? 0})`, CreditCard],
+            ['affiliate', 'Affiliate', Gift],
             ['system', 'Midtrans & Sistem', Settings2],
           ] as [AdminTab, string, typeof BarChart3][]
         ).map(([id, label, Icon]) => (
@@ -722,6 +725,8 @@ export function AdminPortalView({
                 </div>
               </div>
             )}
+
+            {tab === 'affiliate' && <AdminAffiliatePanel onNotify={onNotify} />}
 
             {tab === 'system' && (
               <div className="kd-admin-section">

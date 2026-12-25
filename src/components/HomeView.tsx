@@ -19,7 +19,7 @@ import {
 import type { ScannedPage } from '../types/ocr';
 import type { LicenseStatus, MonthlyUsage } from '../utils/licenseManager';
 import type { InfoBannerId } from '../utils/banners';
-import { REFERRAL_DAYS } from '../utils/referral';
+import { COMMISSION_PERCENT } from '../utils/referral';
 import { BrandLogo } from './BrandLogo';
 import { InfoBanner } from './InfoBanner';
 
@@ -319,8 +319,8 @@ export function HomeView({
           <Gift size={21} />
         </span>
         <div>
-          <strong>Ajak Teman</strong>
-          <span>Sama-sama dapat {REFERRAL_DAYS} hari Pro gratis</span>
+          <strong>Affiliate KlikDo</strong>
+          <span>Ajak teman, dapat komisi {COMMISSION_PERCENT}% dari langganannya</span>
         </div>
         <ChevronRight size={18} />
       </button>

@@ -1,10 +1,11 @@
 import { BookOpen, FileCheck, ShieldCheck } from 'lucide-react';
 import { FREE_MONTHLY_LIMIT, PAYMENT_CONFIG, formatRupiah } from '../utils/licenseManager';
 import {
+  COMMISSION_FREQUENCY,
+  COMMISSION_PERCENT,
+  MINIMUM_PAYOUT,
   REFERRAL_DAYS,
-  REFERRAL_MAX_REWARDS,
   REFERRAL_NEW_ACCOUNT_DAYS,
-  REFERRAL_WINDOW_DAYS,
 } from '../utils/referral';
 import { MAX_HISTORY_ITEMS } from '../utils/storage';
 
@@ -73,9 +74,10 @@ export function LegalText({ kind }: { kind: LegalKind }) {
             dengan Google, server KlikDo (database Supabase di Singapura) menyimpan nama, email,
             foto profil, paket dan masa aktif Pro, jumlah ekspor bulanan, model perangkat, serta
             waktu daftar dan terakhir aktif. Data ini dipakai untuk mengelola akun dan paket Pro,
-            dan dapat dilihat oleh admin KlikDo. Jika Anda memakai Ajak Teman, server juga
+            dan dapat dilihat oleh admin KlikDo. Jika Anda memakai Affiliate KlikDo, server juga
             menyimpan kode ajakan, akun yang mengajak dan diajak, waktunya, serta ID perangkat
-            (KD-XXXXXX) untuk mencegah penyalahgunaan. Untuk paket Pro Windows, server menyimpan ID
+            (KD-XXXXXX) untuk mencegah penyalahgunaan, komisi yang didapat, serta nomor dan nama
+            pemilik rekening atau e-wallet yang Anda isi untuk pencairan. Untuk paket Pro Windows, server menyimpan ID
             perangkat komputer yang memakai Scan dari Mesin dan waktu terakhir dipakai. Pengajak hanya melihat jumlah teman,
             bukan nama atau email mereka.
           </p>
@@ -157,12 +159,14 @@ export function LegalText({ kind }: { kind: LegalKind }) {
             isi dokumen yang dipindai dan disunting menggunakan aplikasi KlikDo.
           </p>
           <p>
-            <strong>7. Ajak Teman:</strong> Akun baru yang memakai kode ajakan dalam{' '}
+            <strong>7. Affiliate KlikDo:</strong> Akun baru yang memakai kode ajakan dalam{' '}
             {REFERRAL_NEW_ACCOUNT_DAYS} hari sejak daftar mendapat Pro {REFERRAL_DAYS} hari.
-            Hari Pro ini tidak termasuk Scan dari Mesin. Pengajak mendapat {REFERRAL_DAYS} hari setelah teman itu menyimpan dokumen
-            pertamanya, paling banyak {REFERRAL_MAX_REWARDS} hadiah per {REFERRAL_WINDOW_DAYS}{' '}
-            hari. Satu akun dan satu perangkat hanya bisa diajak sekali. Hadiah tidak dapat
-            diuangkan, dan dapat dibatalkan jika didapat dengan akun palsu.
+            Hari Pro ini tidak termasuk Scan dari Mesin. Pengajak mendapat komisi {COMMISSION_PERCENT}% dari harga paket{' '}
+            {COMMISSION_FREQUENCY} dan pembayarannya terkonfirmasi. Komisi hanya untuk teman yang
+            diajak langsung. Saldo mulai {formatRupiah(MINIMUM_PAYOUT)} dapat dicairkan ke
+            rekening bank atau e-wallet yang Anda isi, dan ditransfer manual oleh admin. Satu
+            akun dan satu perangkat hanya bisa diajak sekali. Komisi dapat dibatalkan jika
+            pembayaran dikembalikan atau didapat dengan akun palsu.
           </p>
           <p>Terakhir diperbarui: {LEGAL_LAST_UPDATED}</p>
         </>

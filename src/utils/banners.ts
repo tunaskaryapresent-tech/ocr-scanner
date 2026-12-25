@@ -1,8 +1,4 @@
-import { REFERRAL_DAYS } from './referral';
-
-/** Turn on together with the affiliate program; until then the banner shows Ajak Teman */
-export const AFFILIATE_BANNER_ON = false;
-export const AFFILIATE_COMMISSION_PERCENT = 20;
+import { COMMISSION_PERCENT, REFERRAL_DAYS } from './referral';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Free users see the Pro pictures again when they open the app after this many days */
@@ -46,7 +42,7 @@ export function recordLogin(userId: string): boolean {
   return true;
 }
 
-export type InfoBannerId = 'affiliate' | 'invite' | 'windows';
+export type InfoBannerId = 'affiliate' | 'windows';
 
 export interface InfoBannerContent {
   id: InfoBannerId;
@@ -58,15 +54,8 @@ export interface InfoBannerContent {
 const AFFILIATE: InfoBannerContent = {
   id: 'affiliate',
   title: 'Tambah penghasilan dari KlikDo',
-  text: `Ajak teman dan dapatkan komisi ${AFFILIATE_COMMISSION_PERCENT}% saat mereka langganan Pro. Teman Anda dapat ${REFERRAL_DAYS} hari Pro gratis.`,
+  text: `Ajak teman dan dapatkan komisi ${COMMISSION_PERCENT}% saat mereka langganan Pro. Teman Anda dapat ${REFERRAL_DAYS} hari Pro gratis.`,
   action: 'Mulai ajak teman',
-};
-
-const INVITE: InfoBannerContent = {
-  id: 'invite',
-  title: `Ajak teman, dapat ${REFERRAL_DAYS} hari Pro`,
-  text: 'Bagikan link Anda. Anda dan teman sama-sama dapat KlikDo Pro gratis.',
-  action: 'Ajak teman',
 };
 
 const WINDOWS: InfoBannerContent = {
@@ -78,7 +67,7 @@ const WINDOWS: InfoBannerContent = {
 
 /** The first information banner that the user has not closed lately, for free and Pro users alike */
 export function pickInfoBanner(canInstallWindowsApp: boolean): InfoBannerContent | null {
-  const banners = [AFFILIATE_BANNER_ON ? AFFILIATE : INVITE];
+  const banners = [AFFILIATE];
   if (canInstallWindowsApp) banners.push(WINDOWS);
   return banners.find((b) => isOlderThan(INFO_KEY + b.id, INFO_HIDE_DAYS)) ?? null;
 }
