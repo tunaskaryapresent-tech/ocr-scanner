@@ -18,6 +18,8 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
         detectSessionInUrl: true,
         flowType: 'pkce',
       },
+      // Browsers slow down timers of a hidden page, which would drop the connection between devices
+      realtime: { worker: true },
     })
   : null;
 

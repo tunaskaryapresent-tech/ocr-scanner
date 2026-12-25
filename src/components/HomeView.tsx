@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Type,
   Zap,
+  MonitorSmartphone,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
 import type { LicenseStatus, MonthlyUsage } from '../utils/licenseManager';
@@ -38,6 +39,7 @@ interface HomeViewProps {
   onOpenUpgradeModal: () => void;
   onOpenSettingsTab: () => void;
   onOpenInvite: () => void;
+  onOpenDeviceLink: () => void;
   onResumeDocument: () => void;
 }
 
@@ -58,6 +60,7 @@ export function HomeView({
   onOpenUpgradeModal,
   onOpenSettingsTab,
   onOpenInvite,
+  onOpenDeviceLink,
   onResumeDocument,
 }: HomeViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -295,6 +298,17 @@ export function HomeView({
           </div>
         </button>
       </section>
+
+      <button type="button" className="kd-invite-bar" onClick={onOpenDeviceLink}>
+        <span className="kd-f-icon icon-teal">
+          <MonitorSmartphone size={21} />
+        </span>
+        <div>
+          <strong>Kirim ke Perangkat</strong>
+          <span>Kirim file antara HP dan komputer dengan akun yang sama</span>
+        </div>
+        <ChevronRight size={18} />
+      </button>
 
       <button type="button" className="kd-invite-bar" onClick={onOpenInvite}>
         <span className="kd-f-icon icon-blue">

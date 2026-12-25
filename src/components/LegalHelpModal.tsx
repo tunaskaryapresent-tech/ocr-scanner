@@ -67,8 +67,11 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
                 <strong>1. Dokumen Tetap di Perangkat:</strong> Foto dokumen, auto-crop, filter,
                 OCR, serta pembuatan PDF/Word/Excel diproses di perangkat Anda. KlikDo{' '}
                 <strong>tidak mengunggah</strong> foto, isi dokumen, atau teks OCR Anda ke server
-                KlikDo. Salinan dokumen keluar dari perangkat hanya jika Anda membagikannya atau
-                menghubungkan Backup Google Drive (poin 3).
+                KlikDo. Salinan dokumen keluar dari perangkat hanya jika Anda membagikannya,
+                mengirimnya ke perangkat Anda sendiri, atau menghubungkan Backup Google Drive (poin
+                3). Kirim ke Perangkat mengirim file langsung antar perangkat dengan akun yang sama,
+                terenkripsi. Server hanya meneruskan nama perangkat dan data sambungan, tanpa isi
+                file.
               </p>
               <p>
                 <strong>2. Data di Perangkat:</strong> Dokumen hasil scan (foto halaman, suntingan,
@@ -107,7 +110,8 @@ export function LegalHelpModal({ kind, onClose }: LegalHelpModalProps) {
               <p>
                 <strong>6. Layanan Pihak Ketiga:</strong> KlikDo memakai Vercel (hosting), Supabase
                 dan Google (akun dan backup Drive), Midtrans (pembayaran), Google Fonts, serta jsDelivr (unduhan
-                komponen OCR). Layanan ini dapat menerima data teknis seperti alamat IP. Di APK
+                komponen OCR). Kirim ke Perangkat juga memakai server penghubung (STUN) Cloudflare dan
+                Google. Layanan ini dapat menerima data teknis seperti alamat IP. Di APK
                 Android, Google ML Kit memproses gambar di perangkat, tetapi mengirim data
                 diagnostik ke Google, seperti model perangkat, versi aplikasi, dan performa, tanpa
                 isi dokumen.

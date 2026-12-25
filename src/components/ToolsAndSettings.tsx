@@ -33,6 +33,7 @@ import {
   Sun,
   Trash2,
   Wrench,
+  MonitorSmartphone,
 } from 'lucide-react';
 import { WINDOWS_APP_URL } from '../utils/windowsApp';
 import {
@@ -338,6 +339,7 @@ interface SettingsViewProps {
   onSignOut: () => void;
   onOpenAdminPortal: () => void;
   onOpenInvite: () => void;
+  onOpenDeviceLink: () => void;
   onOpenLegalDoc: (kind: LegalDocKind) => void;
   onToggleNotifications: () => void;
   onTestNotification: () => void;
@@ -368,6 +370,7 @@ export function SettingsView({
   onSignOut,
   onOpenAdminPortal,
   onOpenInvite,
+  onOpenDeviceLink,
   onOpenLegalDoc,
   onToggleNotifications,
   onTestNotification,
@@ -541,6 +544,17 @@ export function SettingsView({
           )}
         </div>
       </section>
+
+      <button type="button" className="kd-invite-bar" onClick={onOpenDeviceLink}>
+        <span className="kd-f-icon icon-teal">
+          <MonitorSmartphone size={20} />
+        </span>
+        <div>
+          <strong>Kirim ke Perangkat</strong>
+          <span>Kirim file antara HP dan komputer dengan akun yang sama</span>
+        </div>
+        <ChevronRight size={18} />
+      </button>
 
       <button type="button" className="kd-invite-bar" onClick={onOpenInvite}>
         <span className="kd-f-icon icon-blue">

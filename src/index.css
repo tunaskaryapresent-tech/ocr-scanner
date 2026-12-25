@@ -6377,3 +6377,180 @@ button:active:not(:disabled) {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+/* Kirim ke Perangkat */
+.kd-send-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.kd-send-text.small {
+  font-size: 0.76rem;
+}
+
+.kd-send-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 1.3rem 1rem;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 18px;
+  text-align: center;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.kd-send-empty strong {
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.kd-send-email {
+  overflow-wrap: anywhere;
+}
+
+.kd-send-devices,
+.kd-send-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.kd-send-device {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kd-send-device.active {
+  border-color: var(--kd-blue);
+  background: var(--kd-blue-soft);
+}
+
+.kd-send-device > svg {
+  flex-shrink: 0;
+  color: var(--kd-blue);
+}
+
+.kd-send-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.kd-send-meta strong,
+.kd-send-meta > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.kd-send-meta strong {
+  font-size: 0.88rem;
+  line-height: 1.35;
+}
+
+.kd-send-meta > span {
+  margin-top: 0.12rem;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.kd-send-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 0.15rem;
+  border-radius: 50%;
+  background: #10b981;
+}
+
+.kd-send-list h4 {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.kd-send-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.kd-send-row > img {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  object-fit: cover;
+}
+
+.kd-send-row progress {
+  width: 100%;
+  height: 6px;
+  margin-top: 0.3rem;
+  accent-color: var(--kd-blue);
+}
+
+.kd-send-state {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
+.kd-send-state.done {
+  background: rgba(16, 185, 129, 0.15);
+  color: #059669;
+}
+
+.kd-send-state.failed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.kd-send-more {
+  border: none;
+  background: none;
+  padding: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--kd-blue);
+  cursor: pointer;
+}
+
+.kd-send-auto {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.8rem 0.85rem;
+  border-radius: 16px;
+  background: var(--surface-subtle);
+  cursor: pointer;
+}
+
+.kd-send-auto input {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  margin: 0.1rem 0 0;
+  accent-color: var(--kd-blue);
+}
