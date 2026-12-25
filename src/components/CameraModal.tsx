@@ -66,7 +66,7 @@ export function cameraErrorText(err: unknown): string {
     : 'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser Anda.';
 }
 
-export type CameraCaptureMode = 'document' | 'batch';
+type CameraCaptureMode = 'document' | 'batch';
 
 interface CapturedShot {
   id: string;
@@ -78,7 +78,7 @@ interface CameraModalProps {
   isOpen: boolean;
   initialBatchMode?: boolean;
   onClose: () => void;
-  onCaptureBatch: (files: File[], mode: CameraCaptureMode) => void;
+  onCaptureBatch: (files: File[]) => void;
   /** Called for every page of a batch as it is added, so it can be cropped while the user keeps shooting */
   onShotAdded?: (file: File) => void;
   onShotRemoved?: (file: File) => void;
@@ -281,7 +281,7 @@ export function CameraModal({
       const file = new File([blob], `KlikDo_${Date.now()}_${stamp}.jpg`, { type: 'image/jpeg' });
 
       if (!isBatch) {
-        onCaptureBatch([file], 'document');
+        onCaptureBatch([file]);
         onClose();
       } else {
         const thumbUrl = URL.createObjectURL(blob);
@@ -413,7 +413,7 @@ export function CameraModal({
     const files = shots.map((s) => s.file);
     shots.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
     setShots([]);
-    onCaptureBatch(files, 'batch');
+    onCaptureBatch(files);
     onClose();
   };
 
@@ -451,7 +451,7 @@ export function CameraModal({
       setShots((prev) => [...prev, ...added]);
       picked.forEach((file) => onShotAdded?.(file));
     } else {
-      onCaptureBatch(picked, picked.length > 1 ? 'batch' : 'document');
+      onCaptureBatch(picked);
       onClose();
     }
   };

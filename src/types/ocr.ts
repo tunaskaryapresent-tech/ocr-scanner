@@ -1,4 +1,6 @@
 export type FilterMode = 'ai_clean' | 'magic' | 'color' | 'grayscale' | 'bw' | 'none';
+/** Filter for new scans; 'auto' picks the best one for each photo */
+export type DefaultFilter = FilterMode | 'auto';
 
 export type HandwritingEraserMode = 'off' | 'color_pen' | 'all_marks';
 
