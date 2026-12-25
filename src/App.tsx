@@ -14,6 +14,7 @@ import {
 import { AdminPortalView } from './components/AdminPortalView';
 import { BrandLogo } from './components/BrandLogo';
 import { CameraModal, type CameraCaptureMode } from './components/CameraModal';
+import { DeviceLinkSheet } from './components/DeviceLinkSheet';
 import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
@@ -96,6 +97,7 @@ import {
   type DocumentSummary,
 } from './utils/documentLibrary';
 import { suggestDocumentName } from './utils/documentName';
+import { useDeviceLink } from './utils/useDeviceLink';
 import { useDriveBackup } from './utils/useDriveBackup';
 import {
   loadDefaultFilter,
@@ -170,6 +172,7 @@ export default function App() {
   const [qrTool, setQrTool] = useState<'scan' | 'make' | null>(null);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isDeviceLinkOpen, setIsDeviceLinkOpen] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocKind>(null);
   const [installPromptEvent, setInstallPromptEvent] = useState<{
     prompt: () => Promise<void>;
@@ -313,6 +316,39 @@ export default function App() {
     onNotify: notify,
   });
   const { handleSession: handleDriveSession, disconnect: disconnectDrive } = driveBackup;
+
+  const showReceivedDocument = async (id: string) => {
+    try {
+      const stored = await listDocuments();
+      setDocuments(stored);
+      const summary = stored.find((d) => d.id === id);
+      if (id !== documentId || !summary) return;
+      // The open document has a newer version now: show it, and keep the user where they are
+      const loaded = await openDocument(id);
+      pages.forEach((p) => {
+        URL.revokeObjectURL(p.sourceUrl);
+        objectUrlsRef.current.delete(p.sourceUrl);
+      });
+      loaded.forEach((p) => objectUrlsRef.current.add(p.sourceUrl));
+      loadedPagesRef.current = loaded;
+      loadedTitleRef.current = summary.title;
+      setPages(loaded);
+      setActivePageId((prev) => (loaded.some((p) => p.id === prev) ? prev : loaded[0].id));
+      setDocTitle(summary.title);
+    } catch (err) {
+      console.error('[klikdo-devices] Received document could not be shown:', err);
+    }
+  };
+
+  const deviceLink = useDeviceLink({
+    account: authUser,
+    deviceId,
+    deviceInfo,
+    documents,
+    flushOpenDocument: flushDocumentSave,
+    onDocumentReceived: (id) => void showReceivedDocument(id),
+    onNotify: notify,
+  });
 
   const syncCloudAccount = useCallback(async () => {
     if (!supabase) {
@@ -656,6 +692,7 @@ export default function App() {
   useBackButton(isShareOpen, () => setIsShareOpen(false));
   useBackButton(upgradeModal.isOpen, () => setUpgradeModal((prev) => ({ ...prev, isOpen: false })));
   useBackButton(isInviteOpen, () => setIsInviteOpen(false));
+  useBackButton(isDeviceLinkOpen, () => setIsDeviceLinkOpen(false));
   useBackButton(legalDoc !== null, () => setLegalDoc(null));
 
   useEffect(() => {
@@ -1485,6 +1522,7 @@ export default function App() {
                 onOpenUpgradeModal={() => openUpgradeModal()}
                 onOpenSettingsTab={() => setActiveTab('settings')}
                 onOpenInvite={() => setIsInviteOpen(true)}
+                onOpenDeviceLink={() => setIsDeviceLinkOpen(true)}
                 onResumeDocument={() => setScreen('studio')}
               />
             )}
@@ -1541,6 +1579,7 @@ export default function App() {
                 onSignOut={() => void handleSignOutGoogle()}
                 onOpenAdminPortal={navigateToAdmin}
                 onOpenInvite={() => setIsInviteOpen(true)}
+                onOpenDeviceLink={() => setIsDeviceLinkOpen(true)}
                 onOpenLegalDoc={setLegalDoc}
                 onToggleNotifications={() => void handleToggleNotifications()}
                 onTestNotification={handleTestNotification}
@@ -1695,6 +1734,10 @@ export default function App() {
         onOpenOcr={() => setIsOcrOpen(true)}
         onDocumentExported={handleDocumentExported}
         onRequirePro={(reason) => openUpgradeModal(reason)}
+        onOpenDeviceLink={() => {
+          setIsShareOpen(false);
+          setIsDeviceLinkOpen(true);
+        }}
         onNotify={notify}
       />
 
@@ -1726,6 +1769,17 @@ export default function App() {
         }}
         onClose={() => setIsInviteOpen(false)}
         onNotify={notify}
+      />
+
+      <DeviceLinkSheet
+        isOpen={isDeviceLinkOpen}
+        link={deviceLink}
+        authUser={authUser}
+        authBusy={authBusy}
+        documents={documents}
+        openDocumentId={pages.length > 0 ? documentId : null}
+        onSignInGoogle={() => void handleSignInGoogle()}
+        onClose={() => setIsDeviceLinkOpen(false)}
       />
 
       <LegalHelpModal kind={legalDoc} onClose={() => setLegalDoc(null)} />
