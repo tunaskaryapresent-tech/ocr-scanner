@@ -130,6 +130,10 @@ export function getMidtransBaseUrl(): string {
     : 'https://api.sandbox.midtrans.com';
 }
 
+export function isMidtransConfigured(): boolean {
+  return Boolean((process.env.MIDTRANS_SERVER_KEY || '').trim());
+}
+
 export function getMidtransServerKey(): string {
   const key = (process.env.MIDTRANS_SERVER_KEY || '').trim();
   if (!key) {

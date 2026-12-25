@@ -137,6 +137,17 @@ export async function trackCloudExport(deviceInfo?: string): Promise<void> {
   }
 }
 
+/** Whether Pro can really be bought now. Needs no login, so guests get an answer too. */
+export async function fetchPaymentReady(): Promise<boolean> {
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/midtrans/create-qris`);
+    const data = (await res.json()) as { ready?: boolean };
+    return res.ok && data.ready === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function createMidtransQrisOrder(plan: ProPlanType): Promise<QrisOrderData> {
   return apiRequest<QrisOrderData>('/api/midtrans/create-qris', {
     method: 'POST',
