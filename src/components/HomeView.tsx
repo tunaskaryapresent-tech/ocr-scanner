@@ -118,7 +118,7 @@ export function HomeView({
         }}
       />
 
-      {/* Clean Mobile Header — Modern KlikDo Logo + Sleek Status Pill (No Crown!) */}
+      {/* Clean mobile header: menu and plan pill only, no logo */}
       <div className="kd-mobile-top">
         <button
           type="button"
@@ -128,10 +128,6 @@ export function HomeView({
         >
           <Menu size={23} />
         </button>
-
-        <div className="kd-wordmark-mini">
-          <BrandLogo size={32} />
-        </div>
 
         <button
           type="button"
@@ -162,6 +158,16 @@ export function HomeView({
 
       {/* Signature Vivid Royal-Blue Hero Scan Card */}
       <section className="kd-hero-card">
+        <div
+          className="kd-hero-lens"
+          onClick={() => onOpenCamera(false)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && onOpenCamera(false)}
+        >
+          <BrandLogo size={72} variant="ghost" />
+        </div>
+
         <button
           type="button"
           className="kd-hero-cta"

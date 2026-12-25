@@ -277,12 +277,6 @@ button:active:not(:disabled) {
   padding: 0.15rem 0;
 }
 
-.kd-wordmark-mini {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
 .kd-greeting h2 {
   margin: 0;
   font-size: 1.85rem;
@@ -303,7 +297,7 @@ button:active:not(:disabled) {
 .kd-hero-card {
   position: relative;
   border-radius: 26px;
-  padding: 1.6rem 1.35rem 1.35rem;
+  padding: 1.85rem 1.35rem 1.3rem;
   background: radial-gradient(circle at 86% 18%, rgba(125, 211, 252, 0.34), transparent 45%),
     linear-gradient(145deg, #2b86ff 0%, #1967ff 52%, #0e46d9 100%);
   color: #ffffff;
@@ -313,6 +307,16 @@ button:active:not(:disabled) {
   gap: 1.05rem;
   box-shadow: 0 20px 40px -16px rgba(25, 103, 255, 0.56);
   overflow: hidden;
+}
+
+.kd-hero-lens {
+  cursor: pointer;
+  color: #ffffff;
+  transition: transform 0.18s ease;
+}
+
+.kd-hero-lens:hover {
+  transform: scale(1.06);
 }
 
 .kd-hero-cta {
