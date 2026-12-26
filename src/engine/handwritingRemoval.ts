@@ -2,10 +2,14 @@ import type { HandwritingEraserMode } from '../types/ocr';
 import type { HandwritingMap } from './handwritingMap';
 import { estimatePaperSurface, type PaperSurface } from './paperSurface';
 
-/** From here on a pixel counts as handwriting; low enough to catch faint pencil */
-const HAND = 105;
-/** From here on print is kept or drawn again */
-const PRINT = 120;
+/** From here on a pixel can belong to a stroke */
+const HAND = 80;
+/** A stroke is only believed if the network is this sure somewhere along it */
+const SURE_HAND = 150;
+/** Under a stroke, print is drawn again from here on... */
+const PRINT = 105;
+/** ...and with its full color from here on */
+const SURE_PRINT = 185;
 /** Print this uncertain may be the soft edge of a letter and is not overwritten next to a stroke */
 const MAYBE_PRINT = 70;
 /** Side of the squares in which the ink color of strokes and of print is averaged, as a share of the page */
@@ -166,6 +170,30 @@ function grow(mask: Uint8Array, w: number, h: number, radius: number): Uint8Arra
   return out;
 }
 
+/** Finds whole strokes: connected pixels that may be handwriting, at least one of which surely is */
+function findStrokes(hand: Uint8Array, w: number, h: number): Uint8Array {
+  const stroke = new Uint8Array(w * h);
+  const queue: number[] = [];
+  for (let p = 0; p < w * h; p++) {
+    if (hand[p] < SURE_HAND || stroke[p]) continue;
+    stroke[p] = 1;
+    queue.push(p);
+    while (queue.length > 0) {
+      const at = queue.pop()!;
+      const x = at % w;
+      for (let dy = -w; dy <= w; dy += w) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const q = at + dy + dx;
+          if (q < 0 || q >= w * h || x + dx < 0 || x + dx >= w || stroke[q] || hand[q] < HAND) continue;
+          stroke[q] = 1;
+          queue.push(q);
+        }
+      }
+    }
+  }
+  return stroke;
+}
+
 /** Fills the holes from their edges inwards with the paper around them, so tinted and shaded paper stays even */
 function fillFromEdges(data: Uint8ClampedArray, w: number, h: number, hole: Uint8Array, usable: Uint8Array): number[] {
   let front: number[] = [];
@@ -173,7 +201,7 @@ function fillFromEdges(data: Uint8ClampedArray, w: number, h: number, hole: Uint
   for (let p = 0; p < w * h; p++) if (hole[p]) front.push(p);
   const reach = [-1, 1, -w, w, -w - 1, -w + 1, w - 1, w + 1];
   // Strokes are thin. What is still open after this many rounds is a large area and gets the paper color.
-  for (let round = 0; round < 24 && front.length > 0; round++) {
+  for (let round = 0; round < 40 && front.length > 0; round++) {
     const rest: number[] = [];
     const done: number[] = [];
     for (const p of front) {
@@ -230,27 +258,29 @@ export function removeHandwriting(
   const ink = measureInk(data, w, h, hand, print, surface);
   const cellAt = (p: number) => Math.floor(Math.floor(p / w) / ink.cell) * ink.gw + Math.floor((p % w) / ink.cell);
 
-  const stroke = new Uint8Array(total);
+  const stroke = findStrokes(hand, w, h);
   let any = false;
   for (let p = 0; p < total; p++) {
-    if (hand[p] < HAND) continue;
-    if (mode === 'color_pen' && ink.handChroma[cellAt(p)] < COLORED) continue;
-    stroke[p] = 1;
-    any = true;
+    if (!stroke[p]) continue;
+    if (mode === 'color_pen' && ink.handChroma[cellAt(p)] < COLORED) stroke[p] = 0;
+    else any = true;
   }
   if (!any) return;
 
-  // The soft edge and the color bleeding of a stroke reach a little further than the stroke
-  const near = grow(stroke, w, h, Math.max(2, Math.round(Math.max(w, h) / 620)));
-  const hole = new Uint8Array(total);
+  // The soft edge and the color bleeding of a stroke reach a little further than the stroke, so the new
+  // background comes from beyond them
+  const reach = Math.max(2, Math.round(Math.max(w, h) / 620));
+  const near = grow(stroke, w, h, reach);
+  const around = grow(stroke, w, h, reach * 3);
+  const refill = new Uint8Array(total);
   const usable = new Uint8Array(total);
   for (let p = 0; p < total; p++) {
-    if (near[p] && (stroke[p] || print[p] < MAYBE_PRINT)) hole[p] = 1;
-    else if (print[p] < 40 && hand[p] < 30) usable[p] = 1;
+    if (stroke[p] || (around[p] && print[p] < MAYBE_PRINT)) refill[p] = 1;
+    else if (print[p] < 15 && hand[p] < 30) usable[p] = 1;
   }
-
   const before = data.slice();
-  const open = fillFromEdges(data, w, h, hole, usable);
+  const open = fillFromEdges(data, w, h, refill, usable);
+
   const paper = [new Float32Array(w), new Float32Array(w), new Float32Array(w)];
   const planes = [surface.r, surface.g, surface.b];
   let at = 0;
@@ -267,11 +297,20 @@ export function removeHandwriting(
       for (let c = 0; c < 3; c++) data[p * 4 + c] = paper[c][p - y * w];
     }
     for (let p = y * w; p < end; p++) {
-      if (!hole[p] || print[p] < MAYBE_PRINT) continue;
+      if (!refill[p]) continue;
+      if (!near[p]) {
+        // Further away only smudges of the stroke are replaced, clean paper keeps its own grain
+        const i = p * 4;
+        const smudged =
+          before[i] < data[i] * 0.94 || before[i + 1] < data[i + 1] * 0.94 || before[i + 2] < data[i + 2] * 0.94;
+        if (!smudged) for (let c = 0; c < 3; c++) data[i + c] = before[i + c];
+        continue;
+      }
+      if (print[p] < PRINT) continue;
       readPaper();
       const x = p - y * w;
       const q = cellAt(p);
-      const cover = Math.min(1, (print[p] - MAYBE_PRINT) / (PRINT + 40 - MAYBE_PRINT));
+      const cover = Math.min(1, (print[p] - PRINT) / (SURE_PRINT - PRINT));
       const grid = Math.min(surface.gh - 1, Math.floor((y * surface.gh) / h)) * surface.gw;
       const picture = surface.picture[grid + Math.min(surface.gw - 1, Math.floor((x * surface.gw) / w))];
       for (let c = 0; c < 3; c++) {
