@@ -1,4 +1,4 @@
-import { downloadNeuralDocumentDetector, prewarmNeuralDocumentDetector } from './autoCrop';
+import { downloadPaperFinder, prewarmPaperFinder } from './paperSides';
 import {
   pageJobs,
   type PageJobArgs,
@@ -105,7 +105,7 @@ export function prewarmPageJobs(): void {
   const target = startWorker();
   if (target) send(target, { kind: 'prewarm' });
   // On the page this freezes the screen for a moment, which must not fall together with the camera opening
-  else window.setTimeout(() => void prewarmNeuralDocumentDetector(), 550);
+  else window.setTimeout(() => prewarmPaperFinder(), 550);
 }
 
 /** Fetches the files auto crop and the cleaning of pages need, without starting them */
@@ -115,7 +115,7 @@ export function downloadPageJobFiles(): void {
     send(target, { kind: 'download' });
     return;
   }
-  downloadNeuralDocumentDetector()
+  downloadPaperFinder()
     .then(downloadTidyModels)
     .catch(() => undefined);
 }

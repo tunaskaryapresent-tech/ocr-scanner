@@ -1,5 +1,5 @@
 /** Runs the jobs of pageJobs.ts away from the screen, so that the camera and the buttons keep responding. */
-import { downloadNeuralDocumentDetector, prewarmNeuralDocumentDetector } from './autoCrop';
+import { downloadPaperFinder, prewarmPaperFinder } from './paperSides';
 import type { PhotoSource } from './canvas';
 import { pageJobs, type PageJobName } from './pageJobs';
 import { downloadTidyModels } from './tidyPage';
@@ -106,9 +106,9 @@ async function run(request: Extract<PageJobRequest, { kind: 'job' }>): Promise<v
 
 self.addEventListener('message', ({ data }: MessageEvent<PageJobRequest>) => {
   if (data.kind === 'job') void run(data);
-  else if (data.kind === 'prewarm') void prewarmNeuralDocumentDetector();
+  else if (data.kind === 'prewarm') prewarmPaperFinder();
   else {
-    downloadNeuralDocumentDetector()
+    downloadPaperFinder()
       .then(downloadTidyModels)
       .catch(() => undefined);
   }
