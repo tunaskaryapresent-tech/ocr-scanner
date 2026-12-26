@@ -7,7 +7,7 @@ jobs:
     steps:
       - run: |
           B=https://www.pfu.ricoh.com/global/scanners/fisp/dl
-          for v in 3100 3200 3402 3560; do echo "$v $(curl -sL $B/win/psip-twain32-$v.html | grep -oE 'https?://[^"'"'"' ]+\.exe' | sort -u | tr '\n' ' ')"; done | tee u
-          for x in $(grep -oE 'https?://[^ ]+' u | sort -u); do curl -sIL -o /dev/null -w "%{http_code} %header{content-length} $x\n" $x; done
-          curl -sL $B/win/psip-twain32-3402.html | sed 's/<[^>]*>/ /g' | grep -iE 'agree|license|terms' | head
-          for m in sp-1120n sp-1425 fi-8600; do echo "$m $(curl -sL $B/$m.html | grep -oE '/win/[a-z0-9-]*\.html' | sort -u | tr '\n' ' ')"; done
+          curl -sL $B/win/psip-twain32-3402.html > p; grep -nE 'button|script|download' p | cut -c1-600 | head -40
+          for v in 3402 3560 3200 3100 sp-3421; do echo "$v $(curl -sL $B/win/psip-twain32-$v.html | grep -oiE '[a-z0-9:/_.-]*PSIPTWAIN[a-z0-9_.-]*' | sort -u | tr '\n' ' ')"; done
+          curl -sL $B/fi-7160.html | grep -oE '.{300}psip-twain32.{900}' | head -2
+          for v in 3100 3200 3560; do curl -sL https://www.pfu.ricoh.com/global/scanners/fi/dl/setup/psip-twain32-$v.html | grep -oE "https://[^']*\.exe"; done
