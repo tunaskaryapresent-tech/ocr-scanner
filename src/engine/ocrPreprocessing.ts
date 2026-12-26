@@ -17,6 +17,8 @@ import {
 
 export interface OcrPreprocessOutput {
   canvas: HTMLCanvasElement;
+  /** The same page with its own light and colours, before any clean-up */
+  photo: HTMLCanvasElement;
   pad: number;
   contentW: number;
   contentH: number;
@@ -62,6 +64,7 @@ export function preprocessCanvasForOcr(sourceCanvas: HTMLCanvasElement): OcrPrep
   if (!ctx) {
     return {
       canvas: leveled,
+      photo: leveled,
       pad: 0,
       contentW: leveled.width,
       contentH: leveled.height,
@@ -82,6 +85,10 @@ export function preprocessCanvasForOcr(sourceCanvas: HTMLCanvasElement): OcrPrep
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(leveled, pad, pad, contentW, contentH);
+  const photo = document.createElement('canvas');
+  photo.width = out.width;
+  photo.height = out.height;
+  photo.getContext('2d')?.drawImage(out, 0, 0);
 
   // Stage 3-7: Adaptive document-type-aware image cleanup directly on content area
   const imgData = ctx.getImageData(pad, pad, contentW, contentH);
@@ -116,6 +123,7 @@ export function preprocessCanvasForOcr(sourceCanvas: HTMLCanvasElement): OcrPrep
 
   return {
     canvas: out,
+    photo,
     pad,
     contentW,
     contentH,

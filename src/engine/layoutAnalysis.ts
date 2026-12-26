@@ -233,6 +233,20 @@ function repairPercentColumns(rows: string[][]): void {
   }
 }
 
+/**
+ * A decimal comma that is only a few pixels large can be read as a point. A column of "82,0" and "77,7"
+ * shows that "78.7" has a comma too. Points before three digits mark thousands and stay.
+ */
+function repairDecimalColumns(rows: string[][]): void {
+  for (let c = 0; c < (rows[0]?.length || 0); c++) {
+    const cells = rows.map((r) => r[c]);
+    const commas = cells.filter((t) => /^\d+,\d{1,2}$/.test(t)).length;
+    const points = cells.filter((t) => /^\d+\.\d{1,2}$/.test(t)).length;
+    if (commas < 2 || commas <= points) continue;
+    for (const row of rows) if (/^\d+\.\d{1,2}$/.test(row[c])) row[c] = row[c].replace('.', ',');
+  }
+}
+
 function looksLikeHeader(rows: string[][]): boolean {
   if (rows.length < 2) return false;
   const first = rows[0].filter(Boolean);
@@ -285,6 +299,7 @@ function gridToTable(grid: TableGrid, words: LayoutWord[]): TableBlock {
   }
 
   repairPercentColumns(rows);
+  repairDecimalColumns(rows);
   return {
     kind: 'table',
     rows,
@@ -561,6 +576,7 @@ function takeAlignedColumns(
   });
 
   repairPercentColumns(rows);
+  repairDecimalColumns(rows);
   const hasHeader = colCount >= 3 && looksLikeHeader(rows);
   const bodyRows = hasHeader ? rows.slice(1) : rows;
   return {
@@ -612,6 +628,10 @@ function isRightAligned(lines: VisualLine[], index: number, frame: PageFrame): b
 }
 
 /** Turns free text lines into headings and paragraphs, joining lines that were only wrapped. */
+/** An employee or account number has no small letters, which does not make it a title */
+const isMostlyDigits = (text: string) =>
+  (text.match(/\d/g)?.length ?? 0) > (text.match(/\p{L}/gu)?.length ?? 0);
+
 function linesToTextBlocks(
   lines: VisualLine[],
   frame: PageFrame,
@@ -665,8 +685,11 @@ function linesToTextBlocks(
       const step = (line.y0 + line.y1 - previous.y0 - previous.y1) / 2;
       const previousIsFull = frame.right - previous.x1 < firstWordWidth + bodyHeight * 1.2;
       const isIndented = line.x0 - previous.x0 > bodyHeight * 1.1;
+      // A signature block at the right reaches the margin on every line without being one paragraph
+      const startsFarRight = previous.x0 - frame.left > width * 0.4;
       if (
         previousIsFull &&
+        !startsFarRight &&
         step <= pitch * 1.35 &&
         (!isIndented || (open.isList && open.lines.length === 1)) &&
         !LIST_MARKER.test(line.text)
@@ -686,7 +709,7 @@ function linesToTextBlocks(
       kind: 'paragraph',
       text: line.text,
       align,
-      bold: isCaps && line.text.length <= 68,
+      bold: isCaps && line.text.length <= 68 && !isMostlyDigits(line.text),
       blankLinesBefore: blankLines >= 2 ? Math.min(5, blankLines) : undefined,
       indent: align === 'left' && indent > 0.12 ? Math.round(indent * 100) / 100 : undefined,
       printed: placeText([line], 1),
@@ -696,6 +719,35 @@ function linesToTextBlocks(
   });
   closeParagraph();
   return blocks;
+}
+
+/**
+ * Splits a letterhead with a name on one side and an address on the other. Read straight across, the name
+ * would end up between the lines of the address. Returns null when the text does not stand on two sides.
+ */
+export function splitSides(
+  words: LayoutWord[],
+  frame: PageFrame,
+): { left: VisualLine[]; right: VisualLine[] } | null {
+  if (words.length < 2) return null;
+  const width = Math.max(1, frame.right - frame.left);
+  const sorted = [...words].sort((a, b) => a.x0 - b.x0);
+  let gutter = { from: 0, to: 0 };
+  let reach = sorted[0].x1;
+  for (const word of sorted) {
+    if (word.x0 - reach > gutter.to - gutter.from) gutter = { from: reach, to: word.x0 };
+    reach = Math.max(reach, word.x1);
+  }
+  if (gutter.to - gutter.from < width * 0.1) return null;
+  const left = groupWordsIntoLines(words.filter((w) => w.x1 <= gutter.from));
+  const right = groupWordsIntoLines(words.filter((w) => w.x0 >= gutter.to));
+  if (left.length + right.length < 3) return null;
+  // Both sides reach their margin and stand beside each other
+  const starts = Math.min(...left.map((l) => l.x0)) - frame.left < width * 0.15;
+  const ends = frame.right - Math.max(...right.map((l) => l.x1)) < width * 0.15;
+  const overlap =
+    Math.min(left[left.length - 1].y1, right[right.length - 1].y1) - Math.max(left[0].y0, right[0].y0);
+  return starts && ends && overlap > 0 ? { left, right } : null;
 }
 
 /** Shadows and paper texture come back as whole lines of low-confidence scraps. */
