@@ -116,7 +116,7 @@ export function PdfAnnotationCanvas({
         warpedCacheRef.current = { key: warpKey, canvas: warpedBase };
       }
 
-      if (showOriginal || (page.options.filter === 'none' && eraserState === 'off')) {
+      if (showOriginal || (page.options.filter === 'none' && eraserState === 'off' && !page.options.brush?.length)) {
         baseCanvasRef.current = warpedBase;
       } else {
         const filtered = document.createElement('canvas');
@@ -144,6 +144,7 @@ export function PdfAnnotationCanvas({
     page.options.quad,
     page.options.filter,
     page.options.eraserMode,
+    page.options.brush,
     eraserState,
     page.options.mesh,
     page.options.cover,

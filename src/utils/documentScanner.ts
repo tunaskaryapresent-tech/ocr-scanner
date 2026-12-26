@@ -10,6 +10,7 @@ import {
   prewarmNeuralDocumentDetector,
 } from '../engine/autoCrop';
 import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
+import { eraseBrushStroke } from '../engine/brushEraser';
 import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
 import { computeHandwritingMap, type HandwritingMap } from '../engine/handwritingMap';
 import { estimatePaperSurface } from '../engine/paperSurface';
@@ -121,15 +122,17 @@ export function prepareEraser(img: HTMLImageElement, options: PreprocessOptions)
   return entry.done;
 }
 
-/** Takes the handwriting off a cropped page, as far as prepareEraser has found it */
+/** Takes the handwriting off a cropped page, as far as prepareEraser has found it, and what was brushed away */
 export function erasePageHandwriting(
   canvas: HTMLCanvasElement,
   img: HTMLImageElement,
   options: PreprocessOptions,
 ): void {
   const state = eraserStateOf(img, options);
-  if (state === 'off' || state === 'pending') return;
-  applyHandwritingEraserToCanvas(canvas, options.eraserMode ?? 'off', eraserEntry(img, options)?.map ?? null);
+  if (state !== 'off' && state !== 'pending') {
+    applyHandwritingEraserToCanvas(canvas, options.eraserMode ?? 'off', eraserEntry(img, options)?.map ?? null);
+  }
+  for (const stroke of options.brush ?? []) eraseBrushStroke(canvas, stroke);
 }
 
 /** Below this size text is too small to tell from paper grain, so small pictures are filtered larger first */

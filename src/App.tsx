@@ -37,6 +37,7 @@ import { SettingsView, ToolsView } from './components/ToolsAndSettings';
 import { UpgradeProModal } from './components/UpgradeProModal';
 import { WelcomeView } from './components/WelcomeView';
 import {
+  type BrushStroke,
   type DocumentQuad,
   type DefaultFilter,
   type FilterMode,
@@ -64,7 +65,7 @@ import { useBackButton } from './utils/backButton';
 import { cropDarkBorder, cropLosesContent } from './engine/flatScanCrop';
 import { rotateCoverClockwise } from './engine/coverRemoval';
 import { rotateMeshClockwise } from './engine/flattenPage';
-import { movePageContent, rotateQuadClockwise } from './engine/pageGeometry';
+import { moveBrushStrokes, movePageContent, rotateQuadClockwise } from './engine/pageGeometry';
 import { findTidy, type TidyResult } from './engine/tidyPage';
 import { renderPageForOcr } from './utils/pdfBuilder';
 import {
@@ -171,7 +172,10 @@ const TIDY_WAIT_MS = 9000;
 const HIDDEN_TEXT_NOTICE = 'Ada tulisan yang tertutup tangan atau benda. Foto ulang agar lengkap.';
 
 /** The page with other settings; signatures and OCR words stay on the same spot of the paper */
-function withOptions(page: ScannedPage, options: PreprocessOptions): ScannedPage {
+function withOptions(page: ScannedPage, nextOptions: PreprocessOptions): ScannedPage {
+  const options = nextOptions.brush
+    ? { ...nextOptions, brush: moveBrushStrokes(nextOptions.brush, page.options, nextOptions) }
+    : nextOptions;
   const preview = renderDocumentCanvas(page.image, options, 260);
   return {
     ...page,
@@ -1195,6 +1199,19 @@ export default function App() {
     else if (eraserStateOf(activePage.image, nextOptions) === 'pending') notify('AI sedang mencari coretan...');
   };
 
+  const handleBrushChange = (brush: BrushStroke[]) => {
+    if (!activePage) return;
+    const nextOptions: PreprocessOptions = { ...activePage.options, brush };
+    if (activePage.ocrText.trim()) {
+      notify('Teks OCR dibaca sebelum dihapus. Tekan OCR lalu Scan Ulang agar Word & Excel ikut bersih.');
+    }
+    // The page stays in the same place, so signatures and OCR words need not move
+    const thumbnailUrl = createThumbnailDataUrl(renderDocumentCanvas(activePage.image, nextOptions, 260), 130);
+    setPages((prev) =>
+      prev.map((p) => (p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p)),
+    );
+  };
+
   // Handwriting is searched again for every page whose eraser is on and whose crop or rotation changed
   useEffect(() => {
     for (const page of pages) {
@@ -1222,15 +1239,7 @@ export default function App() {
       mesh: prevOpts.mesh && rotateMeshClockwise(prevOpts.mesh),
       cover: prevOpts.cover && rotateCoverClockwise(prevOpts.cover),
     };
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
-    setPages((prev) =>
-      prev.map((p) =>
-        p.id === activePage.id
-          ? { ...p, ...movePageContent(p, prevOpts, nextOptions), options: nextOptions, thumbnailUrl }
-          : p,
-      ),
-    );
+    setPages((prev) => prev.map((p) => (p.id === activePage.id ? withOptions(p, nextOptions) : p)));
   };
 
   const handleToggleTidy = () => {
@@ -1246,20 +1255,7 @@ export default function App() {
     // What was found belongs to the old crop, so the page is looked at again
     const nextOptions: PreprocessOptions = { ...activePage.options, quad: nextQuad, mesh: null, cover: null };
     if (!nextOptions.untidied) tidyLater(activePage.id, nextOptions, findTidy(activePage.image, nextOptions));
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
-    setPages((prev) =>
-      prev.map((p) =>
-        p.id === activePage.id
-          ? {
-              ...p,
-              ...movePageContent(p, p.options, nextOptions),
-              options: nextOptions,
-              thumbnailUrl,
-            }
-          : p,
-      ),
-    );
+    setPages((prev) => prev.map((p) => (p.id === activePage.id ? withOptions(p, nextOptions) : p)));
     notify('Crop dokumen berhasil diterapkan');
   };
 
@@ -1805,6 +1801,7 @@ export default function App() {
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
           onEraserModeChange={handleEraserModeChange}
+          onBrushChange={handleBrushChange}
           onRequirePro={(reason) => openUpgradeModal(reason)}
           onRotatePage={handleRotatePage}
           onApplyCropQuad={handleApplyCropQuad}
@@ -2010,6 +2007,7 @@ export default function App() {
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
           onEraserModeChange={handleEraserModeChange}
+          onBrushChange={handleBrushChange}
           onRequirePro={(reason) => openUpgradeModal(reason)}
           onRotatePage={handleRotatePage}
           onApplyCropQuad={handleApplyCropQuad}
