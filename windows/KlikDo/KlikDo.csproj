@@ -35,6 +35,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Management" />
     <Reference Include="System.Web.Extensions" />
     <None Include="..\THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\licenses\*.txt" LinkBase="licenses" CopyToOutputDirectory="PreserveNewest" />

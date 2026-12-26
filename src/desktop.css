@@ -687,6 +687,7 @@
 
 .kw-panel .cs-select,
 .kw-panel .kd-machine-item,
+.kw-panel .kd-driver,
 .kw-panel .kd-machine-folder {
   border-radius: 9px;
 }

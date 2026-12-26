@@ -1,0 +1,18 @@
+name: tmp driver probe
+on: {push: {branches: [claude/project-thread-rzkn3i]}}
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          Get-Service wuauserv, UsoSvc, DeviceInstall | Format-Table Name, Status, StartType
+          Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU -EA SilentlyContinue
+          Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate -EA SilentlyContinue
+          & windows/test/add-device.ps1 'USB\VID_04B8&PID_013A' 'USB\VID_04B8&PID_013C' 'USB\VID_04B8&PID_013D' 'USB\VID_04B8&PID_014A' 'USB\VID_04B8&PID_0142' 'USB\VID_04A9&PID_190F' 'USB\VID_04A9&PID_190A' 'USB\VID_04A9&PID_1909' 'USB\VID_04A9&PID_1913' 'USB\VID_04C5&PID_132E' 'USB\VID_04C5&PID_114F' 'USB\VID_04C5&PID_1632' 'USB\VID_04C5&PID_159F' 'USB\VID_1083&PID_165F' 'USB\VID_03F0&PID_4605'
+          Get-CimInstance Win32_PnPEntity -Filter "ConfigManagerErrorCode<>0" | Format-Table Name, ConfigManagerErrorCode, PNPClass, HardwareID, DeviceID -AutoSize | Out-String -Width 200
+          foreach ($sel in 2,0) { try {
+            $s=(New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher(); $s.ServerSelection=$sel
+            $t=Get-Date; $r=$s.Search("IsInstalled=0 and Type='Driver'"); "server $sel code $($r.ResultCode) count $($r.Updates.Count) in $(((Get-Date)-$t).TotalSeconds)s"
+            foreach($u in $r.Updates){"$($u.Title) | $($u.DriverHardwareID) | $($u.DriverClass) | $($u.DriverVerDate) | eula $($u.EulaAccepted) | $($u.MaxDownloadSize) | $($u.Identity.UpdateID)"} } catch { "server $sel : $_" } }

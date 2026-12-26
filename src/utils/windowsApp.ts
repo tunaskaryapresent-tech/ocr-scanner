@@ -28,11 +28,21 @@ export interface ScannerApp {
   name: string;
 }
 
+/** A connected scanner that Windows has no driver for */
+export interface MissingDriver {
+  /** USB vendor and product, such as 04B8:0142 */
+  id: string;
+  name: string;
+  /** "available" and "notFound" say whether Windows Update has the driver */
+  state: 'searching' | 'available' | 'notFound' | 'installing' | 'failed' | 'restart';
+}
+
 type ToWindows =
   | { type: 'ready' | 'findScanners' | 'cancelScan' }
   /** Older versions of the app do not answer these */
   | { type: 'findScannerApps' }
   | { type: 'openScannerApp'; id: string }
+  | { type: 'installDriver'; id: string }
   | { type: 'chooseFolder' | 'useScanSnapFolder' | 'stopFolder' }
   | { type: 'openUrl'; url: string }
   | ({ type: 'scan' } & MachineScanSettings);
@@ -40,6 +50,7 @@ type ToWindows =
 export type FromWindows =
   | { type: 'auth'; url: string }
   | { type: 'scanners'; scanners: MachineScanner[]; done: boolean }
+  | { type: 'missingDrivers'; drivers: MissingDriver[] }
   | { type: 'scannerApps'; apps: ScannerApp[] }
   | { type: 'scanPage'; number: number; data: string }
   | { type: 'scanDone'; pages: number; error: string | null }

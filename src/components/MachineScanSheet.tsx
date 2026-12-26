@@ -1,4 +1,5 @@
 import { Check, Download, FolderSync, Loader2, Monitor, Printer, RefreshCw, X } from 'lucide-react';
+import { MissingDrivers } from './MissingDrivers';
 import { useBackButton } from '../utils/backButton';
 import { PAYMENT_CONFIG, formatIndonesianDate, formatRupiah } from '../utils/licenseManager';
 import { useMachineScan, type ScannerFolder } from '../utils/useMachineScan';
@@ -145,7 +146,9 @@ function ScanPanel({ openDocTitle, addByDefault, onScanned, onClose, onNotify }:
               </div>
             )}
 
-            {scanners.length === 0 && (
+            <MissingDrivers drivers={scan.missingDrivers} />
+
+            {scanners.length === 0 && (isSearching || scan.missingDrivers.length === 0) && (
               <div className="kd-machine-empty">
                 {isSearching ? <Loader2 size={30} className="kd-spin" /> : <Printer size={30} />}
                 <strong>{isSearching ? 'Mencari mesin scanner...' : 'Mesin scanner belum ditemukan'}</strong>
