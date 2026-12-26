@@ -7,7 +7,14 @@ import { flattenPaperForTesseract, preprocessCanvasForOcr, rotateCanvasByQuarter
 import { readHeadings } from './headingReader';
 import { rereadEmptyRows } from './emptyRowReread';
 import { rereadNumbers } from './numberReread';
-import { detectPageLines } from './tableGrid';
+import { detectPageLines, type PageLines } from './tableGrid';
+import {
+  flattenCanvas,
+  flattenWords,
+  readPage,
+  stopTextReader,
+  type QuarterTurn,
+} from './textReader';
 
 interface NativeMlKitWord {
   text: string;
@@ -78,6 +85,7 @@ export function cleanOcrText(raw: string): string {
 export async function cancelActiveOcr(): Promise<void> {
   currentRunId++;
   activeProgressHandler = null;
+  stopTextReader();
   if (cachedWorker) {
     const workerToStop = cachedWorker;
     cachedWorker = null;
@@ -142,7 +150,7 @@ function normalizeWords(
 }
 
 /** Words read on a turned copy of the page go back to where they are on the page itself. */
-function turnWordsBack(words: OcrWordBox[], angle: 0 | 90 | 180 | 270): OcrWordBox[] {
+function turnWordsBack(words: OcrWordBox[], angle: QuarterTurn): OcrWordBox[] {
   if (angle === 0) return words;
   return words.map((w) => {
     if (angle === 180) return { ...w, x0: 1 - w.x1, y0: 1 - w.y1, x1: 1 - w.x0, y1: 1 - w.y0 };
@@ -168,19 +176,25 @@ function wordsFromBlocks(blocks: Block[] | null): LayoutWord[] {
   );
 }
 
+function nativeBridge(): KlikDoNativeOcrBridge | undefined {
+  return typeof window === 'undefined'
+    ? undefined
+    : (window as unknown as { KlikDoAndroid?: KlikDoNativeOcrBridge }).KlikDoAndroid;
+}
+
+const hasMlKit = () => Boolean(nativeBridge()?.recognizeTextBase64);
+
+/** ML Kit reads a little less well but fast, so it takes over when a page would take longer than this */
+const SLOW_PHONE_MS = 40000;
+
 /**
  * Attempts Native Android Google ML Kit Text Recognition (offline C++/NNAPI) for Latin languages
- * when running inside the KlikDo Android APK. Returns null on Web/PWA or unsupported scripts.
+ * when running inside the KlikDo Android APK. Returns null on Web/PWA.
  */
 function tryNativeAndroidMlKitOcr(
   ocrCanvas: HTMLCanvasElement,
-  language: OcrLanguage,
 ): { words: LayoutWord[]; confidence: number } | null {
-  if (language !== 'ind+eng' && language !== 'ind' && language !== 'eng') return null;
-  const bridge =
-    typeof window !== 'undefined'
-      ? (window as unknown as { KlikDoAndroid?: KlikDoNativeOcrBridge }).KlikDoAndroid
-      : undefined;
+  const bridge = nativeBridge();
   if (!bridge?.recognizeTextBase64) return null;
 
   try {
@@ -214,11 +228,9 @@ function tryNativeAndroidMlKitOcr(
 }
 
 /**
- * Full Hybrid OCR Pipeline:
- * 1. Dedicated 8-stage adaptive OCR preprocessing (deskew, color-safe shadow removal, CLAHE, bilateral denoise, 300 DPI scaling)
- * 2. Native Google ML Kit Text Recognition (on Android APK for Indonesian & English — ultra-fast offline!)
- * 3. Upgraded Tesseract.js v6 offline WASM engine with automatic orientation retry (180°/90°/270° if upside down!)
- * 4. Reading-order paragraph & table column reconstruction + exact normalized word boxes for Searchable PDF!
+ * Reads a page and rebuilds its layout. Indonesian and English are read by PP-OCRv6 on the device, on the
+ * web, Android and Windows alike. Where that cannot run, ML Kit (Android app) or Tesseract.js takes over;
+ * Tesseract.js also reads Japanese and Arabic.
  */
 export async function runOcrOnCanvas(
   canvas: HTMLCanvasElement,
@@ -228,41 +240,84 @@ export async function runOcrOnCanvas(
   const runId = ++currentRunId;
   activeProgressHandler = onProgress;
   const startedAt = performance.now();
+  const stopIfCancelled = () => {
+    if (runId !== currentRunId) throw new DOMException('Scan dibatalkan', 'AbortError');
+  };
 
   onProgress({ status: 'Mengoptimalkan orientasi, cahaya & ketajaman teks...', progress: 6 });
   const pre = preprocessCanvasForOcr(canvas);
+  stopIfCancelled();
 
-  if (runId !== currentRunId) {
-    throw new DOMException('Scan dibatalkan', 'AbortError');
-  }
-
-  // Fast Path: Native Android Google ML Kit Text Recognition (when inside KlikDo APK)
-  const mlKitRes = tryNativeAndroidMlKitOcr(pre.canvas, language);
-  if (mlKitRes) {
-    onProgress({ status: 'Menyusun tata letak & tabel (ML Kit Native)...', progress: 92 });
-    const pageLines = detectPageLines(pre.canvas, pre.pad);
-    const structured = await buildStructuredDocument(
-      pre.canvas,
-      mlKitRes.words,
-      pageLines,
-      pre.pad,
-    );
-    const text = documentToText(structured);
-    const durationMs = Math.round(performance.now() - startedAt);
+  /** Turns recognized words into the document that the app shows and exports. */
+  const finish = async (
+    engineUsed: OcrResult['engineUsed'],
+    page: HTMLCanvasElement,
+    angle: QuarterTurn,
+    pageLines: PageLines,
+    words: LayoutWord[],
+    confidence: number,
+    layoutWords = words,
+    plainText = '',
+  ): Promise<OcrResult> => {
+    onProgress({ status: 'Menyusun paragraf, tabel & kop surat...', progress: 96 });
+    const structured = await buildStructuredDocument(page, layoutWords, pageLines, pre.pad);
+    const text = documentToText(structured) || plainText;
     onProgress({ status: 'Selesai', progress: 100 });
     activeProgressHandler = null;
     return {
       text,
-      wordsList: normalizeWords(mlKitRes.words, pre.pad, pre.contentW, pre.contentH),
-      lowConfidenceCount: countLowConfidence(mlKitRes.words),
-      engineUsed: 'mlkit',
+      wordsList: turnWordsBack(
+        normalizeWords(words, pre.pad, page.width - pre.pad * 2, page.height - pre.pad * 2),
+        angle,
+      ),
+      lowConfidenceCount: countLowConfidence(words),
+      engineUsed,
       structured,
-      confidence: mlKitRes.confidence,
-      durationMs,
+      confidence,
+      durationMs: Math.round(performance.now() - startedAt),
       language,
       words: countWords(text),
       chars: text.length,
     };
+  };
+
+  if (language === 'ind+eng' || language === 'ind' || language === 'eng') {
+    try {
+      const status = 'Membaca teks dengan AI di perangkat Anda...';
+      onProgress({ status, progress: 10 });
+      const reading = await readPage(
+        pre.photo,
+        (share) => {
+          if (runId === currentRunId) onProgress({ status, progress: Math.round(10 + share * 84) });
+        },
+        hasMlKit() ? SLOW_PHONE_MS : undefined,
+      );
+      stopIfCancelled();
+      const upright =
+        reading.angle === 0 ? pre.canvas : rotateCanvasByQuarterTurns(pre.canvas, reading.angle);
+      // The layout is worked out on flat paper; the word boxes stay where they are on the photo
+      const { bend, words } = reading;
+      const page = bend ? flattenCanvas(upright, bend) : upright;
+      return await finish(
+        'ppocr',
+        page,
+        reading.angle,
+        detectPageLines(page, pre.pad),
+        words,
+        reading.confidence,
+        bend ? flattenWords(words, bend) : words,
+      );
+    } catch (err) {
+      stopIfCancelled();
+      // Old browser, or the first scan without internet: the older recognizers take over
+      console.warn('[klikdo-ocr] PP-OCR tidak tersedia, memakai pembaca cadangan:', err);
+    }
+
+    const mlKitRes = tryNativeAndroidMlKitOcr(pre.canvas);
+    if (mlKitRes) {
+      const pageLines = detectPageLines(pre.canvas, pre.pad);
+      return finish('mlkit', pre.canvas, 0, pageLines, mlKitRes.words, mlKitRes.confidence);
+    }
   }
 
   // Universal Path (Web / PWA / Offline APK fallback / non-Latin): Upgraded Tesseract.js v6
@@ -271,9 +326,7 @@ export async function runOcrOnCanvas(
     resolveOfflineOcrPaths(language),
   ]);
 
-  if (runId !== currentRunId) {
-    throw new DOMException('Scan dibatalkan', 'AbortError');
-  }
+  stopIfCancelled();
 
   if (!cachedWorker || cachedLanguage !== language) {
     if (cachedWorker) {
@@ -328,7 +381,7 @@ export async function runOcrOnCanvas(
 
   // Table borders make Tesseract misread whole rows, so it gets a copy of the page without them
   let bestCanvas = pre.canvas;
-  let bestAngle: 0 | 90 | 180 | 270 = 0;
+  let bestAngle: QuarterTurn = 0;
   let bestLines = detectPageLines(pre.canvas, pre.pad);
   let bestHeadings = await readHeadings(cachedWorker, flattenPaperForTesseract(bestLines.cleanCanvas));
   let bestRes = await cachedWorker.recognize(bestHeadings.page, {}, { text: true, blocks: true });
@@ -363,11 +416,7 @@ export async function runOcrOnCanvas(
     }
   }
 
-  if (runId !== currentRunId) {
-    throw new DOMException('Scan dibatalkan', 'AbortError');
-  }
-
-  onProgress({ status: 'Menyusun paragraf, tabel & kop surat...', progress: 96 });
+  stopIfCancelled();
 
   const words = await rereadEmptyRows(
     cachedWorker,
@@ -378,31 +427,14 @@ export async function runOcrOnCanvas(
     ],
     bestLines.grids,
   );
-  const structured = await buildStructuredDocument(bestCanvas, words, bestLines, pre.pad);
-  const text = documentToText(structured) || cleanOcrText(bestRes.data.text || '');
-
-  const durationMs = Math.round(performance.now() - startedAt);
-  onProgress({ status: 'Selesai', progress: 100 });
-  activeProgressHandler = null;
-
-  return {
-    text,
-    wordsList: turnWordsBack(
-      normalizeWords(
-        words,
-        pre.pad,
-        bestCanvas.width - pre.pad * 2,
-        bestCanvas.height - pre.pad * 2,
-      ),
-      bestAngle,
-    ),
-    lowConfidenceCount: countLowConfidence(words),
-    engineUsed: 'tesseract',
-    structured,
-    confidence: bestConf,
-    durationMs,
-    language,
-    words: countWords(text),
-    chars: text.length,
-  };
+  return finish(
+    'tesseract',
+    bestCanvas,
+    bestAngle,
+    bestLines,
+    words,
+    bestConf,
+    words,
+    cleanOcrText(bestRes.data.text || ''),
+  );
 }

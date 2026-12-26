@@ -136,6 +136,25 @@ function measureBand(
   return { angle, clarity: top / Math.max(1, typical) };
 }
 
+/**
+ * How sharply the print falls into level rows and upright columns. Only comparable between two pictures of the same page.
+ * Returns null when there is too little print to tell.
+ */
+export function measureLevelness(page: HTMLCanvasElement): number | null {
+  const ink = collectInk(cutRegion(page, { x0: 0, y0: 0, x1: 1, y1: 1 }, 1000));
+  if (!ink || ink.x.length < 1500) return null;
+  const sharpness = (along: Float32Array, across: Float32Array, alongSize: number, acrossSize: number, parts: number) => {
+    const bins = new Float32Array(parts * acrossSize);
+    for (let i = 0; i < along.length; i++) {
+      bins[Math.floor((along[i] / alongSize) * parts) * acrossSize + across[i]]++;
+    }
+    let sum = 0;
+    for (let i = 2; i < bins.length; i++) sum += (bins[i] - bins[i - 2]) ** 2;
+    return sum / along.length;
+  };
+  return sharpness(ink.x, ink.y, ink.w, ink.h, 2) + sharpness(ink.y, ink.x, ink.h, ink.w, 3);
+}
+
 function measureTilt(ink: Ink, direction: 'lines' | 'strokes'): Tilt | null {
   const lines = direction === 'lines';
   const along = lines ? ink.x : ink.y;

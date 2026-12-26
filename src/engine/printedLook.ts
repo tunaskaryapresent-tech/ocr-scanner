@@ -350,7 +350,11 @@ function headerRowCount(block: Extract<StructuredBlock, { kind: 'table' }>): num
 function markBold(texts: PageText[], weights: (number | null)[]): void {
   // Blur and thick ink raise the weight of everything on a photo, so bold is judged against the page,
   // and a row of a table against its table
-  const pageUsual = Math.min(0.6, median(weights.filter((w): w is number => w !== null)));
+  const known = weights.filter((w): w is number => w !== null);
+  const pageUsual = Math.min(0.6, median(known));
+  // On a sharp page the weights lie close together, so a small difference already means bold
+  const spread = median(known.map((w) => Math.abs(w - median(known))));
+  const neededWhenSmall = Math.max(0.6, Math.min(1.05, spread * 4));
   const usualHeight = median(texts.flatMap((t) => t.words.map((w) => w.y1 - w.y0)));
   const tallestIn = (blockIndex: number) =>
     Math.max(
@@ -379,7 +383,7 @@ function markBold(texts: PageText[], weights: (number | null)[]): void {
       (first.block.kind === 'kop' &&
         ((height > usualHeight * 1.25 && height > tallestIn(first.blockIndex) * 0.9) || (text === text.toUpperCase() && first.block.lines.length === 1)));
     const isOneSmallText = height < 24 && (first.isPairs || measured.length < 2);
-    const needed = isTitle ? -0.4 : isOneSmallText ? 1.05 : letters < 10 ? 0.75 : 0.5;
+    const needed = isTitle ? -0.4 : isOneSmallText ? (first.isPairs ? 1.05 : neededWhenSmall) : letters < 10 ? 0.75 : 0.5;
     const inTable =
       first.cell && !first.isPairs
         ? texts.flatMap((t, i) =>

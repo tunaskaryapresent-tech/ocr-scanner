@@ -96,7 +96,7 @@ function pickGridTables(blocks: StructuredBlock[]): TableBlock[] {
 function freeTextsOf(block: StructuredBlock): FreeText[] {
   if (block.kind === 'kop') {
     return block.lines.flatMap((l) =>
-      l.printed ? [{ text: l.text, place: l.printed, align: 'center' as const }] : [],
+      l.printed ? [{ text: l.text, place: l.printed, align: l.side ?? ('center' as const) }] : [],
     );
   }
   if (block.kind === 'heading' || block.kind === 'paragraph') {
@@ -153,8 +153,8 @@ function placeAddedBlocks(blocks: StructuredBlock[], page: PrintedPage): Structu
     if (block.kind === 'rule') return block.printed ? { ...block, printed: moved(block.printed) } : block;
     if (block.kind === 'kop') {
       const lines = block.lines.map((l) => (l.printed ? { ...l, printed: moved(l.printed) } : l));
-      const last = lines[lines.length - 1]?.printed;
-      if (last) y = bottom(last) + 2;
+      const ends = lines.flatMap((l) => (l.printed ? [bottom(l.printed)] : []));
+      if (ends.length > 0) y = Math.max(...ends) + 2;
       return { ...block, lines, printedRule: block.printedRule && moved(block.printedRule) };
     }
     if (block.kind === 'table') {

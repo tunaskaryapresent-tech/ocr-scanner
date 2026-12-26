@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { FULL_QUAD, type PdfAnnotation, type Point2D, type ScannedPage } from '../types/ocr';
 import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
+import { tidyKey } from '../engine/tidyPage';
 import { erasePageHandwriting, eraserStateOf, renderWarpedDocumentCanvas } from '../utils/documentScanner';
 import { drawAnnotationsOnCanvas, measureTextAnnotation } from '../utils/pdfBuilder';
 
@@ -101,7 +102,7 @@ export function PdfAnnotationCanvas({
       const quadKey = quadForWarp
         ? quadForWarp.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join('|')
         : 'full';
-      const warpKey = `${page.id}:${page.options.rotation}:${quadKey}:${showOriginal ? 'raw' : 'crop'}`;
+      const warpKey = `${page.id}:${page.options.rotation}:${quadKey}:${showOriginal ? 'raw' : tidyKey(page.options)}`;
 
       let warpedBase: HTMLCanvasElement;
       if (warpedCacheRef.current?.key === warpKey) {
@@ -109,7 +110,7 @@ export function PdfAnnotationCanvas({
       } else {
         warpedBase = renderWarpedDocumentCanvas(
           page.image,
-          { rotation: page.options.rotation, quad: quadForWarp },
+          showOriginal ? { rotation: page.options.rotation, quad: FULL_QUAD } : page.options,
           1080,
         );
         warpedCacheRef.current = { key: warpKey, canvas: warpedBase };
@@ -144,6 +145,9 @@ export function PdfAnnotationCanvas({
     page.options.filter,
     page.options.eraserMode,
     eraserState,
+    page.options.mesh,
+    page.options.cover,
+    page.options.untidied,
     showOriginal,
   ]);
 

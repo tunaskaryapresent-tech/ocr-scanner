@@ -10,6 +10,7 @@ import {
   regionAround,
 } from './neuralDocumentDetector';
 import { fitPaperEdges } from './paperEdgeFit';
+import { trimToPaper } from './paperTrim';
 import { straightenQuad } from './straightenPage';
 
 export { downloadNeuralDocumentDetector, prewarmNeuralDocumentDetector };
@@ -135,7 +136,7 @@ export async function detectDocumentCornersAsync(
     return { ...wholePhoto, quad: straightenQuad(photo, FULL_QUAD, false) };
   }
   return {
-    quad: straightenQuad(photo, quad, true),
+    quad: straightenQuad(photo, trimToPaper(photo, quad), true),
     detected: true,
     confidence: Math.round((fit?.confidence ?? 0) * 100) / 100,
   };

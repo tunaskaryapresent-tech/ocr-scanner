@@ -14,6 +14,7 @@ import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
 import { computeHandwritingMap, type HandwritingMap } from '../engine/handwritingMap';
 import { estimatePaperSurface } from '../engine/paperSurface';
 import { applyScannerFilterToCanvas, bestFilterFor } from '../engine/scannerFilters';
+import { downloadTidyModels, isTidied, renderTidyPage, tidyKey } from '../engine/tidyPage';
 
 export { renderRotatedCanvas };
 
@@ -21,9 +22,11 @@ export function prewarmDocumentDetector(): void {
   void prewarmNeuralDocumentDetector();
 }
 
-/** Fetches the files auto crop needs, without starting it */
+/** Fetches the files auto crop and the cleaning of pages need, without starting them */
 export function downloadDocumentDetector(): void {
-  downloadNeuralDocumentDetector().catch(() => undefined);
+  downloadNeuralDocumentDetector()
+    .then(downloadTidyModels)
+    .catch(() => undefined);
 }
 
 export async function detectDocumentQuadAsync(
@@ -43,16 +46,23 @@ export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
   });
 }
 
+type PageShape = Pick<PreprocessOptions, 'rotation' | 'quad' | 'mesh' | 'cover' | 'untidied'>;
+
+/** The page cut out of the photo, flattened and cleaned when needed */
+function cropPage(img: HTMLImageElement, options: PageShape, maxDimension: number): HTMLCanvasElement {
+  if (isTidied(options)) return renderTidyPage(img, options, maxDimension);
+  return autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension).canvas;
+}
+
 /**
  * Perspective-warps & rotates a document without applying any filter (used for cached interactive previews).
  */
 export function renderWarpedDocumentCanvas(
   img: HTMLImageElement,
-  options: Pick<PreprocessOptions, 'rotation' | 'quad'>,
+  options: PageShape,
   maxDimension = 1080,
 ): HTMLCanvasElement {
-  const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
-  return canvas;
+  return cropPage(img, options, maxDimension);
 }
 
 type EraserState = 'pending' | 'ready' | 'failed';
@@ -67,10 +77,10 @@ interface EraserEntry {
 /** Where the handwriting is on each photo, for the crop and rotation it has now */
 const eraserEntries = new WeakMap<HTMLImageElement, EraserEntry>();
 
-type PageShape = Pick<PreprocessOptions, 'rotation' | 'quad'>;
-
-function pageShapeKey({ rotation, quad }: PageShape): string {
-  return `${rotation}:${quad ? quad.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join('|') : 'full'}`;
+function pageShapeKey(options: PageShape): string {
+  const { rotation, quad } = options;
+  const corners = quad ? quad.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join('|') : 'full';
+  return `${rotation}:${corners}:${tidyKey(options)}`;
 }
 
 function eraserEntry(img: HTMLImageElement, options: PageShape): EraserEntry | null {
@@ -153,7 +163,7 @@ export function renderDocumentCanvas(
   if (maxDimension < minSize) {
     return shrinkCanvas(renderDocumentCanvas(img, options, minSize), maxDimension);
   }
-  const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
+  const canvas = cropPage(img, options, maxDimension);
   // An uncropped page still carries the rotation used to draw it, which would misplace annotations
   canvas.getContext('2d')?.resetTransform();
   erasePageHandwriting(canvas, img, options);
@@ -163,7 +173,7 @@ export function renderDocumentCanvas(
 /** Picks the filter that suits the cropped page best */
 export function chooseBestFilter(
   img: HTMLImageElement,
-  options: Pick<PreprocessOptions, 'rotation' | 'quad'>,
+  options: PageShape,
 ): FilterMode {
   const page = renderWarpedDocumentCanvas(img, options, MIN_FILTER_SIZE);
   const ctx = page.getContext('2d', { willReadFrequently: true });
@@ -198,7 +208,7 @@ export async function generateFilterPreviews(
   const modes: FilterMode[] = ['ai_clean', 'magic', 'color', 'grayscale', 'bw', 'none'];
 
   // The perspective is corrected once, then every filter works on a copy
-  const { canvas: baseWarped } = autoCropDocumentCanvas(img, options.rotation, options.quad, MIN_FILTER_SIZE);
+  const baseWarped = cropPage(img, options, MIN_FILTER_SIZE);
   const base = baseWarped
     .getContext('2d', { willReadFrequently: true })
     ?.getImageData(0, 0, baseWarped.width, baseWarped.height);

@@ -5,6 +5,7 @@ import type {
   Point2D,
   PreprocessOptions,
 } from '../types/ocr';
+import { meshToPhoto, photoToMesh } from './flattenPage';
 import { isFullQuad, solveInverseHomography } from './perspectiveCorrection';
 
 /**
@@ -12,7 +13,7 @@ import { isFullQuad, solveInverseHomography } from './perspectiveCorrection';
  * them along when the page is rotated or cropped again, so a signature or a privacy block always
  * stays on the same spot of the paper.
  */
-type Frame = Pick<PreprocessOptions, 'rotation' | 'quad'>;
+type Frame = Pick<PreprocessOptions, 'rotation' | 'quad' | 'mesh' | 'untidied'>;
 type Matrix = number[];
 
 const UNIT: Matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -71,14 +72,16 @@ export function movePageContent(
   from: Frame,
   to: Frame,
 ): { annotations: PdfAnnotation[]; ocrWords?: OcrWordBox[] } {
+  const fromMesh = from.untidied ? null : from.mesh;
+  const toMesh = to.untidied ? null : to.mesh;
   const toPhoto = cropMatrix(from.quad);
   const toPage = invert(cropMatrix(to.quad));
   const quarterTurns = (((to.rotation - from.rotation) / 90) % 4 + 4) % 4;
 
   const move = (p: Point2D): Point2D => {
-    let q = apply(toPhoto, p);
+    let q = fromMesh ? meshToPhoto(fromMesh, p) : apply(toPhoto, p);
     for (let i = 0; i < quarterTurns; i++) q = rotateClockwise(q);
-    return apply(toPage, q);
+    return toMesh ? photoToMesh(toMesh, q) : apply(toPage, q);
   };
 
   return {

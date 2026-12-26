@@ -6,6 +6,7 @@ import {
   isNoise,
   placeRule,
   placeText,
+  splitSides,
   takeSideHeadings,
   withoutDrawings,
   type LayoutWord,
@@ -66,6 +67,16 @@ async function detectAndCropKopLogo(
     const rw = rx1 - rx0;
     if (rw < 28) return null;
     const imgData = ctx.getImageData(rx0, topY, rw, bandH).data;
+    // Ink is judged against the paper around it, or a shadow over the corner would pass for a logo
+    const levels = new Uint32Array(256);
+    for (let i = 0; i < imgData.length; i += 4) {
+      levels[Math.round(0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2])]++;
+    }
+    let paper = 255;
+    for (let brighter = levels[255]; paper > 0 && brighter < rw * bandH * 0.1; ) {
+      brighter += levels[--paper];
+    }
+    const inkLimit = Math.min(210, paper * 0.78);
     let dark = 0;
     let minX = rw;
     let maxX = 0;
@@ -76,7 +87,7 @@ async function detectAndCropKopLogo(
       for (let x = 0; x < rw; x++) {
         const i = (y * rw + x) * 4;
         const lum = 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
-        if (lum < 210) {
+        if (lum < inkLimit) {
           dark++;
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
@@ -90,6 +101,18 @@ async function detectAndCropKopLogo(
     const boxW = maxX - minX + 1;
     const boxH = maxY - minY + 1;
     if (density < 0.05 || boxW < 24 || boxH < 24) return null;
+    // A drawing has sharp edges, a shadow fades slowly
+    const lumAt = (x: number, y: number) => {
+      const i = (y * rw + x) * 4;
+      return 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
+    };
+    let edges = 0;
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = Math.max(4, minX); x <= maxX; x++) {
+        if (Math.abs(lumAt(x, y) - lumAt(x - 4, y)) > 35) edges++;
+      }
+    }
+    if (edges < boxH) return null;
     return { x0: rx0 + minX, y0: topY + minY, x1: rx0 + maxX, y1: topY + maxY, density };
   };
 
@@ -144,25 +167,38 @@ export async function buildStructuredDocument(
   const isAboveTables = kopRule && grids.every((g) => g.y0 > kopRule.y);
   const wordsAboveRule =
     kopRule && isAboveTables ? words.filter((w) => (w.y0 + w.y1) / 2 < kopRule.y) : [];
-  // A title beside an address, as on invoices, is not a centred letterhead
-  const kopWords = takeSideHeadings(wordsAboveRule).headings.length > 0 ? [] : wordsAboveRule;
-  const kopLines = groupWordsIntoLines(kopWords);
-  if (kopRule && kopLines.length >= 1 && kopLines.length <= 6) {
+  const sides = splitSides(wordsAboveRule, frame);
+  // A title beside an address is not a centred letterhead
+  const kopWords =
+    !sides && takeSideHeadings(wordsAboveRule).headings.length > 0 ? [] : wordsAboveRule;
+  const kopLines = sides ? [...sides.left, ...sides.right] : groupWordsIntoLines(kopWords);
+  if (kopRule && kopLines.length >= 1 && kopLines.length <= (sides ? 10 : 6)) {
     const bodyLines = groupWordsIntoLines(words.filter((w) => !kopWords.includes(w)));
     const heights = bodyLines.map((l) => l.height).sort((a, b) => a - b);
     const bodyHeight =
       heights[Math.floor(heights.length / 2)] || kopLines[kopLines.length - 1].height;
-    const logo = await detectAndCropKopLogo(canvas, kopLines, kopRule.y, pad);
+    const logo = sides ? null : await detectAndCropKopLogo(canvas, kopLines, kopRule.y, pad);
     blocks.push({
       kind: 'kop',
       lines: kopLines.map((l, idx) => {
         const ratio = l.height / bodyHeight;
+        const printed = placeText([l], 1);
+        if (sides) {
+          const side = idx < sides.left.length ? ('left' as const) : ('right' as const);
+          return {
+            text: l.text,
+            bold: ratio >= 1.2,
+            sizePt: Math.max(9.5, Math.min(20, Math.round(11 * ratio))),
+            printed,
+            side,
+          };
+        }
         const isAddress = idx === kopLines.length - 1 && kopLines.length >= 2 && ratio <= 1.05;
         return {
           text: l.text,
           bold: !isAddress && (ratio >= 1.08 || l.text === l.text.toUpperCase() || idx === 0),
           sizePt: isAddress ? 9.5 : Math.max(11, Math.min(16, Math.round(11 * ratio))),
-          printed: placeText([l], 1),
+          printed,
         };
       }),
       ruleStyle: kopRule.style,
@@ -257,15 +293,16 @@ export async function exportStructuredLayoutToWord(
           color: '1E293B',
         };
 
+        const hasSides = blk.lines.some((l) => l.side);
         const textParas = blk.lines.map(
           (ln) =>
             new Paragraph({
-              alignment: AlignmentType.CENTER,
+              alignment: toDocxAlign(ln.side ?? 'center'),
               spacing: { after: 40 },
               children: [
                 new TextRun({
                   text: ln.text,
-                  bold: ln.bold,
+                  bold: ln.bold || ln.printed?.bold,
                   font: 'Calibri',
                   size: Math.round(ln.sizePt * 2),
                 }),
@@ -273,7 +310,27 @@ export async function exportStructuredLayoutToWord(
             }),
         );
 
-        if (blk.logoPng) {
+        if (hasSides) {
+          const cells = (['left', 'right'] as const).map(
+            (side) =>
+              new TableCell({
+                width: { size: Math.round(textWidth / 2), type: WidthType.DXA },
+                borders: { ...noBorders, bottom: kopBorder },
+                margins: { bottom: 80 },
+                verticalAlign: VerticalAlign.CENTER,
+                children: textParas.filter((_, i) => blk.lines[i].side === side),
+              }),
+          );
+          children.push(
+            new Table({
+              width: { size: textWidth, type: WidthType.DXA },
+              columnWidths: [Math.round(textWidth / 2), Math.round(textWidth / 2)],
+              layout: TableLayoutType.FIXED,
+              rows: [new TableRow({ children: cells })],
+            }),
+          );
+          children.push(new Paragraph({ spacing: { after: 140 }, children: [] }));
+        } else if (blk.logoPng) {
           const logoCell = new TableCell({
             width: { size: 16, type: WidthType.PERCENTAGE },
             borders: { ...noBorders, bottom: kopBorder },
@@ -373,7 +430,7 @@ export async function exportStructuredLayoutToWord(
             children: [
               new TextRun({
                 text: blk.text,
-                bold: blk.bold,
+                bold: blk.bold || blk.printed?.bold,
                 font: 'Calibri',
                 size: 22,
               }),
@@ -663,9 +720,16 @@ export async function exportStructuredLayoutToPdf(
           }
         }
 
-        for (const ln of blk.lines) {
-          drawWrapped(ln.text, ln.bold ? bold : regular, ln.sizePt, 'center', textX, textW);
-        }
+        const half = maxW / 2 - 6;
+        const bottoms = (['left', 'right', undefined] as const).map((side) => {
+          cursorY = kopStartY;
+          for (const ln of blk.lines.filter((l) => l.side === side)) {
+            const [x, limit] = side ? [side === 'left' ? marginX : marginX + maxW - half, half] : [textX, textW];
+            drawWrapped(ln.text, ln.bold || ln.printed?.bold ? bold : regular, ln.sizePt, side ?? 'center', x, limit);
+          }
+          return cursorY;
+        });
+        cursorY = Math.min(...bottoms);
 
         cursorY -= 4;
         page.drawLine({
@@ -710,7 +774,7 @@ export async function exportStructuredLayoutToPdf(
         cursorY -= (blk.blankLinesBefore || 0) * 13;
         drawWrapped(
           blk.text,
-          blk.bold ? bold : regular,
+          blk.bold || blk.printed?.bold ? bold : regular,
           10.5,
           blk.align,
           marginX + indent,
