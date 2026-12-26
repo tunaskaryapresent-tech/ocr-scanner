@@ -31,6 +31,7 @@ import {
   shareHybridEditablePdf,
   type PdfPageSize,
 } from '../utils/pdfBuilder';
+import { prepareEraser } from '../utils/documentScanner';
 import { WhatsAppSendButton } from './WhatsAppSendButton';
 
 interface ShareSheetProps {
@@ -161,6 +162,7 @@ export function ShareSheet({
         await printPdfInApp(blob, safeTitle);
         return;
       }
+      for (const p of pages) await prepareEraser(p.image, p.options);
       const urls = pages.map((p) =>
         renderAnnotatedPageCanvas(p, 1800).toDataURL('image/jpeg', 0.92),
       );
