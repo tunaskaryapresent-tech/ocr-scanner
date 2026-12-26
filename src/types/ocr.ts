@@ -15,6 +15,27 @@ export interface Point2D {
 /** 4 paper corners in order: [topLeft, topRight, bottomRight, bottomLeft] */
 export type DocumentQuad = [Point2D, Point2D, Point2D, Point2D];
 
+/** How a folded or curled sheet lies in the photo */
+export interface PageMesh {
+  cols: number;
+  rows: number;
+  /** x and y in the rotated photo (0..1) for evenly spread points of the flat page, row by row */
+  points: number[];
+  /** Size of the flat page relative to the rotated photo */
+  width: number;
+  height: number;
+}
+
+/** Parts of the flat page hidden by hands, objects or the table */
+export interface PageCover {
+  cols: number;
+  rows: number;
+  /** Lengths of alternating uncovered and covered runs of cells, row by row */
+  runs: number[];
+  /** Print probably continues underneath */
+  hidesText: boolean;
+}
+
 export interface PreprocessOptions {
   filter: FilterMode;
   /** Optional CamScanner-grade Exam / Handwriting Eraser mode */
@@ -25,6 +46,12 @@ export interface PreprocessOptions {
   sharpness: number;
   rotation: 0 | 90 | 180 | 270;
   quad: DocumentQuad | null;
+  /** Set when the sheet is not flat; replaces the straight crop of `quad` */
+  mesh?: PageMesh | null;
+  /** Set when something lies on the page */
+  cover?: PageCover | null;
+  /** The user wants the page as photographed, without flattening and cleaning */
+  untidied?: boolean;
 }
 
 export type PdfAnnotationType = 'text' | 'whiteout' | 'redact' | 'highlight' | 'draw';

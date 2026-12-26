@@ -110,7 +110,7 @@ function gridRow(src: Float32Array, surface: PaperSurface, y: number, h: number,
 }
 
 /** ID cards have the 1.586 shape of a bank card. */
-function isCardShaped(w: number, h: number): boolean {
+export function isCardShaped(w: number, h: number): boolean {
   const ratio = Math.max(w, h) / Math.max(1, Math.min(w, h));
   return ratio > 1.545 && ratio < 1.64;
 }

@@ -58,6 +58,22 @@ export function downloadModel(file: string): Promise<ArrayBuffer> {
   return bytes;
 }
 
+/** Canvas pixels as planar RGB, each value turned into `value * scale + shift` */
+export function canvasToPlanes(canvas: HTMLCanvasElement, scale: number, shift: number): Float32Array {
+  const { width, height } = canvas;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Browser tidak mendukung Canvas 2D.');
+  const { data } = ctx.getImageData(0, 0, width, height);
+  const size = width * height;
+  const planes = new Float32Array(size * 3);
+  for (let p = 0, i = 0; p < size; p++, i += 4) {
+    planes[p] = data[i] * scale + shift;
+    planes[p + size] = data[i + 1] * scale + shift;
+    planes[p + size * 2] = data[i + 2] * scale + shift;
+  }
+  return planes;
+}
+
 /**
  * Runs a model in public/ml-scanner/ on the user's own device. The input array is handed over and cannot be
  * used afterwards. Files are cached for good, so a changed model needs a new file name.

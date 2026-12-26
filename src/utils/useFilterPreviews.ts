@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FilterMode, ScannedPage } from '../types/ocr';
+import { tidyKey } from '../engine/tidyPage';
 import { generateFilterPreviews } from './documentScanner';
 
 /** Small pictures of the page in every filter */
@@ -26,7 +27,7 @@ export function useFilterPreviews(page: ScannedPage): Partial<Record<FilterMode,
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page.id, page.options.quad, page.options.rotation]);
+  }, [page.id, page.options.quad, page.options.rotation, tidyKey(page.options)]);
 
   return filterThumbs;
 }

@@ -14,6 +14,7 @@ import {
   RotateCw,
   ScanText,
   Trash2,
+  WandSparkles,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -59,6 +60,8 @@ interface DesktopEditorProps {
   onRequirePro: (reason: string) => void;
   onRotatePage: () => void;
   onApplyCropQuad: (quad: DocumentQuad) => void;
+  /** Switches the automatic flattening and cleaning of this page off or on */
+  onToggleTidy: () => void;
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
   /** All three add pages to this document */
   onOpenCamera: () => void;
@@ -306,6 +309,18 @@ export function DesktopEditor(props: DesktopEditorProps) {
               <Eye size={14} />
               <span>Foto asli</span>
             </button>
+            {(activePage.options.mesh || activePage.options.cover) && (
+              <button
+                type="button"
+                className={`kw-chip ${activePage.options.untidied ? '' : 'active'}`}
+                aria-pressed={!activePage.options.untidied}
+                onClick={edit(props.onToggleTidy)}
+                title="Ratakan lipatan dan hapus tangan atau benda di atas kertas"
+              >
+                <WandSparkles size={14} />
+                <span>Rapi otomatis</span>
+              </button>
+            )}
             <div className="kw-zoom">
               <button
                 type="button"

@@ -884,10 +884,13 @@
   background: var(--canvas-bg);
 }
 
+.kw-image-bar .kw-zoom {
+  margin-left: auto;
+}
+
 .kw-image-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem;
   min-height: 40px;
   padding: 0 0.6rem;
