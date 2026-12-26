@@ -426,7 +426,7 @@ export async function convertImagesToPdf(
     const url = URL.createObjectURL(await flattenTransparentImage(files[idx]));
     try {
       const img = await loadImageFromSource(url);
-      const canvas = renderDocumentCanvas(
+      const canvas = await renderDocumentCanvas(
         img,
         {
           filter: options.applyAiClean ? 'ai_clean' : 'none',

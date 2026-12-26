@@ -1,4 +1,5 @@
 import type { BrushStroke } from '../types/ocr';
+import { createCanvas } from './canvas';
 
 /** The new background is smooth, so it is worked out on at most this many cells per side */
 const MAX_CELLS = 360;
@@ -166,9 +167,7 @@ export function eraseBrushStroke(canvas: HTMLCanvasElement, stroke: BrushStroke)
   const area = areaOf(stroke, canvas.width, canvas.height);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!area || !ctx) return;
-  const cover = document.createElement('canvas');
-  cover.width = area.w;
-  cover.height = area.h;
+  const cover = createCanvas(area.w, area.h);
   const coverCtx = cover.getContext('2d', { willReadFrequently: true });
   if (!coverCtx) return;
   coverCtx.translate(-area.x, -area.y);

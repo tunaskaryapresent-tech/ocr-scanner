@@ -162,10 +162,11 @@ export function ShareSheet({
         await printPdfInApp(blob, safeTitle);
         return;
       }
-      for (const p of pages) await prepareEraser(p.image, p.options);
-      const urls = pages.map((p) =>
-        renderAnnotatedPageCanvas(p, 1800).toDataURL('image/jpeg', 0.92),
-      );
+      const urls: string[] = [];
+      for (const p of pages) {
+        await prepareEraser(p.image, p.options);
+        urls.push((await renderAnnotatedPageCanvas(p, 1800)).toDataURL('image/jpeg', 0.92));
+      }
       printImageDataUrls(urls, safeTitle);
       onNotify('Membuka dialog cetak dokumen...');
     } catch (err) {

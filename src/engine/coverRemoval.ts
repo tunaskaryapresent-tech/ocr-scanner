@@ -1,5 +1,6 @@
 import type { PageCover } from '../types/ocr';
 import { canvasToPlanes, runModel } from './onDeviceModel';
+import { createCanvas } from './canvas';
 
 /** Finds hands, objects and strips of table on a page; trained for KlikDo on public photos */
 export const COVER_MODEL = 'page-cover-1.bin';
@@ -16,9 +17,7 @@ const MIN_PART = 0.0006;
 const MAX_PAPER = 0.35;
 
 function drawTo(source: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D | null {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.imageSmoothingEnabled = true;
@@ -314,9 +313,7 @@ function paperUnderneath(page: HTMLCanvasElement, mask: Uint8Array, cover: PageC
     colours = nextColours;
   }
 
-  const small = document.createElement('canvas');
-  small.width = gw;
-  small.height = gh;
+  const small = createCanvas(gw, gh);
   const smallCtx = small.getContext('2d');
   if (!smallCtx) return null;
   const image = smallCtx.createImageData(gw, gh);
@@ -335,13 +332,9 @@ export function removeCover(page: HTMLCanvasElement, cover: PageCover): HTMLCanv
   const paper = ctx && paperUnderneath(page, mask, cover);
   if (!ctx || !paper) return page;
 
-  const shape = document.createElement('canvas');
-  shape.width = cover.cols;
-  shape.height = cover.rows;
+  const shape = createCanvas(cover.cols, cover.rows);
   const shapeCtx = shape.getContext('2d');
-  const layer = document.createElement('canvas');
-  layer.width = page.width;
-  layer.height = page.height;
+  const layer = createCanvas(page.width, page.height);
   const layerCtx = layer.getContext('2d');
   if (!shapeCtx || !layerCtx) return page;
   const image = shapeCtx.createImageData(cover.cols, cover.rows);

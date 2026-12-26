@@ -5,6 +5,7 @@ import { downloadModel } from './onDeviceModel';
 import { isCardShaped } from './scannerFilters';
 import { measureLevelness } from './straightenPage';
 import { isFullQuad, renderRotatedCanvas, warpPerspectiveCanvas } from './perspectiveCorrection';
+import type { PhotoSource } from './canvas';
 
 export interface TidyResult {
   mesh: PageMesh | null;
@@ -19,7 +20,7 @@ const WORK_SIZE = 1400;
  * are hidden by hands or objects.
  */
 export async function findTidy(
-  img: HTMLImageElement,
+  img: PhotoSource,
   { rotation, quad }: Pick<PreprocessOptions, 'rotation' | 'quad'>,
 ): Promise<TidyResult> {
   const photo = renderRotatedCanvas(img, rotation, WORK_SIZE);
@@ -67,7 +68,7 @@ export const isTidied = ({ mesh, cover, untidied }: TidyOptions): boolean =>
 
 /** Draws the cropped page, flattened and cleaned */
 export function renderTidyPage(
-  img: HTMLImageElement,
+  img: PhotoSource,
   { rotation, quad, mesh, cover }: Pick<PreprocessOptions, 'rotation' | 'quad' | 'mesh' | 'cover'>,
   maxDimension?: number,
 ): HTMLCanvasElement {
