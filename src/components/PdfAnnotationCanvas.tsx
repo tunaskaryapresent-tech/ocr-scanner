@@ -12,10 +12,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { FULL_QUAD, type PdfAnnotation, type Point2D, type ScannedPage } from '../types/ocr';
-import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
 import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
 import { tidyKey } from '../engine/tidyPage';
-import { renderWarpedDocumentCanvas } from '../utils/documentScanner';
+import { erasePageHandwriting, eraserStateOf, renderWarpedDocumentCanvas } from '../utils/documentScanner';
 import { drawAnnotationsOnCanvas, measureTextAnnotation } from '../utils/pdfBuilder';
 
 export type EditorTool = 'select' | 'text' | 'whiteout' | 'redact' | 'highlight' | 'draw';
@@ -78,6 +77,8 @@ export function PdfAnnotationCanvas({
   const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const warpedCacheRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
 
+  const eraserState = eraserStateOf(page.image, page.options);
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [inkColor, setInkColor] = useState('#0f172a');
   const [fontSize, setFontSize] = useState(15);
@@ -115,8 +116,7 @@ export function PdfAnnotationCanvas({
         warpedCacheRef.current = { key: warpKey, canvas: warpedBase };
       }
 
-      const activeEraser = page.options.eraserMode ?? 'off';
-      if (showOriginal || (page.options.filter === 'none' && activeEraser === 'off')) {
+      if (showOriginal || (page.options.filter === 'none' && eraserState === 'off')) {
         baseCanvasRef.current = warpedBase;
       } else {
         const filtered = document.createElement('canvas');
@@ -125,9 +125,7 @@ export function PdfAnnotationCanvas({
         const fCtx = filtered.getContext('2d', { willReadFrequently: true });
         if (fCtx) {
           fCtx.drawImage(warpedBase, 0, 0);
-          if (activeEraser !== 'off') {
-            applyHandwritingEraserToCanvas(filtered, activeEraser);
-          }
+          erasePageHandwriting(filtered, page.image, page.options);
           if (page.options.filter !== 'none') {
             applyScannerFilterToCanvas(filtered, page.options.filter);
           }
@@ -146,6 +144,7 @@ export function PdfAnnotationCanvas({
     page.options.quad,
     page.options.filter,
     page.options.eraserMode,
+    eraserState,
     page.options.mesh,
     page.options.cover,
     page.options.untidied,
@@ -226,7 +225,17 @@ export function PdfAnnotationCanvas({
       ctx.stroke();
       ctx.restore();
     }
-  }, [page.image, page.options, page.annotations, draftRect, draftPoints, activeTool, inkColor, showOriginal]);
+  }, [
+    page.image,
+    page.options,
+    page.annotations,
+    draftRect,
+    draftPoints,
+    activeTool,
+    inkColor,
+    eraserState,
+    showOriginal,
+  ]);
 
   const selectedAnnotation = page.annotations.find((a) => a.id === selectedId) || null;
 
@@ -601,7 +610,9 @@ export function PdfAnnotationCanvas({
           />
         )}
 
-        {isScanning && <div className="scan-beam" aria-hidden="true" />}
+        {(isScanning || (eraserState === 'pending' && !showOriginal)) && (
+          <div className="scan-beam" aria-hidden="true" />
+        )}
       </div>
 
       {showToolbar && activeTool === 'draw' && (

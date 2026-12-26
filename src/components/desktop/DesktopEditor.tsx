@@ -81,8 +81,8 @@ const DEFAULT_PANE = 390;
 
 const ERASER_MODES: [HandwritingEraserMode, string][] = [
   ['off', 'Mati'],
-  ['color_pen', 'Pulpen'],
-  ['all_marks', 'Pulpen & pensil'],
+  ['color_pen', 'Pulpen warna'],
+  ['all_marks', 'Semua coretan'],
 ];
 
 /** Editor of KlikDo for Windows: pages on the left, the page in the middle, its text on the right */

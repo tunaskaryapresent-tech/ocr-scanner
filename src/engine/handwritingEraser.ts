@@ -1,4 +1,6 @@
 import type { HandwritingEraserMode } from '../types/ocr';
+import type { HandwritingMap } from './handwritingMap';
+import { removeHandwriting } from './handwritingRemoval';
 import { computeSauvolaSurface } from './imageEnhancement';
 import { estimateIlluminationField, removeShadowsInPlace } from './shadowRemoval';
 
@@ -8,13 +10,10 @@ export interface EraserStats {
 }
 
 /**
- * CamScanner-Grade Exam & Handwriting Eraser (Pure TypeScript CV):
- * - 'color_pen': Removes blue/red/green/purple ballpoint pen, teacher marks & colored highlighters
- *   using Illumination Normalization + Opponent-Color Hysteresis Seed-Growing while keeping printed
- *   black text & table borders 100% intact!
- * - 'all_marks': Also removes lighter graphite pencil strokes & hand-drawn marks using optical-density
- *   separation anchored against deep laser-printed ink cores.
- * - Replaces erased strokes with smooth local clean paper inpainting (no harsh blotches!).
+ * Eraser without a neural network, for when it could not be downloaded:
+ * - 'color_pen' removes colored pen, teacher marks and highlighters by their color.
+ * - 'all_marks' also removes pencil that is lighter than the print.
+ * Black pen stays, and print that a stroke crosses can lose parts.
  */
 export function eraseHandwritingFromRgba(
   data: Uint8ClampedArray,
@@ -232,16 +231,20 @@ export function eraseHandwritingFromRgba(
   };
 }
 
-/** Canvas wrapper applying CamScanner-grade Exam / Handwriting Eraser cleanly in place */
+/**
+ * Takes handwriting off a page in place. Uses what the network found; without it, falls back to telling
+ * handwriting apart by color and darkness alone.
+ */
 export function applyHandwritingEraserToCanvas(
   canvas: HTMLCanvasElement,
   mode: HandwritingEraserMode,
-): HTMLCanvasElement {
-  if (mode === 'off') return canvas;
+  map: HandwritingMap | null,
+): void {
+  if (mode === 'off') return;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return canvas;
+  if (!ctx) return;
   const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  eraseHandwritingFromRgba(imgData.data, canvas.width, canvas.height, mode);
+  if (map) removeHandwriting(imgData.data, canvas.width, canvas.height, map, mode);
+  else eraseHandwritingFromRgba(imgData.data, canvas.width, canvas.height, mode);
   ctx.putImageData(imgData, 0, 0);
-  return canvas;
 }

@@ -272,8 +272,8 @@ export function DocumentStudio({
               {(
                 [
                   ['off', 'Normal'],
-                  ['color_pen', 'Hapus Pulpen'],
-                  ['all_marks', 'Pulpen + Pensil'],
+                  ['color_pen', 'Pulpen Warna'],
+                  ['all_marks', 'Semua Coretan'],
                 ] as [HandwritingEraserMode, string][]
               ).map(([mode, label]) => (
                 <button
@@ -457,8 +457,8 @@ export function DocumentStudio({
               {(
                 [
                   ['off', 'Normal'],
-                  ['color_pen', 'Pulpen'],
-                  ['all_marks', '+ Pensil'],
+                  ['color_pen', 'Pulpen warna'],
+                  ['all_marks', 'Semua coretan'],
                 ] as [HandwritingEraserMode, string][]
               ).map(([mode, label]) => (
                 <button

@@ -54,7 +54,9 @@ import {
   detectDocumentQuadAsync,
   flattenTransparentImage,
   loadImageFromSource,
+  prepareEraser,
   downloadDocumentDetector,
+  eraserStateOf,
   prewarmDocumentDetector,
   renderDocumentCanvas,
 } from './utils/documentScanner';
@@ -300,6 +302,8 @@ export default function App() {
   const loadedPagesRef = useRef<ScannedPage[] | null>(null);
   const loadedTitleRef = useRef<string | null>(null);
 
+  /** Page options whose handwriting is being looked for */
+  const searchingHandwriting = useRef(new WeakSet<PreprocessOptions>());
   const activePage = pages.find((p) => p.id === activePageId) || pages[0] || null;
 
   useEffect(() => {
@@ -1187,14 +1191,24 @@ export default function App() {
         p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
       ),
     );
-    if (eraserMode === 'color_pen') {
-      notify('Coretan pulpen berwarna dihapus — teks cetak tetap utuh!');
-    } else if (eraserMode === 'all_marks') {
-      notify('Coretan pulpen & pensil dihapus — lembar dokumen bersih!');
-    } else {
-      notify('Mode Hapus Coretan dimatikan');
-    }
+    if (eraserMode === 'off') notify('Mode Hapus Coretan dimatikan');
+    else if (eraserStateOf(activePage.image, nextOptions) === 'pending') notify('AI sedang mencari coretan...');
   };
+
+  // Handwriting is searched again for every page whose eraser is on and whose crop or rotation changed
+  useEffect(() => {
+    for (const page of pages) {
+      if (eraserStateOf(page.image, page.options) !== 'pending') continue;
+      if (searchingHandwriting.current.has(page.options)) continue;
+      searchingHandwriting.current.add(page.options);
+      void prepareEraser(page.image, page.options).then(() => {
+        const thumbnailUrl = createThumbnailDataUrl(renderDocumentCanvas(page.image, page.options, 260), 130);
+        setPages((prev) =>
+          prev.map((p) => (p.id === page.id && p.options === page.options ? { ...p, thumbnailUrl } : p)),
+        );
+      });
+    }
+  }, [pages]);
 
   const handleRotatePage = () => {
     if (!activePage) return;
@@ -1386,6 +1400,7 @@ export default function App() {
 
     try {
       // Feed the high-res cropped document (un-binarized) directly into our dedicated 8-stage OCR pipeline
+      await prepareEraser(activePage.image, activePage.options);
       const croppedHighRes = renderPageForOcr(activePage);
       const result = await runOcrOnCanvas(croppedHighRes, language, (p) => setProgress(p));
 
@@ -1459,6 +1474,7 @@ export default function App() {
           status: `Membaca halaman ${idx + 1} dari ${pages.length}...`,
           progress: Math.round((idx / pages.length) * 100),
         });
+        await prepareEraser(target.image, target.options);
         const croppedHighRes = renderPageForOcr(target);
         const result = await runOcrOnCanvas(croppedHighRes, language, (p) => {
           const base = (idx / pages.length) * 100;

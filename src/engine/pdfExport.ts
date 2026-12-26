@@ -1,6 +1,6 @@
 import type { OcrWordBox, PdfAnnotation, ScannedPage } from '../types/ocr';
 import { saveDownloadedBlob, shareFileBlob } from '../utils/fileDownload';
-import { renderDocumentCanvas } from '../utils/documentScanner';
+import { prepareEraser, renderDocumentCanvas } from '../utils/documentScanner';
 import { FREE_MONTHLY_LIMIT } from '../utils/licenseManager';
 
 export type PdfPageSize = 'a4' | 'f4' | 'letter' | 'fit';
@@ -209,6 +209,7 @@ export async function exportPageAsJpg(
 ): Promise<void> {
   const maxDim = freeLimitDegraded ? 1020 : 2600;
   const effectiveQuality = freeLimitDegraded ? 0.42 : quality;
+  await prepareEraser(page.image, page.options);
   const canvas = renderAnnotatedPageCanvas(page, maxDim);
   if (freeLimitDegraded) {
     const ctx = canvas.getContext('2d');
@@ -384,6 +385,7 @@ export async function buildHybridEditablePdfBlob(
 
       for (let slot = 0; slot < pair.length; slot++) {
         const item = pair[slot];
+        await prepareEraser(item.image, item.options);
         const annotated = renderAnnotatedPageCanvas(item, maxDim);
         const imgBytes = await canvasToJpegBytes(annotated, effectiveJpgQuality);
         const embeddedImg = await pdfDoc.embedJpg(imgBytes);
@@ -413,6 +415,7 @@ export async function buildHybridEditablePdfBlob(
     }
   } else {
     for (const pageItem of pages) {
+      await prepareEraser(pageItem.image, pageItem.options);
       const cleanCanvas = renderProcessedPageHighRes(pageItem, maxDim);
       // Privacy blocks and whiteout, and anything below them, become part of the image itself.
       // A rectangle drawn on top could simply be removed to read the original again.

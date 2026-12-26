@@ -11,9 +11,10 @@ import {
 } from '../engine/autoCrop';
 import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
 import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
+import { computeHandwritingMap, type HandwritingMap } from '../engine/handwritingMap';
 import { estimatePaperSurface } from '../engine/paperSurface';
 import { applyScannerFilterToCanvas, bestFilterFor } from '../engine/scannerFilters';
-import { downloadTidyModels, isTidied, renderTidyPage } from '../engine/tidyPage';
+import { downloadTidyModels, isTidied, renderTidyPage, tidyKey } from '../engine/tidyPage';
 
 export { renderRotatedCanvas };
 
@@ -64,8 +65,77 @@ export function renderWarpedDocumentCanvas(
   return cropPage(img, options, maxDimension);
 }
 
+type EraserState = 'pending' | 'ready' | 'failed';
+
+interface EraserEntry {
+  key: string;
+  state: EraserState;
+  map: HandwritingMap | null;
+  done: Promise<void>;
+}
+
+/** Where the handwriting is on each photo, for the crop and rotation it has now */
+const eraserEntries = new WeakMap<HTMLImageElement, EraserEntry>();
+
+function pageShapeKey(options: PageShape): string {
+  const { rotation, quad } = options;
+  const corners = quad ? quad.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join('|') : 'full';
+  return `${rotation}:${corners}:${tidyKey(options)}`;
+}
+
+function eraserEntry(img: HTMLImageElement, options: PageShape): EraserEntry | null {
+  const entry = eraserEntries.get(img);
+  return entry?.key === pageShapeKey(options) ? entry : null;
+}
+
+/** The page is drawn with its handwriting until this is no longer 'pending' */
+export function eraserStateOf(img: HTMLImageElement, options: PreprocessOptions): EraserState | 'off' {
+  if ((options.eraserMode ?? 'off') === 'off') return 'off';
+  return eraserEntry(img, options)?.state ?? 'pending';
+}
+
+/**
+ * Looks for the handwriting on a page if its eraser is on. Await this before drawing a page that is saved,
+ * shared or read. Without the network (first use while offline) the page falls back to the simpler eraser.
+ */
+export function prepareEraser(img: HTMLImageElement, options: PreprocessOptions): Promise<void> {
+  if ((options.eraserMode ?? 'off') === 'off') return Promise.resolve();
+  const known = eraserEntry(img, options);
+  if (known && known.state !== 'failed') return known.done;
+  const entry: EraserEntry = {
+    key: pageShapeKey(options),
+    state: known?.state ?? 'pending',
+    map: null,
+    done: Promise.resolve(),
+  };
+  entry.done = computeHandwritingMap(renderWarpedDocumentCanvas(img, options, 1800)).then(
+    (map) => {
+      entry.map = map;
+      entry.state = 'ready';
+    },
+    () => {
+      entry.state = 'failed';
+    },
+  );
+  eraserEntries.set(img, entry);
+  return entry.done;
+}
+
+/** Takes the handwriting off a cropped page, as far as prepareEraser has found it */
+export function erasePageHandwriting(
+  canvas: HTMLCanvasElement,
+  img: HTMLImageElement,
+  options: PreprocessOptions,
+): void {
+  const state = eraserStateOf(img, options);
+  if (state === 'off' || state === 'pending') return;
+  applyHandwritingEraserToCanvas(canvas, options.eraserMode ?? 'off', eraserEntry(img, options)?.map ?? null);
+}
+
 /** Below this size text is too small to tell from paper grain, so small pictures are filtered larger first */
 const MIN_FILTER_SIZE = 480;
+/** Thin strokes need more detail than that to be erased cleanly */
+const MIN_ERASER_SIZE = 1000;
 
 function shrinkCanvas(source: HTMLCanvasElement, maxSize: number): HTMLCanvasElement {
   const scale = Math.min(1, maxSize / Math.max(source.width, source.height));
@@ -88,16 +158,15 @@ export function renderDocumentCanvas(
   options: PreprocessOptions,
   maxDimension = 2400,
 ): HTMLCanvasElement {
-  const filtered = options.filter !== 'none' || (options.eraserMode ?? 'off') !== 'off';
-  if (filtered && maxDimension < MIN_FILTER_SIZE) {
-    return shrinkCanvas(renderDocumentCanvas(img, options, MIN_FILTER_SIZE), maxDimension);
+  const erasing = !['off', 'pending'].includes(eraserStateOf(img, options));
+  const minSize = erasing ? MIN_ERASER_SIZE : options.filter !== 'none' ? MIN_FILTER_SIZE : 0;
+  if (maxDimension < minSize) {
+    return shrinkCanvas(renderDocumentCanvas(img, options, minSize), maxDimension);
   }
   const canvas = cropPage(img, options, maxDimension);
   // An uncropped page still carries the rotation used to draw it, which would misplace annotations
   canvas.getContext('2d')?.resetTransform();
-  if (options.eraserMode && options.eraserMode !== 'off') {
-    applyHandwritingEraserToCanvas(canvas, options.eraserMode);
-  }
+  erasePageHandwriting(canvas, img, options);
   return applyScannerFilterToCanvas(canvas, options.filter);
 }
 
