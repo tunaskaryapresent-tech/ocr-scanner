@@ -1,27 +1,22 @@
 name: tmp driver probe
 on: {push: {branches: [claude/project-thread-rzkn3i]}}
 jobs:
-  probe:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          & windows/test/add-device.ps1 'USB\VID_04A9&PID_1909'
-          Start-Sleep 5
-          Get-CimInstance Win32_PnPEntity | ? { "$($_.HardwareID)" -match 'VID_04A9' } | Format-List *
-          Get-PnpDevice | ? { "$($_.HardwareID)" -match 'VID_04A9' } | Format-List *
-          Get-PnpDevice | ? { "$($_.HardwareID)" -match 'VID_04A9' } | Get-PnpDeviceProperty | Format-Table KeyName, Data | Out-String -Width 160
-  makers:
+  models:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - run: |
           B=https://www.pfu.ricoh.com/global/scanners
-          get() { curl -sL -m 30 -A 'Mozilla/5.0' "$1"; }
-          echo "== fi index"; get $B/fi/dl/index.html | grep -oE '(href|value)="[^"]*"' | grep -iE '7160|8170|7030|6130|sp-1120|ix|7600' | sort -u | head -30
-          echo "== ss index"; get $B/scansnap/dl/ | head -c 1500; get $B/scansnap/dl/ | grep -oE '(href|value|src)="[^"]*"' | sort -u | head -60
-          echo "== fi page"; get "$B/fi/dl/setup/psip-twain32-3402.html?MODEL=5154" | sed 's/<script/\n<script/g' | grep -iE 'exe|agree|licen|location|form' | cut -c1-400 | head -40
-          echo "== ss page"; get $B/scansnap/dl/win-11-ix1500.html | grep -iE 'exe|href' | cut -c1-300 | head -60
-          echo "== ss offline"; get "$B/scansnap/dl/setup/w-sshoffline-3_7_0.html?MODEL=5018" | grep -iE 'exe|agree|licen|location' | cut -c1-400 | head -30
-          for u in https://www.epson.co.id/Support/sl/s "https://id.canon/id/support/search?q=DR-M260" https://support.hp.com/drivers https://support.brother.com/ https://support.lexmark.com/ $B/scansnap/dl/ $B/fi/dl/ https://ftp.epson.com/drivers/ESC220_EScan2_67810_NA.exe; do curl -sIL -m 25 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140' -o /dev/null -w "%{http_code} %{url_effective}\n" "$u"; done
+          curl -sL $B/fi/dl/index.html | grep -oE '/global/scanners/fisp/dl/[a-z0-9-]+\.html' | sort -u > m
+          one() { p=$(curl -sL -m 40 "https://www.pfu.ricoh.com$1"); echo "$(basename $1) $(echo "$p" | grep -oE 'psip-twain32-[0-9]+[^"]*' | sort -u | head -3 | tr '\n' ' ') $(echo "$p" | grep -oE '/[^"/]*win[^"/]*\.html' | sort -u | head -4 | tr '\n' ' ')"; }
+          export -f one; xargs -P4 -I{} bash -c 'one {}' < m | sort
+          curl -sL $B/fisp/dl/fi-7160.html | grep -E 'href' | cut -c1-250 | head -60
+          echo "== ss"; curl -sL $B/scansnap/dl/win-11-ix1500.html | head -c 3000
+          curl -sL https://www.pfu.ricoh.com/imaging/ssacc/dl.html | grep -oE '(href|src|URL)=[^ >]*' | head -60
+  sign:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          foreach ($u in 'https://origin.pfultd.com/downloads/IMAGE/fi/psip-twain32/3402/PSIPTWAIN-3_40_2.exe','https://origin.pfultd.com/downloads/ss/sshinst/w-370/WinSSHOfflineInstaller_3_7_0.exe') {
+            $f="$env:RUNNER_TEMP\$(Split-Path $u -Leaf)"; curl.exe -sL -m 200 -o $f $u; $s=Get-AuthenticodeSignature $f; "$u $((gi $f).Length) $($s.Status) | $($s.SignerCertificate.Subject)"; (gi $f).VersionInfo | fl ProductName,FileDescription,CompanyName }
