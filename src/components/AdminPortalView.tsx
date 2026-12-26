@@ -287,10 +287,12 @@ export function AdminPortalView({
                   {' '}•{' '}
                   <em
                     className={`kd-admin-mode-pill ${
-                      data.system.midtransMode === 'production' ? 'live' : 'sandbox'
+                      data.system.mayarConfigured || data.system.midtransMode === 'production' ? 'live' : 'sandbox'
                     }`}
                   >
-                    Midtrans {data.system.midtransMode === 'production' ? 'LIVE' : 'Sandbox'}
+                    {data.system.mayarConfigured
+                      ? 'Mayar LIVE'
+                      : `Midtrans ${data.system.midtransMode === 'production' ? 'LIVE' : 'Sandbox'}`}
                   </em>
                 </>
               )}
@@ -473,7 +475,7 @@ export function AdminPortalView({
                     </button>
                   </div>
                   {data.transactions.length === 0 ? (
-                    <p className="kd-admin-empty">Belum ada transaksi Midtrans QRIS.</p>
+                    <p className="kd-admin-empty">Belum ada transaksi.</p>
                   ) : (
                     <div className="kd-admin-tx-list">
                       {data.transactions.slice(0, 6).map((t) => (
@@ -738,6 +740,21 @@ export function AdminPortalView({
                       <div>
                         <strong>Supabase Auth & PostgreSQL</strong>
                         <span>Terhubung & aktif menyimpan pengguna & transaksi</span>
+                      </div>
+                    </div>
+                    <div className="kd-admin-sys-item">
+                      {data.system.mayarConfigured ? (
+                        <CheckCircle2 size={18} className="ok" />
+                      ) : (
+                        <ShieldAlert size={18} className="warn" />
+                      )}
+                      <div>
+                        <strong>Mayar</strong>
+                        <span>
+                          {data.system.mayarConfigured
+                            ? 'MAYAR_API_KEY terpasang, pembayaran Pro lewat Mayar'
+                            : 'MAYAR_API_KEY belum diisi di Vercel Environment Variables'}
+                        </span>
                       </div>
                     </div>
                     <div className="kd-admin-sys-item">

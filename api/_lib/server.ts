@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { fetchMayarPaymentStatus, isMayarConfigured } from './mayar.js';
 import { REFERRAL_RULES } from './referral.js';
 
 export type ServerPlanType = 'monthly' | 'yearly' | 'windows_monthly' | 'windows_yearly';
@@ -37,6 +38,9 @@ export const PLAN_CATALOG: Record<
     orderCode: 'WY',
   },
 };
+
+/** transactions.payment_type of orders paid through Mayar; all others are Midtrans orders */
+export const MAYAR_PAYMENT_TYPE = 'mayar';
 
 /** Computers per account that may scan from a machine */
 export const MAX_WINDOWS_DEVICES = 2;
@@ -389,6 +393,10 @@ export function mapMidtransStatus(
   return 'pending';
 }
 
+export function isMayarOrder(tx: Pick<TransactionRow, 'payment_type'>): boolean {
+  return tx.payment_type === MAYAR_PAYMENT_TYPE;
+}
+
 export interface MidtransPaymentDetails {
   paymentType?: string | null;
   transactionId?: string | null;
@@ -404,7 +412,7 @@ export interface MidtransPaymentDetails {
  */
 export async function settlePaidTransaction(
   supabase: SupabaseClient,
-  tx: Pick<TransactionRow, 'order_id' | 'plan'>,
+  tx: Pick<TransactionRow, 'order_id' | 'plan' | 'payment_type'>,
   details: MidtransPaymentDetails = {},
 ): Promise<ProfileRow> {
   const { data, error } = await supabase
@@ -415,7 +423,7 @@ export async function settlePaidTransaction(
       p_midtrans_transaction_id: details.transactionId || null,
       p_raw_payload: details.rawPayload ?? null,
       // Sandbox payments bring in no money, so they earn no commission either
-      p_commission_percent: isMidtransProduction() ? REFERRAL_RULES.commissionPercent : 0,
+      p_commission_percent: isMayarOrder(tx) || isMidtransProduction() ? REFERRAL_RULES.commissionPercent : 0,
       p_commission_first_only: REFERRAL_RULES.commissionFirstPaymentOnly,
     })
     .single<ProfileRow>();
@@ -435,14 +443,48 @@ interface MidtransStatusResponse {
   payment_type?: string;
 }
 
+// A payment made in the last minute can take a while to show up at Mayar
+const MAYAR_EXPIRY_GRACE_MS = 60 * 60 * 1000;
+
+/** Mayar's webhook carries no signature, so the state is always read from Mayar itself */
+async function reconcileMayarOrder(
+  supabase: SupabaseClient,
+  tx: TransactionRow,
+): Promise<{ status: TransactionRow['status']; profile: ProfileRow | null }> {
+  if (!tx.midtrans_transaction_id) throw new Error(`Order ${tx.order_id} has no Mayar payment id`);
+  const mayarStatus = await fetchMayarPaymentStatus(tx.midtrans_transaction_id);
+
+  if (mayarStatus === 'paid') {
+    return { status: 'paid', profile: await settlePaidTransaction(supabase, tx) };
+  }
+  if (mayarStatus !== 'unpaid' && mayarStatus !== 'closed') {
+    console.warn(`[klikdo-billing] Unknown Mayar status "${mayarStatus}" for order ${tx.order_id}`);
+  }
+
+  const expired =
+    tx.expires_at !== null && Date.now() > Date.parse(tx.expires_at) + MAYAR_EXPIRY_GRACE_MS;
+  const status = expired ? 'expired' : mayarStatus === 'closed' ? 'cancelled' : 'pending';
+  if (status !== 'pending') {
+    const { error } = await supabase
+      .from('transactions')
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq('id', tx.id)
+      .eq('status', 'pending');
+    if (error) throw new Error(error.message);
+  }
+  return { status, profile: null };
+}
+
 /**
- * Asks Midtrans for the current state of a pending order and applies it.
+ * Asks Mayar or Midtrans for the current state of a pending order and applies it.
  * `profile` is set only when the order turned out to be paid.
  */
 export async function reconcilePendingTransaction(
   supabase: SupabaseClient,
   tx: TransactionRow,
 ): Promise<{ status: TransactionRow['status']; profile: ProfileRow | null }> {
+  if (isMayarOrder(tx)) return reconcileMayarOrder(supabase, tx);
+
   const res = await fetch(
     `${getMidtransBaseUrl()}/v2/${encodeURIComponent(tx.order_id)}/status`,
     {
@@ -485,14 +527,14 @@ export async function reconcilePendingTransaction(
 }
 
 /**
- * Safety net for payers whose webhook never got through and who closed the QRIS screen:
+ * Safety net for payers whose webhook never got through and who closed the payment screen:
  * re-checks their recent pending orders. Never throws, so it cannot block loading the account.
  */
 export async function recoverPendingPayments(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<ProfileRow | null> {
-  if (!(process.env.MIDTRANS_SERVER_KEY || '').trim()) return null;
+  if (!isMidtransConfigured() && !isMayarConfigured()) return null;
 
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const { data: pending, error } = await supabase

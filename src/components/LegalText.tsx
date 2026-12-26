@@ -82,13 +82,14 @@ export function LegalText({ kind }: { kind: LegalKind }) {
             bukan nama atau email mereka.
           </p>
           <p>
-            <strong>5. Data Pembayaran:</strong> Saat Anda membuat QRIS, nama, email, dan detail
-            pesanan dikirim ke Midtrans. KlikDo menyimpan nomor pesanan, email, paket, nominal,
-            status, waktu, dan data transaksi yang dikirim balik oleh Midtrans.
+            <strong>5. Data Pembayaran:</strong> Saat Anda membeli Pro, email dan detail
+            pesanan dikirim ke Mayar atau Midtrans (Midtrans juga menerima nama Anda), sesuai layanan yang
+            memproses pembayaran. Data yang Anda isi di halaman Mayar diterima langsung oleh Mayar.
+            KlikDo menyimpan nomor pesanan, email, paket, nominal, status, waktu, dan data transaksi yang dikirim balik oleh layanan itu.
           </p>
           <p>
             <strong>6. Layanan Pihak Ketiga:</strong> KlikDo memakai Vercel (hosting), Supabase
-            dan Google (akun dan backup Drive), Midtrans (pembayaran), Google Fonts, serta jsDelivr (unduhan
+            dan Google (akun dan backup Drive), Mayar dan Midtrans (pembayaran), Google Fonts, serta jsDelivr (unduhan
             komponen OCR). Kirim ke Perangkat juga memakai server penghubung (STUN) Cloudflare dan
             Google. Layanan ini dapat menerima data teknis seperti alamat IP. Di APK
             Android, Google ML Kit memproses gambar di perangkat, tetapi mengirim data
@@ -139,7 +140,7 @@ export function LegalText({ kind }: { kind: LegalKind }) {
           </p>
           <p>
             <strong>3. Pembayaran & Aktivasi:</strong> Pro memerlukan login Google dan dibayar
-            dengan QRIS melalui Midtrans. Setelah pembayaran terkonfirmasi, Pro aktif otomatis di
+            melalui Mayar atau QRIS Midtrans. Setelah pembayaran terkonfirmasi, Pro aktif otomatis di
             akun tersebut, baik di web maupun APK Android. Jika Pro belum aktif setelah Anda
             membayar, hubungi Bantuan KlikDo.
           </p>

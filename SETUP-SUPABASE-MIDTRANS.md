@@ -21,6 +21,12 @@ Seluruh kode backend (`api/`), skema database (`supabase/schema.sql`), checkout 
      - `http://localhost:5173/**`
      - `com.klikdo.scanner://auth-callback` (untuk Login Google di APK Android!)
 
+## Pembayaran lewat Mayar (pengganti Midtrans)
+1. Buka [web.mayar.id/api-keys](https://web.mayar.id/api-keys) dan buat kunci dengan izin **Read & Write**.
+2. Simpan sebagai `MAYAR_API_KEY` di **Vercel → Settings → Environment Variables** (Production, Sensitive), lalu **Redeploy**.
+
+Selama kunci ini terisi, semua paket dibayar lewat Mayar dan bagian Midtrans di bawah tidak diperlukan. Webhook tidak perlu diatur: KlikDo menanyakan status pembayaran langsung ke Mayar. Hapus kunci ini untuk kembali ke Midtrans.
+
 ## 3. Hubungkan Midtrans QRIS Otomatis
 1. Daftar/login di [dashboard.midtrans.com](https://dashboard.midtrans.com) (bisa mulai dari mode **Sandbox** untuk tes gratis, lalu pindah ke **Production** setelah verifikasi akun).
 2. Pastikan metode pembayaran **QRIS / GoPay** aktif di menu **Settings → Payment Methods**.
