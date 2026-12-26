@@ -6,17 +6,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: |
-          B=https://www.pfu.ricoh.com/global/scanners
-          curl -sL $B/fi/dl/index.html | grep -oE '/global/scanners/fisp/dl/[a-z0-9-]+\.html' | sort -u > m
-          one() { p=$(curl -sL -m 40 "https://www.pfu.ricoh.com$1"); echo "$(basename $1) $(echo "$p" | grep -oE 'psip-twain32-[0-9]+[^"]*' | sort -u | head -3 | tr '\n' ' ') $(echo "$p" | grep -oE '/[^"/]*win[^"/]*\.html' | sort -u | head -4 | tr '\n' ' ')"; }
-          export -f one; xargs -P4 -I{} bash -c 'one {}' < m | sort
-          curl -sL $B/fisp/dl/fi-7160.html | grep -E 'href' | cut -c1-250 | head -60
-          echo "== ss"; curl -sL $B/scansnap/dl/win-11-ix1500.html | head -c 3000
-          curl -sL https://www.pfu.ricoh.com/imaging/ssacc/dl.html | grep -oE '(href|src|URL)=[^ >]*' | head -60
-  sign:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - run: |
-          foreach ($u in 'https://origin.pfultd.com/downloads/IMAGE/fi/psip-twain32/3402/PSIPTWAIN-3_40_2.exe','https://origin.pfultd.com/downloads/ss/sshinst/w-370/WinSSHOfflineInstaller_3_7_0.exe') {
-            $f="$env:RUNNER_TEMP\$(Split-Path $u -Leaf)"; curl.exe -sL -m 200 -o $f $u; $s=Get-AuthenticodeSignature $f; "$u $((gi $f).Length) $($s.Status) | $($s.SignerCertificate.Subject)"; (gi $f).VersionInfo | fl ProductName,FileDescription,CompanyName }
+          B=https://www.pfu.ricoh.com/global/scanners/fisp/dl
+          for v in 3100 3200 3402 3560; do echo "$v $(curl -sL $B/win/psip-twain32-$v.html | grep -oE 'https?://[^"'"'"' ]+\.exe' | sort -u | tr '\n' ' ')"; done | tee u
+          for x in $(grep -oE 'https?://[^ ]+' u | sort -u); do curl -sIL -o /dev/null -w "%{http_code} %header{content-length} $x\n" $x; done
+          curl -sL $B/win/psip-twain32-3402.html | sed 's/<[^>]*>/ /g' | grep -iE 'agree|license|terms' | head
+          for m in sp-1120n sp-1425 fi-8600; do echo "$m $(curl -sL $B/$m.html | grep -oE '/win/[a-z0-9-]*\.html' | sort -u | tr '\n' ' ')"; done
