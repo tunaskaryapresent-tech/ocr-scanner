@@ -24,7 +24,7 @@ interface DetectorFiles {
 const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 /** Downloads a file completely, trying again when the connection drops or stalls */
-async function download(name: string): Promise<ArrayBuffer> {
+export async function downloadMlFile(name: string): Promise<ArrayBuffer> {
   for (let attempt = 1; ; attempt++) {
     const stalled = new AbortController();
     let timer = 0;
@@ -64,9 +64,9 @@ let filesPromise: Promise<DetectorFiles> | null = null;
 export function downloadNeuralDocumentDetector(): Promise<DetectorFiles> {
   filesPromise ??= Promise.all([
     import('scanic'),
-    download('doccornernet_lean.ort'),
-    download('ort-wasm-simd-threaded.wasm'),
-    download('ort-wasm-simd-threaded.mjs'),
+    downloadMlFile('doccornernet_lean.ort'),
+    downloadMlFile('ort-wasm-simd-threaded.wasm'),
+    downloadMlFile('ort-wasm-simd-threaded.mjs'),
   ])
     .then(([scanic, model, wasm, runtime]) => ({
       scanic,
