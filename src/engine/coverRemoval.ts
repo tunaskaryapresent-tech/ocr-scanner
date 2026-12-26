@@ -12,6 +12,8 @@ const CELLS = 320;
 /** More than this share of the page covered: rather something the network misread than a hand */
 const MAX_COVERED = 0.45;
 const MIN_PART = 0.0006;
+/** With more bare paper than this inside its outline, a part is print or handwriting and not an object */
+const MAX_PAPER = 0.35;
 
 function drawTo(source: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D | null {
   const canvas = document.createElement('canvas');
@@ -162,11 +164,29 @@ function printMeetsOutline(page: HTMLCanvasElement, mask: Uint8Array): boolean {
   return ring > 40 && ink / ring > 0.06;
 }
 
-/**
- * Finds hands, objects and strips of table on a cropped page. Returns null when the page is clear.
- * @param isCard an ID card has a portrait on it, so only what comes in over its edge counts
- */
-export async function findPageCover(page: HTMLCanvasElement, isCard: boolean): Promise<PageCover | null> {
+/** Share of the part that is as bright and as coloured as the bare paper around it */
+function paperShare(pixels: Uint8ClampedArray, part: Part): number {
+  const own = new Uint8Array(CELLS * CELLS);
+  for (const p of part.cells) own[p] = 1;
+  // The shadow right next to a hand is left out
+  const near = grow(own, CELLS, CELLS, 4);
+  const far = grow(own, CELLS, CELLS, 14);
+  const around: number[] = [];
+  far.forEach((v, p) => {
+    if (v && !near[p]) around.push(p);
+  });
+  if (around.length < 40) return 0;
+  const light = (p: number) => pixels[p * 4] + pixels[p * 4 + 1] + pixels[p * 4 + 2];
+  around.sort((a, b) => light(b) - light(a));
+  // Print is darker than the paper around it; the very brightest cells are glare
+  const paper = around.slice(Math.floor(around.length * 0.1), Math.ceil(around.length * 0.5));
+  const colour = [0, 1, 2].map((c) => paper.reduce((sum, p) => sum + pixels[p * 4 + c], 0) / paper.length);
+  const like = part.cells.filter((p) => colour.every((v, c) => Math.abs(pixels[p * 4 + c] - v) < 0.09 * 255));
+  return like.length / part.cells.length;
+}
+
+/** Finds what comes in over the edge of a cropped page: hands, objects, table. Null when the page is clear. */
+export async function findPageCover(page: HTMLCanvasElement): Promise<PageCover | null> {
   const look = drawTo(page, LOOK, LOOK);
   if (!look) return null;
   const { data: output, dims } = await runModel(
@@ -189,14 +209,16 @@ export async function findPageCover(page: HTMLCanvasElement, isCard: boolean): P
     }
   }
 
+  const pixels = look.getImageData(0, 0, CELLS, CELLS).data;
   const mask = new Uint8Array(CELLS * CELLS);
   const deep = new Uint8Array(CELLS * CELLS);
   let covered = 0;
   for (const part of findParts(chance, CELLS, CELLS)) {
     if (part.cells.length < mask.length * MIN_PART) continue;
-    // A picture printed in the middle of a page looks much like an object lying there
-    if (!part.touchesBorder && (isCard || part.sureness < 0.85)) continue;
-    if (part.touchesBorder && part.sureness < 0.7) continue;
+    // Hands come in over the edge. In the middle of a page a stamp, a seal or a glued photo looks much like an
+    // object lying there, and losing one of those is worse than leaving a pen in the picture.
+    if (!part.touchesBorder || part.sureness < 0.7) continue;
+    if (paperShare(pixels, part) > MAX_PAPER) continue;
     covered += part.cells.length;
     part.cells.forEach((p) => {
       mask[p] = 1;
