@@ -39,7 +39,7 @@ export async function findTidy(
     if (before !== null && after !== null && after < before * (1 - (bent.bend - 0.006) * 20)) mesh = null;
     else page = flat;
   }
-  const cover = await findPageCover(page, isCard);
+  const cover = await findPageCover(page);
   return { mesh, cover };
 }
 
