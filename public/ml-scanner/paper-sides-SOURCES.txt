@@ -1,0 +1,12 @@
+paper-sides-1.bin finds the four sides of a sheet of paper in a photo. It was trained for this app.
+
+It starts from MobileNetV2 (0.75) with the ImageNet weights published with Keras
+(Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0).
+
+Training material:
+- Sheets of paper: pages made for this purpose, set in standard free system fonts
+- Surroundings and photos on the pages: Open Images V7 (images listed as CC BY 2.0, https://creativecommons.org/licenses/by/2.0/)
+- Hands: cut out of Open Images V7 photos with the MediaPipe selfie multiclass model by Google (Apache License 2.0)
+- Documents on a desk: SmartDoc 2015, challenge 1 (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)
+
+None of this material is contained in the file.

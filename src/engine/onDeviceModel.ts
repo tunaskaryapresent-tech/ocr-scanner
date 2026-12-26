@@ -1,4 +1,3 @@
-import { downloadMlFile, downloadNeuralDocumentDetector } from './neuralDocumentDetector';
 import type { ModelReply, ModelRequest } from './onDeviceModel.worker';
 
 export interface ModelOutput {
@@ -45,6 +44,76 @@ function startWorker(): Worker {
   return worker;
 }
 
+function getMlAssetBaseUrl(): string {
+  // `self` is the window on the page and the worker in a background worker
+  if (self.location?.origin && self.location.origin !== 'null') {
+    return `${self.location.origin}/ml-scanner/`;
+  }
+  return '/ml-scanner/';
+}
+
+const wait = (ms: number) => new Promise<void>((resolve) => self.setTimeout(resolve, ms));
+
+/** Downloads a file completely, trying again when the connection drops or stalls */
+async function downloadMlFile(name: string): Promise<ArrayBuffer> {
+  for (let attempt = 1; ; attempt++) {
+    const stalled = new AbortController();
+    let timer = 0;
+    // Slow is fine, as long as something keeps coming in
+    const alive = () => {
+      self.clearTimeout(timer);
+      timer = self.setTimeout(() => stalled.abort(), 30000);
+    };
+    try {
+      alive();
+      const res = await fetch(`${getMlAssetBaseUrl()}${name}`, { signal: stalled.signal });
+      if (!res.ok || !res.body) throw new Error(`${name}: HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const chunks: BlobPart[] = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        alive();
+      }
+      return await new Blob(chunks).arrayBuffer();
+    } catch (err) {
+      if (attempt >= 4 || !navigator.onLine) throw err;
+      await wait(500 * 2 ** attempt);
+    } finally {
+      self.clearTimeout(timer);
+    }
+  }
+}
+
+interface Runtime {
+  wasmUrl: string;
+  runtimeUrl: string;
+}
+
+let runtimePromise: Promise<Runtime> | null = null;
+
+/**
+ * Downloads what runs the models (1.5 MB). It is handed over from memory, because it stays broken until the page
+ * is reloaded once it fails to download a file by itself.
+ */
+export function downloadModelRuntime(): Promise<Runtime> {
+  runtimePromise ??= Promise.all([
+    downloadMlFile('ort-wasm-simd-threaded.wasm'),
+    downloadMlFile('ort-wasm-simd-threaded.mjs'),
+  ])
+    .then(([wasm, runtime]) => ({
+      wasmUrl: URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })),
+      runtimeUrl: URL.createObjectURL(new Blob([runtime], { type: 'text/javascript' })),
+    }))
+    .catch((err) => {
+      // The next photo tries again
+      runtimePromise = null;
+      throw err;
+    });
+  return runtimePromise;
+}
+
 /** Downloads a model from public/ml-scanner/ without starting it. A failed download is tried again next time. */
 export function downloadModel(file: string): Promise<ArrayBuffer> {
   let bytes = downloads.get(file);
@@ -79,7 +148,7 @@ export function canvasToPlanes(canvas: HTMLCanvasElement, scale: number, shift: 
  * used afterwards. Files are cached for good, so a changed model needs a new file name.
  */
 export async function runModel(file: string, input: Float32Array, dims: number[]): Promise<ModelOutput> {
-  const [bytes, runtime] = await Promise.all([downloadModel(file), downloadNeuralDocumentDetector()]);
+  const [bytes, runtime] = await Promise.all([downloadModel(file), downloadModelRuntime()]);
   return new Promise((resolve, reject) => {
     const target = startWorker();
     const id = nextId++;
