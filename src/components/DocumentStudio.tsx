@@ -111,8 +111,8 @@ export function DocumentStudio({
   onOpenShare,
 }: DocumentStudioProps) {
   const addFileRef = useRef<HTMLInputElement | null>(null);
-  const [showFilters, setShowFilters] = useState(true);
-  const [showEraserBar, setShowEraserBar] = useState(false);
+  /** Choices shown above the tools on a phone */
+  const [openChoices, setOpenChoices] = useState<'filter' | 'eraser' | null>('filter');
   const [isEditingPdf, setIsEditingPdf] = useState(false);
   const [isCropping, setIsCropping] = useState(false);
   useBackButton(isCropping, () => setIsCropping(false));
@@ -243,26 +243,10 @@ export function DocumentStudio({
               className="kd-mini-pill"
               onClick={() => addFileRef.current?.click()}
               title="Impor foto tambahan dari galeri"
+              aria-label="Tambah halaman dari galeri"
             >
               <ImagePlus size={13} />
-              <span>Galeri</span>
-            </button>
-
-            <button
-              type="button"
-              className={`kd-mini-pill ${activeEraser !== 'off' || isBrushed || showEraserBar ? 'active' : ''}`}
-              onClick={() => {
-                if (!isPro) {
-                  onRequirePro(ERASER_PRO_REASON);
-                  return;
-                }
-                setShowEraserBar((v) => !v);
-              }}
-              title="Hapus coretan pulpen & pensil dari soal/formulir (Exam Eraser)"
-            >
-              <Eraser size={13} />
-              <span>Hapus Coretan</span>
-              {!isPro && <em className="kd-mini-pro-tag">PRO</em>}
+              <span className="kd-wide-only">Galeri</span>
             </button>
 
             {(activePage.options.mesh || activePage.options.cover) && (
@@ -291,7 +275,7 @@ export function DocumentStudio({
               >
                 <ZoomOut size={13} />
               </button>
-              <button type="button" className="kd-zoom-num" onClick={() => setZoom(1)}>
+              <button type="button" className="kd-zoom-num kd-wide-only" onClick={() => setZoom(1)}>
                 {Math.round(zoom * 100)}%
               </button>
               <button
@@ -304,30 +288,6 @@ export function DocumentStudio({
               </button>
             </div>
           </div>
-
-          {showEraserBar && isPro && (
-            <div className="kd-eraser-bar" role="radiogroup" aria-label="Mode Hapus Coretan">
-              {(
-                [
-                  ['off', 'Normal'],
-                  ['color_pen', 'Pulpen Warna'],
-                  ['all_marks', 'Semua Coretan'],
-                ] as [HandwritingEraserMode, string][]
-              ).map(([mode, label]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  role="radio"
-                  aria-checked={activeEraser === mode}
-                  className={`kd-eraser-chip ${activeEraser === mode ? 'active' : ''}`}
-                  onClick={() => handleSelectEraserMode(mode)}
-                >
-                  {label}
-                </button>
-              ))}
-              <BrushChip isActive={isBrushed} onClick={handleOpenBrush} />
-            </div>
-          )}
 
           <div className="kd-canvas-stage">
             <PdfAnnotationCanvas
@@ -524,7 +484,31 @@ export function DocumentStudio({
 
       {/* Mobile Bottom White Control Panel (Exact match to KlikDo "Edit" mockup!) */}
       <div className="kd-edit-bottom-panel">
-        {showFilters && (
+        {openChoices === 'eraser' && isPro && (
+          <div className="kd-eraser-bar" role="radiogroup" aria-label="Mode Hapus Coretan">
+            {(
+              [
+                ['off', 'Normal'],
+                ['color_pen', 'Pulpen Warna'],
+                ['all_marks', 'Semua Coretan'],
+              ] as [HandwritingEraserMode, string][]
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={activeEraser === mode}
+                className={`kd-eraser-chip ${activeEraser === mode ? 'active' : ''}`}
+                onClick={() => handleSelectEraserMode(mode)}
+              >
+                {label}
+              </button>
+            ))}
+            <BrushChip isActive={isBrushed} onClick={handleOpenBrush} />
+          </div>
+        )}
+
+        {openChoices === 'filter' && (
           <div className="kd-mobile-filters" role="radiogroup" aria-label="Pilih filter">
             {FILTER_OPTIONS.map((f) => {
               const active = activePage.options.filter === f.value;
@@ -550,7 +534,7 @@ export function DocumentStudio({
           </div>
         )}
 
-        {/* 5 Clean Tools matching KlikDo: Crop | Filter | Rotate | Edit PDF | Hapus */}
+        {/* Crop | Filter | Coretan | Rotate | Edit PDF | Hapus */}
         <div className="kd-edit-tool-row">
           <button
             type="button"
@@ -566,11 +550,28 @@ export function DocumentStudio({
 
           <button
             type="button"
-            className={`kd-edit-tool-btn ${showFilters ? 'active' : ''}`}
-            onClick={() => setShowFilters((v) => !v)}
+            className={`kd-edit-tool-btn ${openChoices === 'filter' ? 'active' : ''}`}
+            onClick={() => setOpenChoices((v) => (v === 'filter' ? null : 'filter'))}
           >
             <Sparkles size={20} />
             <span>Filter</span>
+          </button>
+
+          <button
+            type="button"
+            className={`kd-edit-tool-btn ${openChoices === 'eraser' ? 'active' : ''}`}
+            aria-label="Hapus Coretan"
+            onClick={() => {
+              if (!isPro) {
+                onRequirePro(ERASER_PRO_REASON);
+                return;
+              }
+              setOpenChoices((v) => (v === 'eraser' ? null : 'eraser'));
+            }}
+          >
+            <Eraser size={20} />
+            <span>Coretan</span>
+            {!isPro && <em className="kd-mini-pro-tag">PRO</em>}
           </button>
 
           <button

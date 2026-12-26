@@ -1686,13 +1686,17 @@ button:active:not(:disabled) {
   color: var(--text) !important;
 }
 
-/* On short screens the tools stay on one scrolling row, so the page keeps its space */
-@media (max-height: 700px) and (max-width: 959px) {
+/* On a phone these stay on one row, so the page keeps its space */
+@media (max-width: 959px) {
   .kd-stage-bar {
     flex-wrap: nowrap;
-    justify-content: flex-start;
+    justify-content: safe center;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  .kd-stage-bar .kd-wide-only {
+    display: none;
   }
 }
 
@@ -2097,11 +2101,12 @@ button:active:not(:disabled) {
 
 .kd-edit-tool-row {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 0.2rem;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.1rem;
 }
 
 .kd-edit-tool-btn {
+  position: relative;
   border: none;
   background: transparent;
   color: var(--text-muted);
@@ -2116,6 +2121,13 @@ button:active:not(:disabled) {
   cursor: pointer;
   text-align: center;
   line-height: 1.25;
+}
+
+.kd-edit-tool-btn .kd-mini-pro-tag {
+  position: absolute;
+  top: -0.4rem;
+  right: -0.3rem;
+  padding: 0 0.26rem;
 }
 
 .kd-edit-tool-btn.active {
@@ -4906,7 +4918,21 @@ button:active:not(:disabled) {
   flex-wrap: wrap;
 }
 
-/* All four choices fit on one line of a phone */
+/* In the panel of a phone the choices stay on one line, as tall as the row of filters they replace */
+.kd-edit-bottom-panel .kd-eraser-bar {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-height: 44px;
+  padding: 0;
+}
+
+.kd-edit-bottom-panel .kd-eraser-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .kd-eraser-bar .kd-eraser-chip {
   padding: 0.25rem 0.42rem;
 }
