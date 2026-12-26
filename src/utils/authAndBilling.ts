@@ -21,11 +21,13 @@ export interface AccountMeResponse {
   driveBackupReady?: boolean;
 }
 
-export interface QrisOrderData {
+export interface PaymentOrder {
   orderId: string;
   plan: OrderPlanType;
   amount: number;
   days: number;
+  /** Payment page to open (Mayar); without it the order is paid by scanning the QR code */
+  checkoutUrl?: string | null;
   qrUrl: string | null;
   qrString: string | null;
   expiresAt: string;
@@ -88,6 +90,7 @@ export interface AdminOverviewData {
   users: AdminUserItem[];
   transactions: AdminTransactionItem[];
   system: {
+    mayarConfigured: boolean;
     midtransMode: 'production' | 'sandbox';
     midtransConfigured: boolean;
     webhookUrl: string;
@@ -150,14 +153,14 @@ export async function fetchPaymentReady(): Promise<boolean> {
   }
 }
 
-export async function createMidtransQrisOrder(plan: OrderPlanType): Promise<QrisOrderData> {
-  return apiRequest<QrisOrderData>('/api/midtrans/create-qris', {
+export async function createPaymentOrder(plan: OrderPlanType): Promise<PaymentOrder> {
+  return apiRequest<PaymentOrder>('/api/midtrans/create-qris', {
     method: 'POST',
-    body: JSON.stringify({ plan }),
+    body: JSON.stringify({ plan, checkout: true }),
   });
 }
 
-export async function checkMidtransOrderStatus(orderId: string): Promise<QrisStatusResponse> {
+export async function checkPaymentStatus(orderId: string): Promise<QrisStatusResponse> {
   return apiRequest<QrisStatusResponse>(
     `/api/midtrans/status?order_id=${encodeURIComponent(orderId)}`,
     { method: 'GET' },

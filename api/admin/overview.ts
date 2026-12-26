@@ -1,3 +1,4 @@
+import { isMayarConfigured } from '../_lib/mayar.js';
 import {
   computeEffectivePlan,
   isMidtransProduction,
@@ -174,6 +175,7 @@ export async function GET(req: Request): Promise<Response> {
         createdAt: t.created_at,
       })),
       system: {
+        mayarConfigured: isMayarConfigured(),
         midtransMode: isMidtransProduction() ? 'production' : 'sandbox',
         midtransConfigured: Boolean((process.env.MIDTRANS_SERVER_KEY || '').trim()),
         webhookUrl: `${origin}/api/midtrans/webhook`,

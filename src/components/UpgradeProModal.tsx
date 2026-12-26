@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   Infinity as InfinityIcon,
   Loader2,
@@ -19,10 +20,10 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  checkMidtransOrderStatus,
-  createMidtransQrisOrder,
+  checkPaymentStatus,
+  createPaymentOrder,
   type KlikDoAuthUser,
-  type QrisOrderData,
+  type PaymentOrder,
 } from '../utils/authAndBilling';
 import {
   FREE_MONTHLY_LIMIT,
@@ -100,7 +101,7 @@ export function UpgradeProModal({
   const [tier, setTier] = useState<PlanTier>(initialTier);
   const [creatingQr, setCreatingQr] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
-  const [activeOrder, setActiveOrder] = useState<QrisOrderData | null>(null);
+  const [activeOrder, setActiveOrder] = useState<PaymentOrder | null>(null);
   const [orderStatus, setOrderStatus] = useState<'idle' | 'pending' | 'paid' | 'expired' | 'failed'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -125,12 +126,12 @@ export function UpgradeProModal({
     async (orderId: string, manual = false) => {
       if (manual) setCheckingStatus(true);
       try {
-        const res = await checkMidtransOrderStatus(orderId);
+        const res = await checkPaymentStatus(orderId);
         if (res.status === 'paid') {
           setOrderStatus('paid');
           onLicenseActivated(res.license);
           onNotify(
-            `Pembayaran QRIS diterima! KlikDo ${formatOrderLabel(res.plan)} aktif otomatis.`,
+            `Pembayaran diterima! KlikDo ${formatOrderLabel(res.plan)} aktif otomatis.`,
             'KlikDo Pro Aktif Otomatis',
           );
         } else if (res.status === 'expired' || res.status === 'cancelled') {
@@ -138,11 +139,11 @@ export function UpgradeProModal({
         } else if (res.status === 'failed') {
           setOrderStatus('failed');
         } else if (manual) {
-          onNotify('Pembayaran belum terdeteksi. Scan QRIS lalu coba cek kembali.');
+          onNotify('Pembayaran belum terdeteksi. Selesaikan pembayaran lalu coba cek kembali.');
         }
       } catch (err) {
         if (manual) {
-          setErrorMsg(err instanceof Error ? err.message : 'Gagal memeriksa status QRIS.');
+          setErrorMsg(err instanceof Error ? err.message : 'Gagal memeriksa status pembayaran.');
         }
       } finally {
         if (manual) setCheckingStatus(false);
@@ -151,7 +152,7 @@ export function UpgradeProModal({
     [onLicenseActivated, onNotify],
   );
 
-  // Automatic 3-second polling + 1-second countdown while QRIS is pending
+  // Automatic polling + 1-second countdown while the payment is pending
   useEffect(() => {
     if (!isOpen || !activeOrder || orderStatus !== 'pending') return;
 
@@ -161,7 +162,7 @@ export function UpgradeProModal({
 
     const pollTimer = window.setInterval(() => {
       void pollStatus(activeOrder.orderId, false);
-    }, 3500);
+    }, activeOrder.checkoutUrl ? 6000 : 3500);
 
     return () => {
       window.clearInterval(tickTimer);
@@ -181,7 +182,7 @@ export function UpgradeProModal({
     setErrorMsg(null);
     setCreatingQr(true);
     try {
-      const order = await createMidtransQrisOrder(
+      const order = await createPaymentOrder(
         isWindowsTier ? `windows_${selectedPlan}` : selectedPlan,
       );
       setActiveOrder(order);
@@ -191,7 +192,7 @@ export function UpgradeProModal({
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Gagal membuat kode QRIS Midtrans. Coba lagi sebentar.',
+          : 'Gagal membuat pembayaran. Coba lagi sebentar.',
       );
     } finally {
       setCreatingQr(false);
@@ -203,7 +204,7 @@ export function UpgradeProModal({
       className="cs-sheet-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Upgrade KlikDo Pro via QRIS Midtrans"
+      aria-label="Upgrade KlikDo Pro"
     >
       <div className="cs-sheet kd-pro-modal">
         <div className="cs-sheet-handle" aria-hidden="true" />
@@ -242,7 +243,7 @@ export function UpgradeProModal({
               <div className="kd-qris-success-icon">
                 <CheckCircle2 size={44} />
               </div>
-              <h4>Pembayaran QRIS Berhasil!</h4>
+              <h4>Pembayaran Berhasil!</h4>
               <p>
                 <strong>
                   KlikDo {formatOrderLabel(activeOrder.plan)} ({activeOrder.days} Hari)
@@ -267,17 +268,19 @@ export function UpgradeProModal({
               </button>
             </div>
           ) : activeOrder ? (
-            /* Live Midtrans QRIS Payment Screen */
+            /* Waiting for payment: a payment page to open, or a QRIS code to scan */
             <div className="kd-qris-box">
               <div className="kd-qris-head">
                 <div className="kd-qris-head-left">
-                  <span className="kd-qris-badge">QRIS OTOMATIS</span>
+                  <span className="kd-qris-badge">AKTIF OTOMATIS</span>
                   {activeOrder.isSandbox && <span className="kd-qris-sandbox">SANDBOX</span>}
                 </div>
-                <span className="kd-qris-timer">
-                  <Clock size={13} />
-                  {formatCountdown(activeOrder.expiresAt, nowMs)}
-                </span>
+                {!activeOrder.checkoutUrl && (
+                  <span className="kd-qris-timer">
+                    <Clock size={13} />
+                    {formatCountdown(activeOrder.expiresAt, nowMs)}
+                  </span>
+                )}
               </div>
 
               <div className="kd-qris-amount-row">
@@ -294,9 +297,9 @@ export function UpgradeProModal({
                 <div className="kd-qris-expired">
                   <AlertCircle size={28} />
                   <strong>
-                    {orderStatus === 'expired' ? 'QRIS Kedaluwarsa' : 'Pembayaran Gagal'}
+                    {orderStatus === 'expired' ? 'Pembayaran Kedaluwarsa' : 'Pembayaran Gagal'}
                   </strong>
-                  <p>Buat kode QRIS baru untuk melanjutkan aktivasi KlikDo Pro otomatis.</p>
+                  <p>Buat pembayaran baru untuk melanjutkan aktivasi KlikDo Pro otomatis.</p>
                   <button
                     type="button"
                     className="kd-save-primary-btn"
@@ -305,29 +308,49 @@ export function UpgradeProModal({
                       setOrderStatus('idle');
                     }}
                   >
-                    Buat QRIS Baru
+                    Buat Pembayaran Baru
                   </button>
                 </div>
               ) : (
                 <>
-                  <div className="kd-qris-img-wrap">
-                    {activeOrder.qrUrl ? (
-                      <img
-                        src={activeOrder.qrUrl}
-                        alt="Kode QRIS Midtrans KlikDo Pro"
-                        className="kd-qris-img"
-                      />
-                    ) : (
-                      <div className="kd-qris-fallback">
-                        <QrCode size={64} />
-                        <span>QR Code sedang disiapkan...</span>
+                  {activeOrder.checkoutUrl ? (
+                    <>
+                      <a
+                        href={activeOrder.checkoutUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="kd-save-primary-btn kd-pay-link"
+                      >
+                        <ExternalLink size={17} />
+                        <span>Buka Halaman Pembayaran</span>
+                      </a>
+                      <p className="kd-qris-hint">
+                        Selesaikan pembayaran di halaman Mayar yang terbuka, lalu kembali ke KlikDo. Pro
+                        langsung aktif otomatis di akun ini.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="kd-qris-img-wrap">
+                        {activeOrder.qrUrl ? (
+                          <img
+                            src={activeOrder.qrUrl}
+                            alt="Kode QRIS Midtrans KlikDo Pro"
+                            className="kd-qris-img"
+                          />
+                        ) : (
+                          <div className="kd-qris-fallback">
+                            <QrCode size={64} />
+                            <span>QR Code sedang disiapkan...</span>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
 
-                  <p className="kd-qris-hint">
-                    Scan dengan <strong>GoPay, DANA, OVO, ShopeePay, SeaBank, BCA, BRI, Mandiri</strong>, atau semua aplikasi berlogo QRIS. Pro langsung aktif otomatis setelah pembayaran berhasil.
-                  </p>
+                      <p className="kd-qris-hint">
+                        Scan dengan <strong>GoPay, DANA, OVO, ShopeePay, SeaBank, BCA, BRI, Mandiri</strong>, atau semua aplikasi berlogo QRIS. Pro langsung aktif otomatis setelah pembayaran berhasil.
+                      </p>
+                    </>
+                  )}
 
                   <div className="kd-qris-live-pill">
                     <Loader2 size={14} className="kd-spin" />
@@ -484,11 +507,11 @@ export function UpgradeProModal({
                 <div className="kd-pay-card">
                   <div className="kd-pay-header">
                     <QrCode size={16} />
-                    <strong>Pembayaran QRIS Midtrans</strong>
+                    <strong>Pembayaran</strong>
                     <span className="kd-pay-nominal">{formatRupiah(selectedPrice)}</span>
                   </div>
                   <p className="kd-qris-setup-note">
-                    Integrasi Supabase & Midtrans siap diaktifkan. Isi Environment Variables di Vercel (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `MIDTRANS_SERVER_KEY`) untuk mengaktifkan pembayaran QRIS otomatis.
+                    Integrasi Supabase & pembayaran siap diaktifkan. Isi Environment Variables di Vercel (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `MAYAR_API_KEY`) untuk mengaktifkan pembayaran otomatis.
                   </p>
                 </div>
               ) : !authUser ? (
@@ -499,7 +522,7 @@ export function UpgradeProModal({
                     <span className="kd-pay-nominal">{formatRupiah(selectedPrice)}</span>
                   </div>
                   <p className="kd-qris-setup-note">
-                    Masuk dengan akun Google agar paket {planName} langsung aktif otomatis setelah scan QRIS dan tersinkron di Web maupun APK Android.
+                    Masuk dengan akun Google agar paket {planName} langsung aktif otomatis setelah pembayaran dan tersinkron di Web maupun APK Android.
                   </p>
                   <button
                     type="button"
@@ -538,12 +561,12 @@ export function UpgradeProModal({
                     )}
                     <span>
                       {creatingQr
-                        ? 'Membuat Kode QRIS...'
-                        : `Bayar QRIS Sekarang • ${formatRupiah(selectedPrice)}`}
+                        ? 'Menyiapkan Pembayaran...'
+                        : `Bayar Sekarang • ${formatRupiah(selectedPrice)}`}
                     </span>
                   </button>
                   <p className="kd-qris-subnote">
-                    Pembayaran diproses aman oleh Midtrans QRIS. Pro langsung aktif otomatis tanpa kode aktivasi.
+                    Pro langsung aktif otomatis tanpa kode aktivasi.
                   </p>
                 </div>
               )}

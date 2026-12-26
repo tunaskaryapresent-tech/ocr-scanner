@@ -5068,6 +5068,10 @@ button:active:not(:disabled) {
   font-size: 0.78rem;
 }
 
+.kd-pay-link {
+  text-decoration: none;
+}
+
 .kd-qris-hint {
   margin: 0;
   font-size: 0.76rem;
