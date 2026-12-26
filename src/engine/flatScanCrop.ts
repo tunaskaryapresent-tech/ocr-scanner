@@ -1,4 +1,5 @@
 import type { DocumentQuad } from '../types/ocr';
+import { createCanvas, photoSize, type PhotoSource } from './canvas';
 
 const CHECK_SIZE = 500;
 /** Share of the page size around the crop where shadows and paper edges are expected */
@@ -10,13 +11,12 @@ const DARK = 70;
 const DARK_SHARE = 0.85;
 const MAX_BORDER = 0.35;
 
-function readLuminance(img: HTMLImageElement) {
-  const scale = Math.min(1, CHECK_SIZE / Math.max(img.naturalWidth, img.naturalHeight));
-  const width = Math.max(1, Math.round(img.naturalWidth * scale));
-  const height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+function readLuminance(img: PhotoSource) {
+  const size = photoSize(img);
+  const scale = Math.min(1, CHECK_SIZE / Math.max(size.width, size.height));
+  const width = Math.max(1, Math.round(size.width * scale));
+  const height = Math.max(1, Math.round(size.height * scale));
+  const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.imageSmoothingQuality = 'high';
@@ -34,7 +34,7 @@ function readLuminance(img: HTMLImageElement) {
  * empty background is cut off, such as around an ID card or a black border. It is wrong when text
  * would be cut off, which happens when a photo printed on the page is taken for the document.
  */
-export function cropLosesContent(img: HTMLImageElement, quad: DocumentQuad): boolean {
+export function cropLosesContent(img: PhotoSource, quad: DocumentQuad): boolean {
   const page = readLuminance(img);
   if (!page) return false;
   const { width, height, luminance } = page;
@@ -74,7 +74,7 @@ export function cropLosesContent(img: HTMLImageElement, quad: DocumentQuad): boo
  * Many feeders scan against a black plate, which shows as black bars beside paper smaller than the
  * chosen size. Returns the paper without those bars, or null if there are none.
  */
-export function cropDarkBorder(img: HTMLImageElement): DocumentQuad | null {
+export function cropDarkBorder(img: PhotoSource): DocumentQuad | null {
   const page = readLuminance(img);
   if (!page) return null;
   const { width, height, luminance } = page;

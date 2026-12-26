@@ -72,8 +72,8 @@ export function BrushEraserOverlay({ page, onApply, onCancel }: BrushEraserOverl
     // The pause lets the screen open before the page is worked out
     const timer = window.setTimeout(async () => {
       await prepareEraser(page.image, page.options);
+      const clean = await renderDocumentCanvas(page.image, { ...page.options, brush: undefined }, WORK_SIZE);
       if (cancelled || !traceRef.current) return;
-      const clean = renderDocumentCanvas(page.image, { ...page.options, brush: undefined }, WORK_SIZE);
       cleanRef.current = clean;
       traceRef.current.width = clean.width;
       traceRef.current.height = clean.height;

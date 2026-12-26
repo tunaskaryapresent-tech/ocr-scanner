@@ -1,4 +1,5 @@
 import { runModel } from './onDeviceModel';
+import { createCanvas } from './canvas';
 
 /**
  * Tells handwriting and print apart, pixel by pixel. Both are answered separately, because a pen stroke
@@ -26,15 +27,11 @@ function drawScaled(source: HTMLCanvasElement, w: number, h: number): ImageData 
   let from = source;
   // Halving first keeps thin strokes that a single large step would skip
   while (from.width > w * 2) {
-    const half = document.createElement('canvas');
-    half.width = Math.ceil(from.width / 2);
-    half.height = Math.ceil(from.height / 2);
+    const half = createCanvas(Math.ceil(from.width / 2), Math.ceil(from.height / 2));
     half.getContext('2d')?.drawImage(from, 0, 0, half.width, half.height);
     from = half;
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Canvas 2D is not available');
   ctx.imageSmoothingQuality = 'high';

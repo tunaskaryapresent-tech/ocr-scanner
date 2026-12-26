@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Eye, Maximize2, Sparkles, X } from 'lucide-react';
-import { FULL_QUAD, type DocumentQuad, type ScannedPage } from '../types/ocr';
-import { detectDocumentQuadAsync, renderRotatedCanvas } from '../utils/documentScanner';
-import { warpPerspectiveCanvas } from '../engine/perspectiveCorrection';
-import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
+import { FULL_QUAD, type DocumentQuad, type FilterMode, type ScannedPage } from '../types/ocr';
+import { detectDocumentQuadAsync, renderDocumentCanvas } from '../utils/documentScanner';
+import { rotatedSize } from '../engine/perspectiveCorrection';
 
 interface CropEditorOverlayProps {
   page: Pick<ScannedPage, 'image' | 'options'>;
   onApply: (quad: DocumentQuad) => void;
   onCancel: () => void;
 }
+
+/** Size at which the photo and the preview are shown */
+const VIEW_SIZE = 1200;
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -35,20 +37,33 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
         ] as DocumentQuad),
   );
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [isPreviewing, setIsPreviewing] = useState(false);
   const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
   const [isAutoDetecting, setIsAutoDetecting] = useState(false);
 
+  const draw = (corners: DocumentQuad, filter: FilterMode) =>
+    renderDocumentCanvas(
+      page.image,
+      { filter, contrast: 0, sharpness: 0, rotation: page.options.rotation, quad: corners },
+      VIEW_SIZE,
+    );
+
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rotated = renderRotatedCanvas(page.image, page.options.rotation, 1200);
-    canvas.width = rotated.width;
-    canvas.height = rotated.height;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.drawImage(rotated, 0, 0);
-    }
-  }, [page.image, page.options.rotation]);
+    if (!canvas || isPreviewing) return;
+    let cancelled = false;
+    // The corners are in place at once, the photo follows as soon as it is drawn
+    const { width, height } = rotatedSize(page.image, page.options.rotation, VIEW_SIZE);
+    canvas.width = width;
+    canvas.height = height;
+    void draw(FULL_QUAD, 'none').then((photo) => {
+      if (!cancelled) canvas.getContext('2d')?.drawImage(photo, 0, 0);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.image, page.options.rotation, isPreviewing]);
 
   // Draw magnified precision loupe whenever user drags a corner handle
   useEffect(() => {
@@ -90,30 +105,25 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
     lCtx.stroke();
   }, [draggingIdx, quad]);
 
-  // Refresh live perspective preview whenever user turns preview on or adjusts corners
+  // Draws the perspective preview when it is turned on, and again when the corners change meanwhile
   useEffect(() => {
-    if (!livePreviewUrl) return;
-    const src = canvasRef.current;
-    if (!src) return;
-    try {
-      const warped = applyScannerFilterToCanvas(warpPerspectiveCanvas(src, quad), page.options.filter);
-      setLivePreviewUrl(warped.toDataURL('image/jpeg', 0.82));
-    } catch {
-      // ignore
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quad]);
-
-  const toggleLivePreview = () => {
-    if (livePreviewUrl) {
+    if (!isPreviewing) {
       setLivePreviewUrl(null);
       return;
     }
-    const src = canvasRef.current;
-    if (!src) return;
-    const warped = applyScannerFilterToCanvas(warpPerspectiveCanvas(src, quad), page.options.filter);
-    setLivePreviewUrl(warped.toDataURL('image/jpeg', 0.84));
-  };
+    let cancelled = false;
+    draw(quad, page.options.filter)
+      .then((preview) => {
+        if (!cancelled) setLivePreviewUrl(preview.toDataURL('image/jpeg', 0.84));
+      })
+      .catch(() => {
+        if (!cancelled) setIsPreviewing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quad, isPreviewing]);
 
   const updatePointFromEvent = (idx: number, clientX: number, clientY: number) => {
     const stage = stageRef.current;
@@ -178,7 +188,7 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
           </div>
         )}
 
-        {livePreviewUrl ? (
+        {isPreviewing && livePreviewUrl ? (
           <div className="kd-crop-live-preview">
             <img src={livePreviewUrl} alt="Preview hasil crop" />
           </div>
@@ -245,9 +255,9 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
           <Sparkles size={15} />
           <span>{isAutoDetecting ? 'AI...' : 'Auto'}</span>
         </button>
-        <button type="button" className="kd-crop-foot-btn" onClick={toggleLivePreview}>
+        <button type="button" className="kd-crop-foot-btn" onClick={() => setIsPreviewing((v) => !v)}>
           <Eye size={15} />
-          <span>{livePreviewUrl ? 'Edit' : 'Preview'}</span>
+          <span>{isPreviewing ? 'Edit' : 'Preview'}</span>
         </button>
         <button type="button" className="kd-crop-foot-btn" onClick={handleFull}>
           <Maximize2 size={15} />

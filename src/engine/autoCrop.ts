@@ -12,6 +12,7 @@ import {
 import { fitPaperEdges } from './paperEdgeFit';
 import { trimToPaper } from './paperTrim';
 import { straightenQuad } from './straightenPage';
+import type { PhotoSource } from './canvas';
 
 export { downloadNeuralDocumentDetector, prewarmNeuralDocumentDetector };
 
@@ -94,7 +95,7 @@ function paperFillsPhoto(photo: HTMLCanvasElement, quad: DocumentQuad): boolean 
  * can put corners outside the photo.
  */
 export async function detectDocumentCornersAsync(
-  img: HTMLImageElement,
+  img: PhotoSource,
   rotation: 0 | 90 | 180 | 270 = 0,
 ): Promise<AutoDetectResult> {
   const wholePhoto: AutoDetectResult = { quad: FULL_QUAD, detected: false, confidence: 0 };
@@ -147,7 +148,7 @@ export async function detectDocumentCornersAsync(
  * returned.
  */
 export function autoCropDocumentCanvas(
-  img: HTMLImageElement,
+  img: PhotoSource,
   rotation: 0 | 90 | 180 | 270 = 0,
   quad: DocumentQuad | null = null,
   maxDimension = 2600,

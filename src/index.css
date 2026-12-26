@@ -1820,6 +1820,17 @@ button:active:not(:disabled) {
   height: auto;
 }
 
+/* Before the first drawing its size is not known yet */
+.cs-paper-canvas.is-empty {
+  visibility: hidden;
+}
+
+/* Only when a slow phone needs a moment */
+.cs-paper-canvas.is-drawing {
+  opacity: 0.55;
+  transition: opacity 0.2s 0.3s;
+}
+
 /* Leaves room for the edit toolbar above the page */
 .cs-paper-stage.is-editing .cs-paper-canvas {
   max-height: calc(max(240px, 100dvh - 450px) * var(--kd-zoom, 1));

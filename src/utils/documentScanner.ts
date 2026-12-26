@@ -1,40 +1,48 @@
-import {
-  type DocumentQuad,
-  type FilterMode,
-  type PreprocessOptions,
-} from '../types/ocr';
-import {
-  autoCropDocumentCanvas,
-  detectDocumentCornersAsync,
-  downloadNeuralDocumentDetector,
-  prewarmNeuralDocumentDetector,
-} from '../engine/autoCrop';
-import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
-import { eraseBrushStroke } from '../engine/brushEraser';
-import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
-import { computeHandwritingMap, type HandwritingMap } from '../engine/handwritingMap';
-import { estimatePaperSurface } from '../engine/paperSurface';
-import { applyScannerFilterToCanvas, bestFilterFor } from '../engine/scannerFilters';
-import { downloadTidyModels, isTidied, renderTidyPage, tidyKey } from '../engine/tidyPage';
+import type { DocumentQuad, FilterMode, PreprocessOptions } from '../types/ocr';
+import type { AutoDetectResult } from '../engine/autoCrop';
+import type { HandwritingMap } from '../engine/handwritingMap';
+import type { CardColorMode } from '../engine/idCardSheet';
+import { downloadPageJobFiles, prewarmPageJobs, runPageJob } from '../engine/pageJobRunner';
+import type { FoundHandwriting, PageShape } from '../engine/pageRender';
+import { tidyKey, type TidyResult } from '../engine/tidyPage';
 
-export { renderRotatedCanvas };
-
-export function prewarmDocumentDetector(): void {
-  void prewarmNeuralDocumentDetector();
-}
+/** Starts the document detector in the background */
+export const prewarmDocumentDetector = prewarmPageJobs;
 
 /** Fetches the files auto crop and the cleaning of pages need, without starting them */
-export function downloadDocumentDetector(): void {
-  downloadNeuralDocumentDetector()
-    .then(downloadTidyModels)
-    .catch(() => undefined);
+export const downloadDocumentDetector = downloadPageJobFiles;
+
+export function detectDocumentQuadAsync(
+  img: HTMLImageElement,
+  rotation: PreprocessOptions['rotation'] = 0,
+): Promise<AutoDetectResult> {
+  return runPageJob('detect', img, rotation);
 }
 
-export async function detectDocumentQuadAsync(
+/** For pages from a scanner or a PDF, where the paper usually fills the picture */
+export function detectFlatScanQuad(img: HTMLImageElement): Promise<AutoDetectResult> {
+  return runPageJob('detectFlatScan', img);
+}
+
+/** Finds how a cropped page is bent and what covers it */
+export function findPageTidy(
   img: HTMLImageElement,
-  rotation: 0 | 90 | 180 | 270 = 0,
-): Promise<{ quad: DocumentQuad; detected: boolean; confidence: number }> {
-  return detectDocumentCornersAsync(img, rotation);
+  { rotation, quad }: Pick<PreprocessOptions, 'rotation' | 'quad'>,
+): Promise<TidyResult> {
+  return runPageJob('tidy', img, { rotation, quad });
+}
+
+export function refineCardOutline(img: HTMLImageElement, quad: DocumentQuad): Promise<DocumentQuad> {
+  return runPageJob('refineCard', img, quad);
+}
+
+/** One side of an ID card as a JPG data URL */
+export function drawCard(
+  img: HTMLImageElement,
+  options: PreprocessOptions,
+  mode: CardColorMode,
+): Promise<string> {
+  return runPageJob('card', img, options, mode);
 }
 
 export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
@@ -45,25 +53,6 @@ export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error('Gagal memuat gambar. Pastikan format file valid.'));
     img.src = src;
   });
-}
-
-type PageShape = Pick<PreprocessOptions, 'rotation' | 'quad' | 'mesh' | 'cover' | 'untidied'>;
-
-/** The page cut out of the photo, flattened and cleaned when needed */
-function cropPage(img: HTMLImageElement, options: PageShape, maxDimension: number): HTMLCanvasElement {
-  if (isTidied(options)) return renderTidyPage(img, options, maxDimension);
-  return autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension).canvas;
-}
-
-/**
- * Perspective-warps & rotates a document without applying any filter (used for cached interactive previews).
- */
-export function renderWarpedDocumentCanvas(
-  img: HTMLImageElement,
-  options: PageShape,
-  maxDimension = 1080,
-): HTMLCanvasElement {
-  return cropPage(img, options, maxDimension);
 }
 
 type EraserState = 'pending' | 'ready' | 'failed';
@@ -78,11 +67,14 @@ interface EraserEntry {
 /** Where the handwriting is on each photo, for the crop and rotation it has now */
 const eraserEntries = new WeakMap<HTMLImageElement, EraserEntry>();
 
-function pageShapeKey(options: PageShape): string {
+/** Differs whenever the outline of a page on its photo does, or its flattening and cleaning */
+export function pageShapeKey(options: PageShape): string {
   const { rotation, quad } = options;
   const corners = quad ? quad.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join('|') : 'full';
   return `${rotation}:${corners}:${tidyKey(options)}`;
 }
+
+const pageKey = (img: HTMLImageElement, options: PageShape) => `${img.src}:${pageShapeKey(options)}`;
 
 function eraserEntry(img: HTMLImageElement, options: PageShape): EraserEntry | null {
   const entry = eraserEntries.get(img);
@@ -109,7 +101,7 @@ export function prepareEraser(img: HTMLImageElement, options: PreprocessOptions)
     map: null,
     done: Promise.resolve(),
   };
-  entry.done = computeHandwritingMap(renderWarpedDocumentCanvas(img, options, 1800)).then(
+  entry.done = runPageJob('handwriting', img, options).then(
     (map) => {
       entry.map = map;
       entry.state = 'ready';
@@ -122,67 +114,68 @@ export function prepareEraser(img: HTMLImageElement, options: PreprocessOptions)
   return entry.done;
 }
 
-/** Takes the handwriting off a cropped page, as far as prepareEraser has found it, and what was brushed away */
-export function erasePageHandwriting(
-  canvas: HTMLCanvasElement,
-  img: HTMLImageElement,
-  options: PreprocessOptions,
-): void {
+/** What prepareEraser has found, or null while the eraser is off or still looking */
+function foundHandwriting(img: HTMLImageElement, options: PreprocessOptions): FoundHandwriting | null {
   const state = eraserStateOf(img, options);
-  if (state !== 'off' && state !== 'pending') {
-    applyHandwritingEraserToCanvas(canvas, options.eraserMode ?? 'off', eraserEntry(img, options)?.map ?? null);
-  }
-  for (const stroke of options.brush ?? []) eraseBrushStroke(canvas, stroke);
+  return state === 'off' || state === 'pending' ? null : { map: eraserEntry(img, options)?.map ?? null };
 }
 
-/** Below this size text is too small to tell from paper grain, so small pictures are filtered larger first */
-const MIN_FILTER_SIZE = 480;
-/** Thin strokes need more detail than that to be erased cleanly */
-const MIN_ERASER_SIZE = 1000;
-
-function shrinkCanvas(source: HTMLCanvasElement, maxSize: number): HTMLCanvasElement {
-  const scale = Math.min(1, maxSize / Math.max(source.width, source.height));
-  const out = document.createElement('canvas');
-  out.width = Math.max(1, Math.round(source.width * scale));
-  out.height = Math.max(1, Math.round(source.height * scale));
-  const ctx = out.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return source;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, 0, 0, out.width, out.height);
-  return out;
-}
-
-/**
- * Full Document Scanner Pipeline (High-Res Perspective Auto-Crop + 6 Modular Scanner Filters).
- */
-export function renderDocumentCanvas(
+/** Draws the finished page: cropped, flattened, cleaned, erased and filtered */
+export async function renderDocumentCanvas(
   img: HTMLImageElement,
   options: PreprocessOptions,
   maxDimension = 2400,
-): HTMLCanvasElement {
-  const erasing = !['off', 'pending'].includes(eraserStateOf(img, options));
-  const minSize = erasing ? MIN_ERASER_SIZE : options.filter !== 'none' ? MIN_FILTER_SIZE : 0;
-  if (maxDimension < minSize) {
-    return shrinkCanvas(renderDocumentCanvas(img, options, minSize), maxDimension);
+): Promise<HTMLCanvasElement> {
+  const page = await runPageJob(
+    'render',
+    img,
+    options,
+    maxDimension,
+    foundHandwriting(img, options),
+    pageKey(img, options),
+  );
+  if (page instanceof HTMLCanvasElement) return page;
+  const canvas = document.createElement('canvas');
+  canvas.width = page.width;
+  canvas.height = page.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Browser tidak mendukung Canvas 2D.');
+  ctx.drawImage(page, 0, 0);
+  page.close();
+  return canvas;
+}
+
+/** Size at which the editor shows a page */
+const EDITOR_SIZE = 1080;
+let editorPage: { options: PreprocessOptions; eraser: string; canvas: Promise<HTMLCanvasElement> } | null = null;
+
+/**
+ * The page as the editor shows it. The last one is remembered, so a page can be drawn before the editor opens.
+ * The canvas is shared: copy it before drawing on it.
+ */
+export function renderEditorPage(
+  img: HTMLImageElement,
+  options: PreprocessOptions,
+): Promise<HTMLCanvasElement> {
+  const eraser = eraserStateOf(img, options);
+  if (editorPage?.options !== options || editorPage.eraser !== eraser) {
+    const page = { options, eraser, canvas: renderDocumentCanvas(img, options, EDITOR_SIZE) };
+    editorPage = page;
+    page.canvas.catch(() => {
+      if (editorPage === page) editorPage = null;
+    });
   }
-  const canvas = cropPage(img, options, maxDimension);
-  // An uncropped page still carries the rotation used to draw it, which would misplace annotations
-  canvas.getContext('2d')?.resetTransform();
-  erasePageHandwriting(canvas, img, options);
-  return applyScannerFilterToCanvas(canvas, options.filter);
+  return editorPage.canvas;
+}
+
+/** Small picture of the finished page for the page strip and the document list */
+export function renderPageThumbnail(img: HTMLImageElement, options: PreprocessOptions): Promise<string> {
+  return runPageJob('thumbnail', img, options, foundHandwriting(img, options), pageKey(img, options));
 }
 
 /** Picks the filter that suits the cropped page best */
-export function chooseBestFilter(
-  img: HTMLImageElement,
-  options: PageShape,
-): FilterMode {
-  const page = renderWarpedDocumentCanvas(img, options, MIN_FILTER_SIZE);
-  const ctx = page.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return 'ai_clean';
-  const { data, width, height } = ctx.getImageData(0, 0, page.width, page.height);
-  return bestFilterFor(estimatePaperSurface(data, width, height), width, height);
+export function chooseBestFilter(img: HTMLImageElement, shape: PageShape): Promise<FilterMode> {
+  return runPageJob('bestFilter', img, shape);
 }
 
 export function createThumbnailDataUrl(sourceCanvas: HTMLCanvasElement, maxSize = 140): string {
@@ -198,10 +191,7 @@ export function createThumbnailDataUrl(sourceCanvas: HTMLCanvasElement, maxSize 
   return thumb.toDataURL('image/jpeg', 0.78);
 }
 
-/**
- * Draws a small preview of every filter. Each one is reported as soon as it is ready, with a pause in
- * between so that the screen keeps responding on slow phones. Stops once isCancelled returns true.
- */
+/** Draws a small preview of every filter. Each one is reported as soon as it is ready. */
 export async function generateFilterPreviews(
   img: HTMLImageElement,
   options: PreprocessOptions,
@@ -209,26 +199,12 @@ export async function generateFilterPreviews(
   isCancelled: () => boolean,
 ): Promise<void> {
   const modes: FilterMode[] = ['ai_clean', 'magic', 'color', 'grayscale', 'bw', 'none'];
-
-  // The perspective is corrected once, then every filter works on a copy
-  const baseWarped = cropPage(img, options, MIN_FILTER_SIZE);
-  const base = baseWarped
-    .getContext('2d', { willReadFrequently: true })
-    ?.getImageData(0, 0, baseWarped.width, baseWarped.height);
-  const surface = base && estimatePaperSurface(base.data, base.width, base.height);
-
   for (const mode of modes) {
+    // One at a time, so that a page the user opens meanwhile does not wait for all of them
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     if (isCancelled()) return;
     try {
-      const clone = document.createElement('canvas');
-      clone.width = baseWarped.width;
-      clone.height = baseWarped.height;
-      const cCtx = clone.getContext('2d', { willReadFrequently: true });
-      if (!cCtx) continue;
-      cCtx.drawImage(baseWarped, 0, 0);
-      applyScannerFilterToCanvas(clone, mode, surface);
-      onReady(mode, shrinkCanvas(clone, 220).toDataURL('image/jpeg', 0.82));
+      onReady(mode, await runPageJob('filterPreview', img, options, mode, pageKey(img, options)));
     } catch {
       // A missing preview does not stop the filter itself from working
     }

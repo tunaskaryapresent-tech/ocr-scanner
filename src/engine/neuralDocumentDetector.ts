@@ -1,4 +1,5 @@
 import type { DocumentQuad, Point2D } from '../types/ocr';
+import { createCanvas } from './canvas';
 
 export interface NeuralGuess {
   /** Rough corners in 0..1 coordinates of the photo, accurate to a few percent */
@@ -8,8 +9,9 @@ export interface NeuralGuess {
 }
 
 function getMlAssetBaseUrl(): string {
-  if (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
-    return `${window.location.origin}/ml-scanner/`;
+  // `self` is the window on the page and the worker in a background worker
+  if (self.location?.origin && self.location.origin !== 'null') {
+    return `${self.location.origin}/ml-scanner/`;
   }
   return '/ml-scanner/';
 }
@@ -21,7 +23,7 @@ interface DetectorFiles {
   runtimeUrl: string;
 }
 
-const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+const wait = (ms: number) => new Promise<void>((resolve) => self.setTimeout(resolve, ms));
 
 /** Downloads a file completely, trying again when the connection drops or stalls */
 export async function downloadMlFile(name: string): Promise<ArrayBuffer> {
@@ -30,8 +32,8 @@ export async function downloadMlFile(name: string): Promise<ArrayBuffer> {
     let timer = 0;
     // Slow is fine, as long as something keeps coming in
     const alive = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => stalled.abort(), 30000);
+      self.clearTimeout(timer);
+      timer = self.setTimeout(() => stalled.abort(), 30000);
     };
     try {
       alive();
@@ -50,7 +52,7 @@ export async function downloadMlFile(name: string): Promise<ArrayBuffer> {
       if (attempt >= 4 || !navigator.onLine) throw err;
       await wait(500 * 2 ** attempt);
     } finally {
-      window.clearTimeout(timer);
+      self.clearTimeout(timer);
     }
   }
 }
@@ -101,12 +103,9 @@ let prewarmPromise: Promise<void> | null = null;
 
 /** Starts the network in the background, so that the first photo does not have to wait for it */
 export function prewarmNeuralDocumentDetector(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.resolve();
   prewarmPromise ??= (async () => {
     try {
-      const tiny = document.createElement('canvas');
-      tiny.width = 64;
-      tiny.height = 64;
+      const tiny = createCanvas(64, 64);
       const ctx = tiny.getContext('2d');
       if (ctx) {
         ctx.fillStyle = '#ffffff';
@@ -133,9 +132,7 @@ async function isNetworkReady(): Promise<boolean> {
  * corners hidden under heavy shadows or dim indoor lighting.
  */
 function buildShadowLiftedCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
-  const out = document.createElement('canvas');
-  out.width = src.width;
-  out.height = src.height;
+  const out = createCanvas(src.width, src.height);
   const ctx = out.getContext('2d', { willReadFrequently: true });
   if (!ctx) return src;
   ctx.drawImage(src, 0, 0);
@@ -184,9 +181,7 @@ export function cutRegion(source: HTMLCanvasElement, region: Region, size: numbe
   const sw = (region.x1 - region.x0) * source.width;
   const sh = (region.y1 - region.y0) * source.height;
   const scale = size / Math.max(sw, sh, 1);
-  const out = document.createElement('canvas');
-  out.width = Math.max(1, Math.round(sw * scale));
-  out.height = Math.max(1, Math.round(sh * scale));
+  const out = createCanvas(Math.max(1, Math.round(sw * scale)), Math.max(1, Math.round(sh * scale)));
   const ctx = out.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Browser tidak mendukung Canvas 2D.');
   ctx.imageSmoothingEnabled = true;

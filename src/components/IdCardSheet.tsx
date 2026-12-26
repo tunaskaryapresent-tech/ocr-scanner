@@ -11,7 +11,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { refineCardQuad } from '../engine/cardEdges';
 import {
   A4_HEIGHT,
   A4_WIDTH,
@@ -21,7 +20,6 @@ import {
   cardPosition,
   croppedRatio,
   isCardRatio,
-  renderCard,
   type CardColorMode,
 } from '../engine/idCardSheet';
 import { rotateQuadClockwise } from '../engine/pageGeometry';
@@ -29,9 +27,11 @@ import { FULL_QUAD, type DocumentQuad, type PreprocessOptions } from '../types/o
 import { useBackButton } from '../utils/backButton';
 import {
   detectDocumentQuadAsync,
+  drawCard,
   flattenTransparentImage,
   loadImageFromSource,
   prewarmDocumentDetector,
+  refineCardOutline,
 } from '../utils/documentScanner';
 import { printCardSheet, printPdfInApp, saveDownloadedBlob, shareFileBlob } from '../utils/fileDownload';
 import { CameraModal } from './CameraModal';
@@ -59,9 +59,6 @@ interface IdCardSheetProps {
 }
 
 const SIDE_NAMES = ['Depan', 'Belakang'] as const;
-
-const drawSide = (image: HTMLImageElement, options: PreprocessOptions, mode: CardColorMode) =>
-  renderCard(image, options, mode).toDataURL('image/jpeg', 0.92);
 
 /** Turns the photo and its corners by quarter turns. */
 function turn(options: PreprocessOptions, quarters: number): PreprocessOptions {
@@ -94,12 +91,12 @@ async function readSide(file: File, source: PhotoSource, mode: CardColorMode): P
       const found = await detectDocumentQuadAsync(image);
       const candidate = { ...whole, quad: found.quad };
       if (found.detected && isCardRatio(croppedRatio(image, candidate), 0.16)) {
-        options = { ...whole, quad: refineCardQuad(image, found.quad) };
+        options = { ...whole, quad: await refineCardOutline(image, found.quad) };
         cropped = true;
       }
     }
     options = cropped ? layDown(image, options) : options;
-    return { image, url, options, cropped, picture: cropped ? drawSide(image, options, mode) : url };
+    return { image, url, options, cropped, picture: cropped ? await drawCard(image, options, mode) : url };
   } catch (err) {
     URL.revokeObjectURL(url);
     throw err;
@@ -146,7 +143,7 @@ export function IdCardSheet({ isOpen, onClose, onNotify }: IdCardSheetProps) {
     });
   };
 
-  /** Shows the working state before a step that blocks the screen for a moment */
+  /** Shows the working state during a slow step */
   const run = async (label: string, work: () => Promise<void> | void, failed: string) => {
     setBusy(label);
     setError(null);
@@ -196,7 +193,8 @@ export function IdCardSheet({ isOpen, onClose, onNotify }: IdCardSheetProps) {
     if (!side) return;
     void run(
       'Merapikan kartu...',
-      () => putSide(index, { ...side, options, cropped: true, picture: drawSide(side.image, options, mode) }),
+      async () =>
+        putSide(index, { ...side, options, cropped: true, picture: await drawCard(side.image, options, mode) }),
       'Gagal merapikan kartu.',
     );
   };
@@ -213,13 +211,14 @@ export function IdCardSheet({ isOpen, onClose, onNotify }: IdCardSheetProps) {
     setMode(next);
     void run(
       'Mengubah warna...',
-      () =>
-        setSides(
-          (prev) =>
-            prev.map((side) =>
-              side?.cropped ? { ...side, picture: drawSide(side.image, side.options, next) } : side,
-            ) as Sides,
-        ),
+      async () => {
+        const changed = await Promise.all(
+          sides.map(async (side) =>
+            side?.cropped ? { ...side, picture: await drawCard(side.image, side.options, next) } : side,
+          ),
+        );
+        setSides(changed as Sides);
+      },
       'Gagal mengubah warna.',
     );
   };
