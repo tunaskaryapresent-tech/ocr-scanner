@@ -248,7 +248,10 @@ internal sealed class MainForm : Form
                     _ = CheckDriversAsync(true);
                     break;
                 case "installDriver":
-                    _ = InstallDriverAsync(Text("id"));
+                    _ = InstallDriverAsync(() => _drivers.InstallAsync(Text("id")));
+                    break;
+                case "installMakerDriver":
+                    _ = InstallDriverAsync(() => _drivers.InstallFromMakerAsync(Text("id"), Text("url")));
                     break;
                 case "scan":
                     _ = ScanAsync(new ScanRequest
@@ -317,15 +320,15 @@ internal sealed class MainForm : Form
         if (await _drivers.CheckAsync(searchAgain) && !_scanners.IsScanning) await FindScannersAsync();
     }
 
-    private async Task InstallDriverAsync(string id)
+    private async Task InstallDriverAsync(Func<Task> install)
     {
-        await _drivers.InstallAsync(id);
+        await install();
         await CheckDriversAsync(false);
     }
 
     private void SendDrivers(IReadOnlyList<MissingDriver> machines)
     {
-        var drivers = machines.Select(m => new { id = m.Id, name = m.Name, state = m.State }).ToArray();
+        var drivers = machines.Select(m => new { id = m.Id, name = m.Name, state = m.State, percent = m.Percent }).ToArray();
         OnUi(() => Send(new { type = "missingDrivers", drivers }));
     }
 

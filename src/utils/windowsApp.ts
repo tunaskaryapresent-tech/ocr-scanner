@@ -34,7 +34,17 @@ export interface MissingDriver {
   id: string;
   name: string;
   /** "available" and "notFound" say whether Windows Update has the driver */
-  state: 'searching' | 'available' | 'notFound' | 'installing' | 'failed' | 'restart';
+  state:
+    | 'searching'
+    | 'available'
+    | 'notFound'
+    | 'installing'
+    | 'downloading'
+    | 'makerInstaller'
+    | 'failed'
+    | 'restart';
+  /** Of the download from the maker */
+  percent: number;
 }
 
 type ToWindows =
@@ -43,6 +53,8 @@ type ToWindows =
   | { type: 'findScannerApps' }
   | { type: 'openScannerApp'; id: string }
   | { type: 'installDriver'; id: string }
+  /** Only for servers that the app knows, see windows/KlikDo/MakerDriver.cs */
+  | { type: 'installMakerDriver'; id: string; url: string }
   | { type: 'chooseFolder' | 'useScanSnapFolder' | 'stopFolder' }
   | { type: 'openUrl'; url: string }
   | ({ type: 'scan' } & MachineScanSettings);

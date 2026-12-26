@@ -18,8 +18,10 @@ internal sealed class MissingDriver
     /// <summary>USB vendor and product, such as 04B8:0142</summary>
     public string Id = "";
     public string Name = "";
-    /// <summary>searching, available, notFound, installing, failed or restart</summary>
+    /// <summary>searching, available, notFound, installing, downloading, makerInstaller, failed or restart</summary>
     public string State = "searching";
+    /// <summary>Of the download from the maker</summary>
+    public int Percent;
     /// <summary>The hardware IDs of each part without a driver; a printer with a scanner has several parts</summary>
     public readonly List<string[]> Parts = new();
     public string[] Updates = Array.Empty<string>();
@@ -27,7 +29,7 @@ internal sealed class MissingDriver
 
 /// <summary>
 /// Finds scanners without a driver and installs the driver that Windows Update has for them.
-/// Drivers come from Microsoft only: KlikDo neither ships them nor downloads them from elsewhere.
+/// Drivers come from Microsoft or, in <see cref="MakerDriver"/>, from the maker; KlikDo ships none.
 /// Looking works as a normal user; installing starts KlikDo once more as administrator.
 /// </summary>
 internal sealed class ScannerDrivers
@@ -86,7 +88,7 @@ internal sealed class ScannerDrivers
                 {
                     var known = _missing.FirstOrDefault(old => old.Id == m.Id);
                     if (known == null) return m;
-                    var isBusy = known.State is "installing" or "searching" or "restart";
+                    var isBusy = known.State is not ("available" or "notFound" or "failed");
                     return isBusy || (!searchAgain && known.Parts.Count == m.Parts.Count) ? known : m;
                 }).ToList();
                 open = next.Where(m => !_missing.Contains(m)).ToList();
@@ -140,7 +142,7 @@ internal sealed class ScannerDrivers
         MissingDriver? machine;
         lock (_gate)
         {
-            machine = _missing.FirstOrDefault(m => m.Id == id && m.State is "available" or "failed" && m.Updates.Length > 0);
+            machine = _missing.FirstOrDefault(m => m.Id == id && m.State is ("available" or "failed") && m.Updates.Length > 0);
             if (machine == null) return;
             machine.State = "installing";
         }
@@ -176,6 +178,47 @@ internal sealed class ScannerDrivers
         if (state is not "notFound") Report();
     }
 
+    /// <summary>For machines that Windows Update has no driver for</summary>
+    public async Task InstallFromMakerAsync(string id, string address)
+    {
+        MissingDriver? machine;
+        lock (_gate)
+        {
+            machine = _missing.FirstOrDefault(m => m.Id == id && m.State is ("notFound" or "failed"));
+            // One download at a time
+            if (machine == null || _missing.Any(m => m.State is "downloading" or "makerInstaller")) return;
+            machine.State = "downloading";
+            machine.Percent = 0;
+        }
+        Report();
+        var state = "notFound";
+        try
+        {
+            await MakerDriver.InstallAsync(address,
+                percent =>
+                {
+                    lock (_gate) machine.Percent = percent;
+                    Report();
+                },
+                () =>
+                {
+                    lock (_gate) machine.State = "makerInstaller";
+                    Report();
+                });
+        }
+        catch (Win32Exception e) when (e.NativeErrorCode == CancelledByUser)
+        {
+            // The page offers it again
+        }
+        catch (Exception e)
+        {
+            Log.Write($"Driver from the maker: {e.GetType().Name} {e.Message}");
+            state = "failed";
+        }
+        lock (_gate) machine.State = state;
+        Report();
+    }
+
     private void Report()
     {
         lock (_gate) _report(_missing);
@@ -186,7 +229,12 @@ internal sealed class ScannerDrivers
         const int noDriver = 28;
         var machines = new List<MissingDriver>();
         using var search = new ManagementObjectSearcher(
-            $"SELECT Name, HardwareID, CompatibleID FROM Win32_PnPEntity WHERE ConfigManagerErrorCode = {noDriver}");
+            $"SELECT Name, HardwareID, CompatibleID FROM Win32_PnPEntity WHERE ConfigManagerErrorCode = {noDriver}"
+#if TEST_BUILD
+            // Windows reports no error for the pretend devices of add-device.ps1
+            + @" OR (DeviceID LIKE 'ROOT\\KLIKDOTEST%' AND PNPClass IS NULL)"
+#endif
+            );
         foreach (var device in search.Get())
         {
             var hardware = device["HardwareID"] as string[] ?? Array.Empty<string>();
