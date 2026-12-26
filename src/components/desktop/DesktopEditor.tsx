@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   FILTER_OPTIONS,
+  type BrushStroke,
   type DocumentQuad,
   type FilterMode,
   type HandwritingEraserMode,
@@ -29,8 +30,9 @@ import {
 import { useBackButton } from '../../utils/backButton';
 import { countWords } from '../../utils/ocrEngine';
 import { useFilterPreviews } from '../../utils/useFilterPreviews';
+import { BrushEraserOverlay } from '../BrushEraserOverlay';
 import { CropEditorOverlay } from '../CropEditorOverlay';
-import { ERASER_PRO_REASON } from '../DocumentStudio';
+import { BrushChip, ERASER_PRO_REASON } from '../DocumentStudio';
 import { OcrPanel, type OcrPanelProps } from '../OcrSheet';
 import { PdfAnnotationCanvas, type EditorTool } from '../PdfAnnotationCanvas';
 import { DesktopFrame, useFilePicker } from './DesktopFrame';
@@ -57,6 +59,8 @@ interface DesktopEditorProps {
   onDeletePage: (id: string) => void;
   onFilterChange: (filter: FilterMode) => void;
   onEraserModeChange: (mode: HandwritingEraserMode) => void;
+  /** What was brushed away by hand on this page */
+  onBrushChange: (strokes: BrushStroke[]) => void;
   onRequirePro: (reason: string) => void;
   onRotatePage: () => void;
   onApplyCropQuad: (quad: DocumentQuad) => void;
@@ -97,6 +101,8 @@ export function DesktopEditor(props: DesktopEditorProps) {
   const [addField, openAddPicker] = useFilePicker(props.onAddFiles);
   const [openField, openFilePicker] = useFilePicker(props.onOpenFiles);
   useBackButton(isCropping, () => setIsCropping(false));
+  const [isBrushing, setIsBrushing] = useState(false);
+  useBackButton(isBrushing, () => setIsBrushing(false));
 
   // Comparing belongs to one page: the next one opens with its filter
   useLayoutEffect(() => setShowOriginal(false), [activePage.id]);
@@ -395,10 +401,25 @@ export function DesktopEditor(props: DesktopEditorProps) {
                 if (mode !== 'off' && !isPro) props.onRequirePro(ERASER_PRO_REASON);
                 else edit(() => props.onEraserModeChange(mode))();
               }}
+              onOpenBrush={() => {
+                if (!isPro) props.onRequirePro(ERASER_PRO_REASON);
+                else edit(() => setIsBrushing(true))();
+              }}
             />
           )}
         </section>
       </div>
+
+      {isBrushing && (
+        <BrushEraserOverlay
+          page={activePage}
+          onCancel={() => setIsBrushing(false)}
+          onApply={(strokes) => {
+            props.onBrushChange(strokes);
+            setIsBrushing(false);
+          }}
+        />
+      )}
 
       {isCropping && (
         <CropEditorOverlay
@@ -510,9 +531,10 @@ interface ImagePaneProps {
   isPro: boolean;
   onFilterChange: (filter: FilterMode) => void;
   onEraserModeChange: (mode: HandwritingEraserMode) => void;
+  onOpenBrush: () => void;
 }
 
-function ImagePane({ page, isPro, onFilterChange, onEraserModeChange }: ImagePaneProps) {
+function ImagePane({ page, isPro, onFilterChange, onEraserModeChange, onOpenBrush }: ImagePaneProps) {
   const thumbs = useFilterPreviews(page);
   const eraser = page.options.eraserMode ?? 'off';
   return (
@@ -553,6 +575,7 @@ function ImagePane({ page, isPro, onFilterChange, onEraserModeChange }: ImagePan
             {label}
           </button>
         ))}
+        <BrushChip isActive={Boolean(page.options.brush?.length)} onClick={onOpenBrush} />
       </div>
     </div>
   );

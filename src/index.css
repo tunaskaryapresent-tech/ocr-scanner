@@ -4100,6 +4100,129 @@ button:active:not(:disabled) {
   background: linear-gradient(135deg, #2b86ff, #1967ff);
 }
 
+/* === BRUSH FOR LEFTOVER HANDWRITING === */
+.kd-brush-stage-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.kd-brush-stage {
+  position: relative;
+  flex-shrink: 0;
+  transform-origin: 0 0;
+}
+
+.kd-brush-page {
+  display: block;
+  max-width: calc(100vw - 1.6rem);
+  max-height: calc(100dvh - 260px);
+  width: auto;
+  height: auto;
+  background: #ffffff;
+}
+
+.kd-brush-page[hidden] {
+  display: none;
+}
+
+.kd-brush-trace {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.kd-brush-wait {
+  position: absolute;
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.kd-brush-ring {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  border: 2px solid #1967ff;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.kd-brush-footer {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.7rem 1rem max(1rem, env(safe-area-inset-bottom));
+  background: rgba(11, 17, 32, 0.96);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.kd-brush-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.kd-brush-sizes {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.kd-brush-size {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.kd-brush-size span {
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.kd-brush-size.active {
+  border-color: transparent;
+  background: linear-gradient(135deg, #2b86ff, #1967ff);
+}
+
+.kd-brush-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.kd-brush-size:disabled,
+.kd-brush-actions .kd-crop-foot-btn:disabled,
+.kd-crop-apply-top:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.kd-brush-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+}
+
+.kd-eraser-bar.desktop .kd-brush-chip {
+  grid-column: 1 / -1;
+}
+
 /* === PHOTO PROCESSING SCREEN (between the camera and the editor) === */
 .kd-scan-progress {
   position: fixed;
@@ -4755,6 +4878,11 @@ button:active:not(:disabled) {
   gap: 0.35rem;
   padding: 0.28rem 0.65rem 0.1rem;
   flex-wrap: wrap;
+}
+
+/* All four choices fit on one line of a phone */
+.kd-eraser-bar .kd-eraser-chip {
+  padding: 0.25rem 0.5rem;
 }
 
 .kd-eraser-bar.desktop {

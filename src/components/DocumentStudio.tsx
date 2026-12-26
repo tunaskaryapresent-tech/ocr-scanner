@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Brush,
   ChevronLeft,
   ChevronRight,
   Crop,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   FILTER_OPTIONS,
+  type BrushStroke,
   type DocumentQuad,
   type FilterMode,
   type HandwritingEraserMode,
@@ -30,6 +32,7 @@ import {
 } from '../types/ocr';
 import { useBackButton } from '../utils/backButton';
 import { useFilterPreviews } from '../utils/useFilterPreviews';
+import { BrushEraserOverlay } from './BrushEraserOverlay';
 import { CropEditorOverlay } from './CropEditorOverlay';
 import { PdfAnnotationCanvas, type EditorTool } from './PdfAnnotationCanvas';
 
@@ -46,6 +49,8 @@ interface DocumentStudioProps {
   onDeletePage: (id: string) => void;
   onFilterChange: (filter: FilterMode) => void;
   onEraserModeChange: (mode: HandwritingEraserMode) => void;
+  /** What was brushed away by hand on this page */
+  onBrushChange: (strokes: BrushStroke[]) => void;
   onRequirePro: (reason: string) => void;
   onRotatePage: () => void;
   onApplyCropQuad: (quad: DocumentQuad) => void;
@@ -61,6 +66,26 @@ interface DocumentStudioProps {
 export const ERASER_PRO_REASON =
   'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Bayar via QRIS otomatis mulai Rp 9.900/bln!';
 
+interface BrushChipProps {
+  isActive: boolean;
+  onClick: () => void;
+}
+
+/** Opens the brush for what the automatic eraser left behind */
+export function BrushChip({ isActive, onClick }: BrushChipProps) {
+  return (
+    <button
+      type="button"
+      className={`kd-eraser-chip kd-brush-chip ${isActive ? 'active' : ''}`}
+      onClick={onClick}
+      title="Usap sisa coretan dengan kuas"
+    >
+      <Brush size={13} />
+      <span>Kuas</span>
+    </button>
+  );
+}
+
 export function DocumentStudio({
   docTitle,
   pages,
@@ -74,6 +99,7 @@ export function DocumentStudio({
   onDeletePage,
   onFilterChange,
   onEraserModeChange,
+  onBrushChange,
   onRequirePro,
   onRotatePage,
   onApplyCropQuad,
@@ -90,6 +116,9 @@ export function DocumentStudio({
   const [isEditingPdf, setIsEditingPdf] = useState(false);
   const [isCropping, setIsCropping] = useState(false);
   useBackButton(isCropping, () => setIsCropping(false));
+  const [isBrushing, setIsBrushing] = useState(false);
+  useBackButton(isBrushing, () => setIsBrushing(false));
+  const isBrushed = Boolean(activePage.options.brush?.length);
   const activeEraser: HandwritingEraserMode = activePage.options.eraserMode ?? 'off';
 
   const handleSelectEraserMode = (mode: HandwritingEraserMode) => {
@@ -99,6 +128,15 @@ export function DocumentStudio({
     }
     setShowOriginal(false);
     onEraserModeChange(mode);
+  };
+
+  const handleOpenBrush = () => {
+    if (!isPro) {
+      onRequirePro(ERASER_PRO_REASON);
+      return;
+    }
+    setShowOriginal(false);
+    setIsBrushing(true);
   };
 
   // "Bandingkan" belongs to one page: a page that was just added must open with its filter
@@ -212,7 +250,7 @@ export function DocumentStudio({
 
             <button
               type="button"
-              className={`kd-mini-pill ${activeEraser !== 'off' || showEraserBar ? 'active' : ''}`}
+              className={`kd-mini-pill ${activeEraser !== 'off' || isBrushed || showEraserBar ? 'active' : ''}`}
               onClick={() => {
                 if (!isPro) {
                   onRequirePro(ERASER_PRO_REASON);
@@ -287,6 +325,7 @@ export function DocumentStudio({
                   {label}
                 </button>
               ))}
+              <BrushChip isActive={isBrushed} onClick={handleOpenBrush} />
             </div>
           )}
 
@@ -470,6 +509,7 @@ export function DocumentStudio({
                   {label}
                 </button>
               ))}
+              <BrushChip isActive={isBrushed} onClick={handleOpenBrush} />
             </div>
           </div>
 
@@ -573,6 +613,17 @@ export function DocumentStudio({
           <span>Simpan</span>
         </button>
       </div>
+
+      {isBrushing && (
+        <BrushEraserOverlay
+          page={activePage}
+          onCancel={() => setIsBrushing(false)}
+          onApply={(strokes) => {
+            onBrushChange(strokes);
+            setIsBrushing(false);
+          }}
+        />
+      )}
 
       {isCropping && (
         <CropEditorOverlay

@@ -1,5 +1,6 @@
 import type { OcrWordBox, PdfAnnotation, ScannedPage } from '../types/ocr';
 import { saveDownloadedBlob, shareFileBlob } from '../utils/fileDownload';
+import { isWordBrushed } from './brushEraser';
 import { prepareEraser, renderDocumentCanvas } from '../utils/documentScanner';
 import { FREE_MONTHLY_LIMIT } from '../utils/licenseManager';
 
@@ -322,6 +323,7 @@ export async function buildHybridEditablePdfBlob(
         // Cropped away after OCR, or covered by a privacy block or whiteout
         if (centerX < 0 || centerX > 1 || centerY < 0 || centerY > 1) continue;
         if (isWordHidden(wd, pageItem.annotations)) continue;
+        if (isWordBrushed(wd, pageItem.options.brush, drawW, drawH)) continue;
         const cleanWord = sanitizeWinAnsi(wd.text).trim();
         if (!cleanWord) continue;
         const boxW = Math.max(4, (wd.x1 - wd.x0) * drawW);
@@ -346,7 +348,7 @@ export async function buildHybridEditablePdfBlob(
     }
 
     // Fallback: line-by-line invisible text layer
-    if (pageItem.ocrText.trim() && !pageItem.annotations.some(hidesContent)) {
+    if (pageItem.ocrText.trim() && !pageItem.annotations.some(hidesContent) && !pageItem.options.brush?.length) {
       const safeText = sanitizeWinAnsi(pageItem.ocrText.trim());
       const lines = safeText.split('\n').filter((l) => l.trim().length > 0);
       if (lines.length > 0) {
