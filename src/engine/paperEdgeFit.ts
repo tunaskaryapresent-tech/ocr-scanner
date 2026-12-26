@@ -336,7 +336,7 @@ function clipConvex(subject: Point2D[], clip: Point2D[]): Point2D[] {
   return out;
 }
 
-function overlap(a: Point2D[], b: Point2D[]): number {
+export function overlap(a: Point2D[], b: Point2D[]): number {
   const both = clipConvex(a, b);
   const inter = both.length > 2 ? Math.abs(polygonArea(both)) : 0;
   return inter / Math.max(1, Math.abs(polygonArea(a)) + Math.abs(polygonArea(b)) - inter);

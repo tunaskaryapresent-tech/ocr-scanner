@@ -1686,13 +1686,17 @@ button:active:not(:disabled) {
   color: var(--text) !important;
 }
 
-/* On short screens the tools stay on one scrolling row, so the page keeps its space */
-@media (max-height: 700px) and (max-width: 959px) {
+/* On a phone these stay on one row, so the page keeps its space */
+@media (max-width: 959px) {
   .kd-stage-bar {
     flex-wrap: nowrap;
-    justify-content: flex-start;
+    justify-content: safe center;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  .kd-stage-bar .kd-wide-only {
+    display: none;
   }
 }
 
@@ -1816,9 +1820,36 @@ button:active:not(:disabled) {
   height: auto;
 }
 
+/* Before the first drawing its size is not known yet */
+.cs-paper-canvas.is-empty {
+  visibility: hidden;
+}
+
+/* Only when a slow phone needs a moment */
+.cs-paper-canvas.is-drawing {
+  opacity: 0.55;
+  transition: opacity 0.2s 0.3s;
+}
+
 /* Leaves room for the edit toolbar above the page */
 .cs-paper-stage.is-editing .cs-paper-canvas {
   max-height: calc(max(240px, 100dvh - 450px) * var(--kd-zoom, 1));
+}
+
+/* On phones the page fits the space that is really left, whatever bars are open around it.
+   Browsers without container units keep the estimates above. */
+@media (max-width: 959px) {
+  .kd-canvas-stage {
+    container-type: size;
+  }
+
+  .cs-paper-canvas {
+    max-height: calc(max(160px, 100cqh) * var(--kd-zoom, 1));
+  }
+
+  .cs-paper-stage.is-editing .cs-paper-canvas {
+    max-height: calc(max(240px, 100cqh - 7.8rem) * var(--kd-zoom, 1));
+  }
 }
 
 /* Without this, dragging text or a block on a phone scrolls the page instead */
@@ -2029,9 +2060,13 @@ button:active:not(:disabled) {
   cursor: pointer;
 }
 
+/* Phones: a low chip with the small picture beside the name, so the page keeps the height */
 .kd-filter-thumb.compact {
-  min-width: 68px;
+  flex-direction: row;
   flex-shrink: 0;
+  min-height: 40px;
+  padding: 0.15rem 0.3rem 0.15rem 0.15rem;
+  border-radius: 10px;
 }
 
 .kd-filter-thumb.active {
@@ -2047,6 +2082,12 @@ button:active:not(:disabled) {
   background: var(--bg);
   width: 0;
   min-width: 100%;
+}
+
+.kd-filter-thumb.compact .kd-filter-thumb-img {
+  width: 26px;
+  min-width: 26px;
+  border-radius: 6px;
 }
 
 .kd-filter-thumb-img img {
@@ -2071,11 +2112,12 @@ button:active:not(:disabled) {
 
 .kd-edit-tool-row {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 0.2rem;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.1rem;
 }
 
 .kd-edit-tool-btn {
+  position: relative;
   border: none;
   background: transparent;
   color: var(--text-muted);
@@ -2090,6 +2132,13 @@ button:active:not(:disabled) {
   cursor: pointer;
   text-align: center;
   line-height: 1.25;
+}
+
+.kd-edit-tool-btn .kd-mini-pro-tag {
+  position: absolute;
+  top: -0.4rem;
+  right: -0.3rem;
+  padding: 0 0.26rem;
 }
 
 .kd-edit-tool-btn.active {
@@ -4100,6 +4149,129 @@ button:active:not(:disabled) {
   background: linear-gradient(135deg, #2b86ff, #1967ff);
 }
 
+/* === BRUSH FOR LEFTOVER HANDWRITING === */
+.kd-brush-stage-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.kd-brush-stage {
+  position: relative;
+  flex-shrink: 0;
+  transform-origin: 0 0;
+}
+
+.kd-brush-page {
+  display: block;
+  max-width: calc(100vw - 1.6rem);
+  max-height: calc(100dvh - 260px);
+  width: auto;
+  height: auto;
+  background: #ffffff;
+}
+
+.kd-brush-page[hidden] {
+  display: none;
+}
+
+.kd-brush-trace {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.kd-brush-wait {
+  position: absolute;
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.kd-brush-ring {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  border: 2px solid #1967ff;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.kd-brush-footer {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.7rem 1rem max(1rem, env(safe-area-inset-bottom));
+  background: rgba(11, 17, 32, 0.96);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.kd-brush-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.kd-brush-sizes {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.kd-brush-size {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.kd-brush-size span {
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.kd-brush-size.active {
+  border-color: transparent;
+  background: linear-gradient(135deg, #2b86ff, #1967ff);
+}
+
+.kd-brush-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.kd-brush-size:disabled,
+.kd-brush-actions .kd-crop-foot-btn:disabled,
+.kd-crop-apply-top:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.kd-brush-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+}
+
+.kd-eraser-bar.desktop .kd-brush-chip {
+  grid-column: 1 / -1;
+}
+
 /* === PHOTO PROCESSING SCREEN (between the camera and the editor) === */
 .kd-scan-progress {
   position: fixed;
@@ -4752,9 +4924,28 @@ button:active:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
-  padding: 0.28rem 0.65rem 0.1rem;
+  gap: 0.3rem;
+  padding: 0.28rem 0 0.1rem;
   flex-wrap: wrap;
+}
+
+/* In the panel of a phone the choices stay on one line, as tall as the row of filters they replace */
+.kd-edit-bottom-panel .kd-eraser-bar {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-height: 44px;
+  padding: 0;
+}
+
+.kd-edit-bottom-panel .kd-eraser-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.kd-eraser-bar .kd-eraser-chip {
+  padding: 0.25rem 0.42rem;
 }
 
 .kd-eraser-bar.desktop {

@@ -1,5 +1,6 @@
 import type { OcrWordBox, PdfAnnotation, ScannedPage } from '../types/ocr';
 import { saveDownloadedBlob, shareFileBlob } from '../utils/fileDownload';
+import { isWordBrushed } from './brushEraser';
 import { prepareEraser, renderDocumentCanvas } from '../utils/documentScanner';
 import { FREE_MONTHLY_LIMIT } from '../utils/licenseManager';
 
@@ -63,7 +64,7 @@ function canvasToJpegBytes(canvas: HTMLCanvasElement, quality: number): Promise<
   });
 }
 
-function renderProcessedPageHighRes(page: ScannedPage, maxDimension = 2500): HTMLCanvasElement {
+function renderProcessedPageHighRes(page: ScannedPage, maxDimension = 2500): Promise<HTMLCanvasElement> {
   return renderDocumentCanvas(page.image, page.options, maxDimension);
 }
 
@@ -105,8 +106,8 @@ export function measureTextAnnotation(
  * The page as OCR should see it: hidden parts stay hidden, so they never reach the text,
  * Word or Excel, and typed text is read along.
  */
-export function renderPageForOcr(page: ScannedPage, maxDimension = 2400): HTMLCanvasElement {
-  const canvas = renderDocumentCanvas(page.image, { ...page.options, filter: 'none' }, maxDimension);
+export async function renderPageForOcr(page: ScannedPage, maxDimension = 2400): Promise<HTMLCanvasElement> {
+  const canvas = await renderDocumentCanvas(page.image, { ...page.options, filter: 'none' }, maxDimension);
   const ctx = canvas.getContext('2d');
   const visible = page.annotations.filter((ann) => hidesContent(ann) || ann.type === 'text');
   if (ctx) drawAnnotationsOnCanvas(ctx, visible, canvas.width, canvas.height);
@@ -161,8 +162,11 @@ export function drawAnnotationsOnCanvas(
   }
 }
 
-export function renderAnnotatedPageCanvas(page: ScannedPage, maxDimension = 2400): HTMLCanvasElement {
-  const canvas = renderProcessedPageHighRes(page, maxDimension);
+export async function renderAnnotatedPageCanvas(
+  page: ScannedPage,
+  maxDimension = 2400,
+): Promise<HTMLCanvasElement> {
+  const canvas = await renderProcessedPageHighRes(page, maxDimension);
   if (page.annotations.length > 0) {
     const ctx = canvas.getContext('2d');
     if (ctx) {
@@ -210,7 +214,7 @@ export async function exportPageAsJpg(
   const maxDim = freeLimitDegraded ? 1020 : 2600;
   const effectiveQuality = freeLimitDegraded ? 0.42 : quality;
   await prepareEraser(page.image, page.options);
-  const canvas = renderAnnotatedPageCanvas(page, maxDim);
+  const canvas = await renderAnnotatedPageCanvas(page, maxDim);
   if (freeLimitDegraded) {
     const ctx = canvas.getContext('2d');
     if (ctx) drawFreeLimitWatermarkOnCanvas(ctx, canvas.width, canvas.height);
@@ -322,6 +326,7 @@ export async function buildHybridEditablePdfBlob(
         // Cropped away after OCR, or covered by a privacy block or whiteout
         if (centerX < 0 || centerX > 1 || centerY < 0 || centerY > 1) continue;
         if (isWordHidden(wd, pageItem.annotations)) continue;
+        if (isWordBrushed(wd, pageItem.options.brush, drawW, drawH)) continue;
         const cleanWord = sanitizeWinAnsi(wd.text).trim();
         if (!cleanWord) continue;
         const boxW = Math.max(4, (wd.x1 - wd.x0) * drawW);
@@ -346,7 +351,7 @@ export async function buildHybridEditablePdfBlob(
     }
 
     // Fallback: line-by-line invisible text layer
-    if (pageItem.ocrText.trim() && !pageItem.annotations.some(hidesContent)) {
+    if (pageItem.ocrText.trim() && !pageItem.annotations.some(hidesContent) && !pageItem.options.brush?.length) {
       const safeText = sanitizeWinAnsi(pageItem.ocrText.trim());
       const lines = safeText.split('\n').filter((l) => l.trim().length > 0);
       if (lines.length > 0) {
@@ -386,7 +391,7 @@ export async function buildHybridEditablePdfBlob(
       for (let slot = 0; slot < pair.length; slot++) {
         const item = pair[slot];
         await prepareEraser(item.image, item.options);
-        const annotated = renderAnnotatedPageCanvas(item, maxDim);
+        const annotated = await renderAnnotatedPageCanvas(item, maxDim);
         const imgBytes = await canvasToJpegBytes(annotated, effectiveJpgQuality);
         const embeddedImg = await pdfDoc.embedJpg(imgBytes);
         const scale = Math.min(slotW / annotated.width, slotH / annotated.height);
@@ -416,7 +421,7 @@ export async function buildHybridEditablePdfBlob(
   } else {
     for (const pageItem of pages) {
       await prepareEraser(pageItem.image, pageItem.options);
-      const cleanCanvas = renderProcessedPageHighRes(pageItem, maxDim);
+      const cleanCanvas = await renderProcessedPageHighRes(pageItem, maxDim);
       // Privacy blocks and whiteout, and anything below them, become part of the image itself.
       // A rectangle drawn on top could simply be removed to read the original again.
       const burnCount = pageItem.annotations.map(hidesContent).lastIndexOf(true) + 1;

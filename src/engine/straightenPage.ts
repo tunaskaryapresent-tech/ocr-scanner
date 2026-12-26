@@ -1,5 +1,5 @@
 import type { DocumentQuad, Point2D } from '../types/ocr';
-import { cutRegion } from './neuralDocumentDetector';
+import { cutRegion } from './photoRegion';
 import { solveInverseHomography, warpPerspectiveCanvas } from './perspectiveCorrection';
 
 /**

@@ -36,10 +36,20 @@ export interface PageCover {
   hidesText: boolean;
 }
 
+/** One stroke of the brush that takes leftovers off a page by hand */
+export interface BrushStroke {
+  /** Relative to the longer side of the cropped page */
+  radius: number;
+  /** Normalized 0..1 coordinates on the cropped page */
+  points: Point2D[];
+}
+
 export interface PreprocessOptions {
   filter: FilterMode;
   /** Optional CamScanner-grade Exam / Handwriting Eraser mode */
   eraserMode?: HandwritingEraserMode;
+  /** Brushed away by hand, after the eraser above */
+  brush?: BrushStroke[];
   /** Range -40 to 70 */
   contrast: number;
   /** Range 0 to 100 */

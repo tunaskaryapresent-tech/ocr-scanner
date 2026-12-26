@@ -66,6 +66,32 @@ export function cameraErrorText(err: unknown): string {
     : 'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser Anda.';
 }
 
+/** The camera of a phone needs a moment to become free after another app, or KlikDo itself, has used it */
+const BUSY_WAITS_MS = [150, 350, 700];
+
+/** Returns null when the camera is no longer wanted */
+async function openStream(
+  facingMode: 'environment' | 'user',
+  isCancelled: () => boolean,
+): Promise<MediaStream | null> {
+  // Full HD opens faster than a larger preview; photos do not depend on it
+  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  for (let attempt = 0; !isCancelled(); attempt++) {
+    const isLast = attempt === BUSY_WAITS_MS.length;
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode }, ...(isLast ? {} : size) },
+        audio: false,
+      });
+    } catch (err) {
+      const isFinal = err instanceof Error && ['NotAllowedError', 'NotFoundError'].includes(err.name);
+      if (isLast || isFinal) throw err;
+      await new Promise((resolve) => window.setTimeout(resolve, BUSY_WAITS_MS[attempt]));
+    }
+  }
+  return null;
+}
+
 type CameraCaptureMode = 'document' | 'batch';
 
 interface CapturedShot {
@@ -172,24 +198,8 @@ export function CameraModal({
       }
 
       try {
-        // Fast-boot Full HD sensor constraints (opens 2-3x faster than 2560x1440 QHD on Android & webcams!)
-        let stream: MediaStream;
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: { ideal: facingMode },
-              width: { ideal: 1920 },
-              height: { ideal: 1080 },
-            },
-            audio: false,
-          });
-        } catch {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: facingMode } },
-            audio: false,
-          });
-        }
-
+        const stream = await openStream(facingMode, () => cancelled);
+        if (!stream) return;
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -212,13 +222,6 @@ export function CameraModal({
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(() => {});
-          setIsReady(true);
-          // Warm up AI corner detector quietly AFTER camera preview is live (zero camera open lag!)
-          if (onCameraReady) {
-            window.setTimeout(() => {
-              if (!cancelled) onCameraReady();
-            }, 550);
-          }
         }
       } catch (err) {
         if (cancelled) return;
@@ -249,6 +252,12 @@ export function CameraModal({
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [isOpen]);
+
+  const handleFirstFrame = () => {
+    if (isReady) return;
+    setIsReady(true);
+    onCameraReady?.();
+  };
 
   const handleToggleTorch = async () => {
     const track = streamRef.current?.getVideoTracks()[0];
@@ -555,7 +564,9 @@ export function CameraModal({
               autoPlay
               playsInline
               muted
-              onLoadedMetadata={() => setIsReady(true)}
+              // Not sooner: without a picture the shutter would do nothing
+              onLoadedData={handleFirstFrame}
+              onPlaying={handleFirstFrame}
               className="kd-cam-video"
             />
 

@@ -1,4 +1,5 @@
 import type { DocumentQuad, Point2D } from '../types/ocr';
+import { createCanvas, photoSize, type PhotoSource } from './canvas';
 
 export function isFullQuad(quad: DocumentQuad | null): boolean {
   if (!quad) return true;
@@ -12,24 +13,35 @@ export function isFullQuad(quad: DocumentQuad | null): boolean {
   return quad.every((p, i) => Math.abs(p.x - whole[i][0]) <= 0.004 && Math.abs(p.y - whole[i][1]) <= 0.004);
 }
 
+/** Size of the photo once rotated, and made smaller when a side is longer than maxDimension */
+export function rotatedSize(
+  img: PhotoSource,
+  rotation: 0 | 90 | 180 | 270,
+  maxDimension: number,
+): { width: number; height: number } {
+  const photo = photoSize(img);
+  const swapped = rotation === 90 || rotation === 270;
+  const rotW = swapped ? photo.height : photo.width;
+  const rotH = swapped ? photo.width : photo.height;
+  const scale = Math.min(1, maxDimension / Math.max(1, Math.max(rotW, rotH)));
+  return {
+    width: Math.max(1, Math.round(rotW * scale)),
+    height: Math.max(1, Math.round(rotH * scale)),
+  };
+}
+
 /**
  * Renders the source image rotated by 0/90/180/270 degrees onto a high-resolution canvas.
  */
 export function renderRotatedCanvas(
-  img: HTMLImageElement,
+  img: PhotoSource,
   rotation: 0 | 90 | 180 | 270,
   maxDimension = 2600,
 ): HTMLCanvasElement {
   const swapped = rotation === 90 || rotation === 270;
-  const rotW = swapped ? img.naturalHeight : img.naturalWidth;
-  const rotH = swapped ? img.naturalWidth : img.naturalHeight;
-  const scale = Math.min(1, maxDimension / Math.max(1, Math.max(rotW, rotH)));
-  const w = Math.max(1, Math.round(rotW * scale));
-  const h = Math.max(1, Math.round(rotH * scale));
+  const { width: w, height: h } = rotatedSize(img, rotation, maxDimension);
 
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Browser tidak mendukung Canvas 2D.');
 
@@ -206,9 +218,7 @@ export function warpPerspectiveCanvas(
   if (!sCtx) return sourceCanvas;
   const srcData = sCtx.getImageData(0, 0, sw, sh).data;
 
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = outW;
-  outCanvas.height = outH;
+  const outCanvas = createCanvas(outW, outH);
   const oCtx = outCanvas.getContext('2d', { willReadFrequently: true });
   if (!oCtx) return sourceCanvas;
   const outImg = oCtx.createImageData(outW, outH);
@@ -285,18 +295,14 @@ export function estimateFineDeskewAngle(canvas: HTMLCanvasElement): number {
   const w = Math.max(40, Math.round(canvas.width * scale));
   const h = Math.max(40, Math.round(canvas.height * scale));
 
-  const work = document.createElement('canvas');
-  work.width = w;
-  work.height = h;
+  const work = createCanvas(w, h);
   const ctx = work.getContext('2d', { willReadFrequently: true });
   if (!ctx) return 0;
   ctx.drawImage(canvas, 0, 0, w, h);
   const d = ctx.getImageData(0, 0, w, h).data;
 
   // A heavily blurred copy gives the local paper brightness, so shadows are not counted as ink
-  const small = document.createElement('canvas');
-  small.width = Math.max(2, Math.round(w / 40));
-  small.height = Math.max(2, Math.round(h / 40));
+  const small = createCanvas(Math.max(2, Math.round(w / 40)), Math.max(2, Math.round(h / 40)));
   const smallCtx = small.getContext('2d');
   if (!smallCtx) return 0;
   smallCtx.imageSmoothingQuality = 'high';
@@ -364,9 +370,7 @@ export function applyFineDeskewCanvas(
   angleDeg: number,
 ): HTMLCanvasElement {
   if (Math.abs(angleDeg) < 0.25) return sourceCanvas;
-  const out = document.createElement('canvas');
-  out.width = sourceCanvas.width;
-  out.height = sourceCanvas.height;
+  const out = createCanvas(sourceCanvas.width, sourceCanvas.height);
   const ctx = out.getContext('2d', { willReadFrequently: true });
   if (!ctx) return sourceCanvas;
 

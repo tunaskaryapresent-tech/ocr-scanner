@@ -1,6 +1,7 @@
 import type { DocumentQuad, PageMesh, Point2D } from '../types/ocr';
 import { estimateProjectedDimensions, isFullQuad, solveInverseHomography, warpPerspectiveCanvas } from './perspectiveCorrection';
 import { canvasToPlanes, runModel } from './onDeviceModel';
+import { createCanvas } from './canvas';
 
 /** UVDoc by Tanguy Magne (MIT License, github.com/tanguymagne/UVDoc): finds how a sheet of paper is bent */
 export const FLAT_MODEL = 'page-flat-1.bin';
@@ -82,9 +83,7 @@ export async function findPageMesh(photo: HTMLCanvasElement, quad: DocumentQuad)
     [-margin, 1 + margin],
   ].map(([x, y]) => applyMatrix(toPhoto, x, y)) as DocumentQuad;
   const page = warpPerspectiveCanvas(photo, wide);
-  const look = document.createElement('canvas');
-  look.width = LOOK_W;
-  look.height = LOOK_H;
+  const look = createCanvas(LOOK_W, LOOK_H);
   const ctx = look.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.imageSmoothingQuality = 'high';
@@ -226,9 +225,7 @@ export function warpMeshCanvas(source: HTMLCanvasElement, mesh: PageMesh): HTMLC
   const w = Math.max(40, Math.round(mesh.width * sw));
   const h = Math.max(40, Math.round(mesh.height * sh));
   const sourceCtx = source.getContext('2d', { willReadFrequently: true });
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!sourceCtx || !ctx) return source;
   const src = sourceCtx.getImageData(0, 0, sw, sh).data;

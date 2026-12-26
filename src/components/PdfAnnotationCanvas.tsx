@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
 import {
   Type,
@@ -11,10 +11,14 @@ import {
   Undo2,
   Trash2,
 } from 'lucide-react';
-import { FULL_QUAD, type PdfAnnotation, type Point2D, type ScannedPage } from '../types/ocr';
-import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
-import { tidyKey } from '../engine/tidyPage';
-import { erasePageHandwriting, eraserStateOf, renderWarpedDocumentCanvas } from '../utils/documentScanner';
+import {
+  FULL_QUAD,
+  type PdfAnnotation,
+  type Point2D,
+  type PreprocessOptions,
+  type ScannedPage,
+} from '../types/ocr';
+import { eraserStateOf, pageShapeKey, renderEditorPage } from '../utils/documentScanner';
 import { drawAnnotationsOnCanvas, measureTextAnnotation } from '../utils/pdfBuilder';
 
 export type EditorTool = 'select' | 'text' | 'whiteout' | 'redact' | 'highlight' | 'draw';
@@ -74,8 +78,9 @@ export function PdfAnnotationCanvas({
 }: PdfAnnotationCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const warpedCacheRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
+  /** The page without annotations, and which page and outline that is */
+  const [base, setBase] = useState<{ canvas: HTMLCanvasElement; outline: string } | null>(null);
+  const [isDrawing, setIsDrawing] = useState(true);
 
   const eraserState = eraserStateOf(page.image, page.options);
 
@@ -95,75 +100,44 @@ export function PdfAnnotationCanvas({
   const [dragStart, setDragStart] = useState<Point2D | null>(null);
   const [movingOffset, setMovingOffset] = useState<{ dx: number; dy: number } | null>(null);
 
-  // Re-render flattened + enhanced base scan with cached perspective warp so filter switching is near-instant!
+  const { rotation } = page.options;
+  const shownOptions = useMemo<PreprocessOptions>(
+    () =>
+      showOriginal ? { filter: 'none', contrast: 0, sharpness: 0, rotation, quad: FULL_QUAD } : page.options,
+    [page.options, rotation, showOriginal],
+  );
+  const outline = `${page.id}:${pageShapeKey(shownOptions)}`;
+  /** Until the page is drawn in its new outline, the previous one stays on screen and cannot be edited */
+  const isCurrent = base?.outline === outline;
+
   useEffect(() => {
-    try {
-      const quadForWarp = showOriginal ? FULL_QUAD : page.options.quad;
-      const quadKey = quadForWarp
-        ? quadForWarp.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join('|')
-        : 'full';
-      const warpKey = `${page.id}:${page.options.rotation}:${quadKey}:${showOriginal ? 'raw' : tidyKey(page.options)}`;
-
-      let warpedBase: HTMLCanvasElement;
-      if (warpedCacheRef.current?.key === warpKey) {
-        warpedBase = warpedCacheRef.current.canvas;
-      } else {
-        warpedBase = renderWarpedDocumentCanvas(
-          page.image,
-          showOriginal ? { rotation: page.options.rotation, quad: FULL_QUAD } : page.options,
-          1080,
-        );
-        warpedCacheRef.current = { key: warpKey, canvas: warpedBase };
-      }
-
-      if (showOriginal || (page.options.filter === 'none' && eraserState === 'off')) {
-        baseCanvasRef.current = warpedBase;
-      } else {
-        const filtered = document.createElement('canvas');
-        filtered.width = warpedBase.width;
-        filtered.height = warpedBase.height;
-        const fCtx = filtered.getContext('2d', { willReadFrequently: true });
-        if (fCtx) {
-          fCtx.drawImage(warpedBase, 0, 0);
-          erasePageHandwriting(filtered, page.image, page.options);
-          if (page.options.filter !== 'none') {
-            applyScannerFilterToCanvas(filtered, page.options.filter);
-          }
-          baseCanvasRef.current = filtered;
-        } else {
-          baseCanvasRef.current = warpedBase;
-        }
-      }
-    } catch {
-      baseCanvasRef.current = null;
-    }
-  }, [
-    page.id,
-    page.image,
-    page.options.rotation,
-    page.options.quad,
-    page.options.filter,
-    page.options.eraserMode,
-    eraserState,
-    page.options.mesh,
-    page.options.cover,
-    page.options.untidied,
-    showOriginal,
-  ]);
+    let cancelled = false;
+    setIsDrawing(true);
+    renderEditorPage(page.image, shownOptions)
+      .then((canvas) => {
+        if (!cancelled) setBase({ canvas, outline });
+      })
+      .catch((err) => console.error('[klikdo-editor] Page could not be drawn:', err))
+      .finally(() => {
+        if (!cancelled) setIsDrawing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page.image, shownOptions, eraserState, outline]);
 
   // Composite base scan + annotations + active draft onto visible canvas
   useEffect(() => {
     const canvas = canvasRef.current;
-    const base = baseCanvasRef.current;
-    if (!canvas || !base) return;
+    if (!canvas || !base || !isCurrent) return;
 
-    canvas.width = base.width;
-    canvas.height = base.height;
+    canvas.width = base.canvas.width;
+    canvas.height = base.canvas.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(base, 0, 0);
+    ctx.drawImage(base.canvas, 0, 0);
 
     // Draw saved annotations (hidden while comparing original raw photo)
     if (!showOriginal) {
@@ -225,26 +199,15 @@ export function PdfAnnotationCanvas({
       ctx.stroke();
       ctx.restore();
     }
-  }, [
-    page.image,
-    page.options,
-    page.annotations,
-    draftRect,
-    draftPoints,
-    activeTool,
-    inkColor,
-    eraserState,
-    showOriginal,
-  ]);
+  }, [base, isCurrent, page.annotations, draftRect, draftPoints, activeTool, inkColor, showOriginal]);
 
   const selectedAnnotation = page.annotations.find((a) => a.id === selectedId) || null;
 
   /** Text grows with what is typed, so its real size decides where it can be tapped */
   const getAnnotationSize = (ann: PdfAnnotation): { width: number; height: number } => {
-    const base = baseCanvasRef.current;
     const ctx = canvasRef.current?.getContext('2d');
     if (ann.type !== 'text' || !base || !ctx) return { width: ann.width, height: ann.height };
-    const size = measureTextAnnotation(ctx, ann, base.width, base.height);
+    const size = measureTextAnnotation(ctx, ann, base.canvas.width, base.canvas.height);
     return { width: Math.max(0.06, size.width), height: Math.max(0.03, size.height) };
   };
 
@@ -259,7 +222,7 @@ export function PdfAnnotationCanvas({
   };
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (isScanning || !showToolbar) return;
+    if (isScanning || !showToolbar || !isCurrent) return;
     const pt = getRelPoint(e);
 
     if (activeTool === 'text') {
@@ -596,7 +559,10 @@ export function PdfAnnotationCanvas({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
       >
-        <canvas ref={canvasRef} className="cs-paper-canvas" />
+        <canvas
+          ref={canvasRef}
+          className={`cs-paper-canvas ${!base ? 'is-empty' : isDrawing ? 'is-drawing' : ''}`}
+        />
 
         {showToolbar && selectedAnnotation && selectedAnnotation.type !== 'draw' && (
           <div

@@ -1,5 +1,6 @@
 import type { DocumentQuad, Point2D } from '../types/ocr';
 import { renderRotatedCanvas, solveInverseHomography, warpPerspectiveCanvas } from './perspectiveCorrection';
+import type { PhotoSource } from './canvas';
 
 /** The general detector is about 1% off, which shows as a strip of table beside a card. All are shares of the card. */
 const MARGIN = 0.08;
@@ -29,7 +30,7 @@ function cross(p: Line, q: Line): Point2D {
  * Moves each side of a card outline, found by the general detector, to the straight edge right beside it.
  * A side without a clear edge stays where it is.
  */
-export function refineCardQuad(img: HTMLImageElement, quad: DocumentQuad): DocumentQuad {
+export function refineCardQuad(img: PhotoSource, quad: DocumentQuad): DocumentQuad {
   const photo = renderRotatedCanvas(img, 0, 2000);
   const toPhoto = solveInverseHomography(quad, 1, 1);
   const lo = -MARGIN;

@@ -1,4 +1,5 @@
 import type {
+  BrushStroke,
   DocumentQuad,
   OcrWordBox,
   PdfAnnotation,
@@ -67,22 +68,42 @@ const corners = (x: number, y: number, width: number, height: number): Point2D[]
   { x, y: y + height },
 ];
 
-export function movePageContent(
-  content: { annotations: PdfAnnotation[]; ocrWords?: OcrWordBox[] },
-  from: Frame,
-  to: Frame,
-): { annotations: PdfAnnotation[]; ocrWords?: OcrWordBox[] } {
+/** Finds where a spot of the page lies after the page was rotated or cropped again */
+function pageMover(from: Frame, to: Frame): (p: Point2D) => Point2D {
   const fromMesh = from.untidied ? null : from.mesh;
   const toMesh = to.untidied ? null : to.mesh;
   const toPhoto = cropMatrix(from.quad);
   const toPage = invert(cropMatrix(to.quad));
   const quarterTurns = (((to.rotation - from.rotation) / 90) % 4 + 4) % 4;
 
-  const move = (p: Point2D): Point2D => {
+  return (p) => {
     let q = fromMesh ? meshToPhoto(fromMesh, p) : apply(toPhoto, p);
     for (let i = 0; i < quarterTurns; i++) q = rotateClockwise(q);
     return toMesh ? photoToMesh(toMesh, q) : apply(toPage, q);
   };
+}
+
+/** Brush strokes keep their spot on the paper, and their width grows and shrinks with it */
+export function moveBrushStrokes(strokes: BrushStroke[], from: Frame, to: Frame): BrushStroke[] {
+  const move = pageMover(from, to);
+  const step = 0.01;
+  return strokes.map(({ radius, points }) => {
+    const middle = points[Math.floor(points.length / 2)];
+    const at = move(middle);
+    const right = move({ x: middle.x + step, y: middle.y });
+    const below = move({ x: middle.x, y: middle.y + step });
+    // How much larger the same piece of paper is on the new page
+    const growth = Math.abs((right.x - at.x) * (below.y - at.y) - (right.y - at.y) * (below.x - at.x)) / step ** 2;
+    return { radius: radius * Math.sqrt(growth), points: points.map(move) };
+  });
+}
+
+export function movePageContent(
+  content: { annotations: PdfAnnotation[]; ocrWords?: OcrWordBox[] },
+  from: Frame,
+  to: Frame,
+): { annotations: PdfAnnotation[]; ocrWords?: OcrWordBox[] } {
+  const move = pageMover(from, to);
 
   return {
     annotations: content.annotations.map((ann) => {

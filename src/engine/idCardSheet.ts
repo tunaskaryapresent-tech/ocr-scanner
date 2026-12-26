@@ -1,6 +1,7 @@
 import type { PreprocessOptions } from '../types/ocr';
-import { renderWarpedDocumentCanvas } from '../utils/documentScanner';
-import { estimateProjectedDimensions, renderRotatedCanvas } from './perspectiveCorrection';
+import { cropPage } from './pageRender';
+import { estimateProjectedDimensions, rotatedSize } from './perspectiveCorrection';
+import { createCanvas, type PhotoSource } from './canvas';
 
 /** KTP, SIM and bank cards share the ISO/IEC 7810 ID-1 size. All sizes below are in millimetres. */
 export const CARD_WIDTH = 85.6;
@@ -28,10 +29,10 @@ export type CardColorMode = 'color' | 'mono';
 
 /** Shape of the cropped area, with the tilt of the camera taken out. Above 1 is wider than tall. */
 export function croppedRatio(
-  img: HTMLImageElement,
+  img: PhotoSource,
   { rotation, quad }: Pick<PreprocessOptions, 'rotation' | 'quad'>,
 ): number {
-  const { width, height } = renderRotatedCanvas(img, rotation, 1000);
+  const { width, height } = rotatedSize(img, rotation, 1000);
   if (!quad) return width / height;
   const corners = quad.map((p) => ({ x: p.x * width, y: p.y * height })) as [
     { x: number; y: number },
@@ -81,17 +82,15 @@ function evenOut(ctx: CanvasRenderingContext2D, w: number, h: number, mode: Card
 
 /** Draws one side of the card in its exact shape, on white where the rounded corners are. */
 export function renderCard(
-  img: HTMLImageElement,
+  img: PhotoSource,
   options: PreprocessOptions,
   mode: CardColorMode,
 ): HTMLCanvasElement {
-  const card = document.createElement('canvas');
-  card.width = Math.round(CARD_WIDTH * PIXELS_PER_MM);
-  card.height = Math.round(CARD_HEIGHT * PIXELS_PER_MM);
+  const card = createCanvas(Math.round(CARD_WIDTH * PIXELS_PER_MM), Math.round(CARD_HEIGHT * PIXELS_PER_MM));
   const ctx = card.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Browser tidak mendukung Canvas 2D.');
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(renderWarpedDocumentCanvas(img, options, 2600), 0, 0, card.width, card.height);
+  ctx.drawImage(cropPage(img, options, 2600), 0, 0, card.width, card.height);
   evenOut(ctx, card.width, card.height, mode);
 
   // The table behind the card shows in its rounded corners

@@ -1,4 +1,3 @@
-import { FULL_QUAD } from './types/ocr';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -37,6 +36,8 @@ import { SettingsView, ToolsView } from './components/ToolsAndSettings';
 import { UpgradeProModal } from './components/UpgradeProModal';
 import { WelcomeView } from './components/WelcomeView';
 import {
+  FULL_QUAD,
+  type BrushStroke,
   type DocumentQuad,
   type DefaultFilter,
   type FilterMode,
@@ -52,20 +53,23 @@ import {
   chooseBestFilter,
   createThumbnailDataUrl,
   detectDocumentQuadAsync,
+  detectFlatScanQuad,
+  downloadDocumentDetector,
+  eraserStateOf,
+  findPageTidy,
   flattenTransparentImage,
   loadImageFromSource,
   prepareEraser,
-  downloadDocumentDetector,
-  eraserStateOf,
   prewarmDocumentDetector,
-  renderDocumentCanvas,
+  renderEditorPage,
+  renderPageThumbnail,
 } from './utils/documentScanner';
 import { useBackButton } from './utils/backButton';
-import { cropDarkBorder, cropLosesContent } from './engine/flatScanCrop';
 import { rotateCoverClockwise } from './engine/coverRemoval';
 import { rotateMeshClockwise } from './engine/flattenPage';
-import { movePageContent, rotateQuadClockwise } from './engine/pageGeometry';
-import { findTidy, type TidyResult } from './engine/tidyPage';
+import { moveBrushStrokes, movePageContent, rotateQuadClockwise } from './engine/pageGeometry';
+import { worksInBackground } from './engine/pageJobRunner';
+import type { TidyResult } from './engine/tidyPage';
 import { renderPageForOcr } from './utils/pdfBuilder';
 import {
   detectDeviceInfo,
@@ -162,7 +166,7 @@ function makeDefaultTitle(prefix = 'KlikDo'): string {
   return `${prefix}_${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}_${pad(now.getHours())}.${pad(now.getMinutes())}`;
 }
 
-/** Quiet time after a photo before cropping starts, so quick successive shots are never held up */
+/** Quiet time after a photo before cropping starts where that holds up the screen, and so the next shot */
 const SHUTTER_QUIET_MS = 700;
 
 /** How long a new photo waits for flattening and cleaning before it opens without them */
@@ -171,14 +175,11 @@ const TIDY_WAIT_MS = 9000;
 const HIDDEN_TEXT_NOTICE = 'Ada tulisan yang tertutup tangan atau benda. Foto ulang agar lengkap.';
 
 /** The page with other settings; signatures and OCR words stay on the same spot of the paper */
-function withOptions(page: ScannedPage, options: PreprocessOptions): ScannedPage {
-  const preview = renderDocumentCanvas(page.image, options, 260);
-  return {
-    ...page,
-    ...movePageContent(page, page.options, options),
-    options,
-    thumbnailUrl: createThumbnailDataUrl(preview, 130),
-  };
+function withOptions(page: ScannedPage, nextOptions: PreprocessOptions): ScannedPage {
+  const options = nextOptions.brush
+    ? { ...nextOptions, brush: moveBrushStrokes(nextOptions.brush, page.options, nextOptions) }
+    : nextOptions;
+  return { ...page, ...movePageContent(page, page.options, options), options };
 }
 
 function makeDocumentId(): string {
@@ -304,6 +305,8 @@ export default function App() {
 
   /** Page options whose handwriting is being looked for */
   const searchingHandwriting = useRef(new WeakSet<PreprocessOptions>());
+  /** Page options that the page's thumbnail shows, or will show once it is drawn */
+  const thumbnailOptions = useRef(new WeakSet<PreprocessOptions>());
   const activePage = pages.find((p) => p.id === activePageId) || pages[0] || null;
 
   useEffect(() => {
@@ -845,7 +848,7 @@ export default function App() {
         changed.set(page.id, withOptions(page, { ...page.options, ...tidy }));
       } else if (!page.options.mesh && !page.options.cover) {
         // Turned or cropped in the meantime
-        tidyLater(page.id, page.options, findTidy(page.image, page.options));
+        tidyLater(page.id, page.options, findPageTidy(page.image, page.options));
       }
     }
     if (changed.size === 0) return;
@@ -862,19 +865,17 @@ export default function App() {
       filterOverride?: FilterMode,
       sourceBlob?: Blob,
       isMachineScan = false,
+      onOutline?: (quad: DocumentQuad) => void,
     ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
-      let detected = await detectDocumentQuadAsync(img, 0);
-      if (isMachineScan && (!detected.detected || cropLosesContent(img, detected.quad))) {
-        const paper = cropDarkBorder(img);
-        detected = { quad: paper ?? FULL_QUAD, detected: paper !== null, confidence: 0 };
-      }
+      const detected = await (isMachineScan ? detectFlatScanQuad(img) : detectDocumentQuadAsync(img, 0));
+      if (detected.detected) onOutline?.(detected.quad);
 
       const id = `page-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const crop = { rotation: 0 as const, quad: detected.quad };
       // Pages from a scanner or a PDF are flat and clear already
-      const tidying = isMachineScan ? null : findTidy(img, crop);
+      const tidying = isMachineScan ? null : findPageTidy(img, crop);
       const tidy = await Promise.race([
         tidying?.catch(() => null) ?? null,
         new Promise<'late'>((r) => window.setTimeout(() => r('late'), TIDY_WAIT_MS)),
@@ -885,7 +886,7 @@ export default function App() {
       const options: PreprocessOptions = {
         filter:
           wantedFilter === 'auto'
-            ? chooseBestFilter(img, shape)
+            ? await chooseBestFilter(img, shape)
             : wantedFilter,
         contrast: 0,
         sharpness: 35,
@@ -894,8 +895,8 @@ export default function App() {
       // Without the models yet (first use on a slow connection) the page opens now and is cleaned afterwards
       if (tidying && tidy === 'late') tidyLater(id, options, tidying);
 
-      const previewCanvas = renderDocumentCanvas(img, options, 260);
-      const thumbnailUrl = createThumbnailDataUrl(previewCanvas, 130);
+      const thumbnailUrl = await renderPageThumbnail(img, options);
+      thumbnailOptions.current.add(options);
 
       return {
         id,
@@ -917,8 +918,9 @@ export default function App() {
     [defaultFilter, language, tidyLater],
   );
 
+  /** @param onOutline called as soon as the paper is found, before the page is flattened and cleaned */
   const preparePage = useCallback(
-    (file: File): Promise<ScannedPage> => {
+    (file: File, onOutline?: (quad: DocumentQuad) => void): Promise<ScannedPage> => {
       const existing = preparedPagesRef.current.get(file);
       if (existing) return existing;
       const page = prepareQueueRef.current.then(async () => {
@@ -940,6 +942,7 @@ export default function App() {
             undefined,
             photo,
             machineScansRef.current.has(file),
+            onOutline,
           );
         } catch (err) {
           URL.revokeObjectURL(url);
@@ -982,7 +985,8 @@ export default function App() {
   );
 
   const handleCapturingChange = useCallback((capturing: boolean) => {
-    shutterBusyUntilRef.current = capturing ? Infinity : performance.now() + SHUTTER_QUIET_MS;
+    const quiet = worksInBackground() ? 0 : SHUTTER_QUIET_MS;
+    shutterBusyUntilRef.current = capturing ? Infinity : performance.now() + quiet;
   }, []);
 
   const closeCamera = useCallback(() => {
@@ -1012,10 +1016,16 @@ export default function App() {
       try {
         const created: ScannedPage[] = [];
         const failedNames: string[] = [];
+        let outlineShownAt: number | null = null;
+        const showOutline = (foundQuad: DocumentQuad) => {
+          if (files.length > 1) return;
+          outlineShownAt ??= performance.now();
+          updateScanJob(jobId, { foundQuad });
+        };
         for (const [index, file] of files.entries()) {
           updateScanJob(jobId, { file, done: index });
           try {
-            created.push(await preparePage(file));
+            created.push(await preparePage(file, showOutline));
           } catch (err) {
             // One unreadable photo must not throw away the others
             console.error('[klikdo-import] Photo failed:', err);
@@ -1034,10 +1044,12 @@ export default function App() {
           return;
         }
 
-        const foundQuad = created[0].options.quad;
-        if (files.length === 1 && created[0].autoDetected && foundQuad) {
-          updateScanJob(jobId, { foundQuad });
-          await new Promise((r) => window.setTimeout(r, FOUND_QUAD_MS));
+        const target = created[0];
+        // So that the editor opens with the page in it
+        await renderEditorPage(target.image, target.options).catch(() => null);
+        if (outlineShownAt !== null) {
+          const left = outlineShownAt + FOUND_QUAD_MS - performance.now();
+          if (left > 0) await new Promise((r) => window.setTimeout(r, left));
         }
 
         const wasEmpty = pages.length === 0;
@@ -1054,7 +1066,6 @@ export default function App() {
             return created;
           });
         }
-        const target = created.length > 1 ? created[0] : created[created.length - 1];
         setActivePageId(target.id);
         if (!appendToCurrent || wasEmpty) {
           setDocumentId(makeDocumentId());
@@ -1171,28 +1182,27 @@ export default function App() {
 
   const handleFilterChange = (filter: FilterMode) => {
     if (!activePage) return;
-    const nextOptions: PreprocessOptions = { ...activePage.options, filter };
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
     setPages((prev) =>
-      prev.map((p) =>
-        p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
-      ),
+      prev.map((p) => (p.id === activePage.id ? { ...p, options: { ...p.options, filter } } : p)),
     );
   };
 
   const handleEraserModeChange = (eraserMode: HandwritingEraserMode) => {
     if (!activePage) return;
     const nextOptions: PreprocessOptions = { ...activePage.options, eraserMode };
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
-    setPages((prev) =>
-      prev.map((p) =>
-        p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
-      ),
-    );
+    setPages((prev) => prev.map((p) => (p.id === activePage.id ? { ...p, options: nextOptions } : p)));
     if (eraserMode === 'off') notify('Mode Hapus Coretan dimatikan');
     else if (eraserStateOf(activePage.image, nextOptions) === 'pending') notify('AI sedang mencari coretan...');
+  };
+
+  const handleBrushChange = (brush: BrushStroke[]) => {
+    if (!activePage) return;
+    const nextOptions: PreprocessOptions = { ...activePage.options, brush };
+    if (activePage.ocrText.trim()) {
+      notify('Teks OCR dibaca sebelum dihapus. Tekan OCR lalu Scan Ulang agar Word & Excel ikut bersih.');
+    }
+    // The page stays in the same place, so signatures and OCR words need not move
+    setPages((prev) => prev.map((p) => (p.id === activePage.id ? { ...p, options: nextOptions } : p)));
   };
 
   // Handwriting is searched again for every page whose eraser is on and whose crop or rotation changed
@@ -1202,11 +1212,27 @@ export default function App() {
       if (searchingHandwriting.current.has(page.options)) continue;
       searchingHandwriting.current.add(page.options);
       void prepareEraser(page.image, page.options).then(() => {
-        const thumbnailUrl = createThumbnailDataUrl(renderDocumentCanvas(page.image, page.options, 260), 130);
-        setPages((prev) =>
-          prev.map((p) => (p.id === page.id && p.options === page.options ? { ...p, thumbnailUrl } : p)),
-        );
+        // The editor looks at the eraser again, and the thumbnail is drawn without the handwriting
+        thumbnailOptions.current.delete(page.options);
+        setPages((prev) => prev.map((p) => (p.id === page.id ? { ...p } : p)));
       });
+    }
+  }, [pages]);
+
+  // Thumbnails follow every change to a page, without holding up the change itself
+  useEffect(() => {
+    // Those of a document that was just opened are stored with it
+    if (loadedPagesRef.current === pages) pages.forEach((p) => thumbnailOptions.current.add(p.options));
+    for (const { id, image, options } of pages) {
+      if (thumbnailOptions.current.has(options)) continue;
+      thumbnailOptions.current.add(options);
+      renderPageThumbnail(image, options)
+        .then((thumbnailUrl) =>
+          setPages((prev) =>
+            prev.map((p) => (p.id === id && p.options === options ? { ...p, thumbnailUrl } : p)),
+          ),
+        )
+        .catch((err) => console.error('[klikdo-editor] Thumbnail failed:', err));
     }
   }, [pages]);
 
@@ -1222,15 +1248,7 @@ export default function App() {
       mesh: prevOpts.mesh && rotateMeshClockwise(prevOpts.mesh),
       cover: prevOpts.cover && rotateCoverClockwise(prevOpts.cover),
     };
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
-    setPages((prev) =>
-      prev.map((p) =>
-        p.id === activePage.id
-          ? { ...p, ...movePageContent(p, prevOpts, nextOptions), options: nextOptions, thumbnailUrl }
-          : p,
-      ),
-    );
+    setPages((prev) => prev.map((p) => (p.id === activePage.id ? withOptions(p, nextOptions) : p)));
   };
 
   const handleToggleTidy = () => {
@@ -1245,21 +1263,8 @@ export default function App() {
     if (!activePage) return;
     // What was found belongs to the old crop, so the page is looked at again
     const nextOptions: PreprocessOptions = { ...activePage.options, quad: nextQuad, mesh: null, cover: null };
-    if (!nextOptions.untidied) tidyLater(activePage.id, nextOptions, findTidy(activePage.image, nextOptions));
-    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
-    const thumbnailUrl = createThumbnailDataUrl(preview, 130);
-    setPages((prev) =>
-      prev.map((p) =>
-        p.id === activePage.id
-          ? {
-              ...p,
-              ...movePageContent(p, p.options, nextOptions),
-              options: nextOptions,
-              thumbnailUrl,
-            }
-          : p,
-      ),
-    );
+    if (!nextOptions.untidied) tidyLater(activePage.id, nextOptions, findPageTidy(activePage.image, nextOptions));
+    setPages((prev) => prev.map((p) => (p.id === activePage.id ? withOptions(p, nextOptions) : p)));
     notify('Crop dokumen berhasil diterapkan');
   };
 
@@ -1401,7 +1406,7 @@ export default function App() {
     try {
       // Feed the high-res cropped document (un-binarized) directly into our dedicated 8-stage OCR pipeline
       await prepareEraser(activePage.image, activePage.options);
-      const croppedHighRes = renderPageForOcr(activePage);
+      const croppedHighRes = await renderPageForOcr(activePage);
       const result = await runOcrOnCanvas(croppedHighRes, language, (p) => setProgress(p));
 
       setPages((prev) =>
@@ -1475,7 +1480,7 @@ export default function App() {
           progress: Math.round((idx / pages.length) * 100),
         });
         await prepareEraser(target.image, target.options);
-        const croppedHighRes = renderPageForOcr(target);
+        const croppedHighRes = await renderPageForOcr(target);
         const result = await runOcrOnCanvas(croppedHighRes, language, (p) => {
           const base = (idx / pages.length) * 100;
           const slice = p.progress / pages.length;
@@ -1805,6 +1810,7 @@ export default function App() {
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
           onEraserModeChange={handleEraserModeChange}
+          onBrushChange={handleBrushChange}
           onRequirePro={(reason) => openUpgradeModal(reason)}
           onRotatePage={handleRotatePage}
           onApplyCropQuad={handleApplyCropQuad}
@@ -2010,6 +2016,7 @@ export default function App() {
           onDeletePage={handleDeletePage}
           onFilterChange={handleFilterChange}
           onEraserModeChange={handleEraserModeChange}
+          onBrushChange={handleBrushChange}
           onRequirePro={(reason) => openUpgradeModal(reason)}
           onRotatePage={handleRotatePage}
           onApplyCropQuad={handleApplyCropQuad}

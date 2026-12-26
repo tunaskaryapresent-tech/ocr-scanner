@@ -8,7 +8,7 @@ export interface ScanJob {
   file: File;
   done: number;
   total: number;
-  /** Corners found, shown for a moment before the photo opens */
+  /** Corners found, shown while the rest of the work goes on */
   foundQuad: DocumentQuad | null;
 }
 
@@ -63,7 +63,7 @@ export function ScanProgressOverlay({ job, onHide }: { job: ScanJob; onHide: () 
 
   const points = outline?.map((p) => `${p.x * 100},${p.y * 100}`).join(' ');
   const corners = outline?.map((p) => `${p.x * 100} ${p.y * 100}`).join(' L ');
-  const title = job.foundQuad ? 'Tepi dokumen ditemukan' : 'Merapikan dokumen...';
+  const title = job.foundQuad ? 'Tepi ditemukan, merapikan halaman...' : 'Merapikan dokumen...';
 
   return (
     <div className="kd-scan-progress" role="dialog" aria-modal="true" aria-label="Memproses foto">
@@ -86,7 +86,7 @@ export function ScanProgressOverlay({ job, onHide }: { job: ScanJob; onHide: () 
                 e.currentTarget.style.visibility = 'hidden';
               }}
             />
-            {outline ? (
+            {outline && (
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                 <path
                   d={`M 0 0 H 100 V 100 H 0 Z M ${corners} Z`}
@@ -101,9 +101,8 @@ export function ScanProgressOverlay({ job, onHide }: { job: ScanJob; onHide: () 
                   vectorEffect="non-scaling-stroke"
                 />
               </svg>
-            ) : (
-              <span className="kd-scan-progress-beam" aria-hidden="true" />
             )}
+            <span className="kd-scan-progress-beam" aria-hidden="true" />
           </div>
         ) : (
           <span className="kd-splash-spinner" />
