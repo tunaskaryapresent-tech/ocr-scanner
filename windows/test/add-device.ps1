@@ -1,6 +1,6 @@
 # Adds pretend devices that Windows sees as connected scanners without a driver.
-# Usage: add-device.ps1 "USB\VID_04B8&PID_0142" ...   (as administrator)
-param([Parameter(Mandatory, ValueFromRemainingArguments)][string[]]$HardwareIds)
+# Usage: add-device.ps1 @{ "USB\VID_04A9&PID_1909" = "CanoScan" }   (as administrator)
+param([Parameter(Mandatory)][hashtable]$Devices)
 
 Add-Type -TypeDefinition @'
 using System;
@@ -22,19 +22,18 @@ public static class PretendDevice
     [DllImport("setupapi.dll", SetLastError = true)]
     private static extern bool SetupDiCallClassInstaller(int function, IntPtr set, ref DeviceInfo info);
 
-    public static void Add(string hardwareId)
+    public static void Add(string hardwareId, string name)
     {
         const int generateId = 1, hardwareIdProperty = 1, registerDevice = 0x19;
         var none = Guid.Empty;
         var info = new DeviceInfo { Size = Marshal.SizeOf(typeof(DeviceInfo)) };
         var set = SetupDiCreateDeviceInfoList(IntPtr.Zero, IntPtr.Zero);
         var value = Encoding.Unicode.GetBytes(hardwareId + "\0\0");
-        if (!SetupDiCreateDeviceInfoW(set, "KLIKDOTEST", ref none, null, IntPtr.Zero, generateId, ref info)
+        if (!SetupDiCreateDeviceInfoW(set, "KLIKDOTEST", ref none, name, IntPtr.Zero, generateId, ref info)
             || !SetupDiSetDeviceRegistryPropertyW(set, ref info, hardwareIdProperty, value, value.Length)
             || !SetupDiCallClassInstaller(registerDevice, set, ref info)) throw new Win32Exception();
     }
 }
 '@
 
-foreach ($id in $HardwareIds) { [PretendDevice]::Add($id) }
-pnputil /scan-devices | Out-Null
+foreach ($id in $Devices.Keys) { [PretendDevice]::Add($id, $Devices[$id]) }
