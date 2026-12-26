@@ -11,10 +11,30 @@ on:
 permissions:
   contents: write
 
+# Build main berjalan satu per satu agar versi lama tidak menimpa rilis yang lebih baru.
+concurrency:
+  group: build-apk-${{ github.ref }}
+
+env:
+  # Hanya build dari main yang memakai kunci rilis dan diterbitkan.
+  # Build lain memakai kunci sekali pakai, hanya untuk memastikan APK bisa dibuat.
+  IS_RELEASE: ${{ github.ref == 'refs/heads/main' }}
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
+      - name: Check release signing secrets
+        if: env.IS_RELEASE == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 atau ANDROID_KEYSTORE_PASSWORD belum diisi. Ikuti SETUP-KUNCI-APK.md, lalu jalankan ulang. APK di halaman rilis tidak berubah."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -97,6 +117,11 @@ jobs:
               );
               fs.writeFileSync(p, g);
             }
+            // Android menolak pembaruan yang versionCode-nya lebih rendah, jadi pakai nomor build yang selalu naik.
+            const run = process.env.GITHUB_RUN_NUMBER;
+            g = g.replace(/versionCode \d+/, `versionCode ${run}`).replace(/versionName "[^"]*"/, `versionName "1.0.${run}"`);
+            if (!g.includes(`versionCode ${run}\n`)) throw new Error("versionCode tidak ditemukan di build.gradle");
+            fs.writeFileSync(p, g);
           ' "$APP_GRADLE"
 
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
@@ -596,19 +621,37 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../KlikDo.apk
-          ls -lh ../KlikDo.apk
+          ./gradlew assembleRelease
+
+      - name: Sign KlikDo Android APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ env.IS_RELEASE == 'true' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          KS_PASS: ${{ env.IS_RELEASE == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || 'kunci-uji-sekali-pakai' }}
+        run: |
+          KEYSTORE="$RUNNER_TEMP/klikdo-release.pfx"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          if [ "$IS_RELEASE" = "true" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$KEYSTORE"
+          else
+            keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -storepass:env KS_PASS \
+              -alias uji -dname "CN=KlikDo Uji" -keyalg RSA -keysize 2048 -validity 30
+          fi
+
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$BUILD_TOOLS/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk KlikDo.apk
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-pass env:KS_PASS KlikDo.apk
+          # Sidik jari sertifikat bersifat publik dan harus sama di setiap rilis.
+          "$BUILD_TOOLS/apksigner" verify --print-certs KlikDo.apk
+          ls -lh KlikDo.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KlikDo-APK
+          name: ${{ env.IS_RELEASE == 'true' && 'KlikDo-APK' || 'KlikDo-APK-uji' }}
           path: KlikDo.apk
 
       - name: Publish APK to GitHub Release (latest-apk)
-        # Build dari pull request hanya memastikan APK bisa dibuat
-        if: github.ref == 'refs/heads/main'
+        if: env.IS_RELEASE == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
@@ -617,5 +660,6 @@ jobs:
             **KlikDo Android APK** (Ringan, Cepat, Auto-Crop Dokumen & Google ML Kit OCR).
             - Unduh `KlikDo.apk` di bawah lalu install di HP Android Anda.
             - Semua hasil PDF, JPG, Word (`.docx`), dan Excel (`.xlsx`) tersimpan otomatis ke folder **Downloads/KlikDo/**.
+            - Versi baru bisa langsung dipasang di atas versi lama. Jika muncul "Aplikasi tidak terpasang", HP Anda masih memakai versi sebelum pergantian kunci: simpan dulu hasil scan yang penting, hapus KlikDo lama, lalu pasang yang ini. Cukup sekali.
           files: KlikDo.apk
           make_latest: true

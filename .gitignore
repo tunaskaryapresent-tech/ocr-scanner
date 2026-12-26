@@ -20,6 +20,12 @@ admin-keygen.html
 admin-keygen*.html
 *.private-key.json
 
+# Android release signing key (NEVER commit!)
+*.pfx
+*.p12
+*.jks
+*.keystore
+
 # Logs
 *.log
 npm-debug.log*
