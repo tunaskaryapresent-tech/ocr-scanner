@@ -1,0 +1,9 @@
+handwriting-v1.ort finds handwriting and print on a scanned page. It was trained for this app from scratch.
+
+Training material:
+- Handwriting: NIST Special Database 19 (public domain, U.S. National Institute of Standards and Technology)
+- Print and further handwriting: pages set in fonts from Google Fonts (SIL Open Font License)
+- Doodles: Quick, Draw! dataset by Google (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)
+- Photos: Open Images V7 validation set (images listed as CC BY 2.0, https://creativecommons.org/licenses/by/2.0/)
+
+None of this material is contained in the file.

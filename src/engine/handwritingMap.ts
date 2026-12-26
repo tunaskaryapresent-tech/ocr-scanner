@@ -1,4 +1,4 @@
-import { downloadModel, runModel } from './onDeviceModel';
+import { runModel } from './onDeviceModel';
 
 /**
  * Tells handwriting and print apart, pixel by pixel. Both are answered separately, because a pen stroke
@@ -21,10 +21,6 @@ const PIECE_SIZE = 1100;
 /** Extra surroundings for each piece, because the network judges a stroke by what is next to it */
 const MARGIN = 96;
 const STEP = 32;
-
-export function downloadHandwritingModel(): void {
-  downloadModel(MODEL_FILE).catch(() => undefined);
-}
 
 function drawScaled(source: HTMLCanvasElement, w: number, h: number): ImageData {
   let from = source;

@@ -12,6 +12,16 @@ const PRINT = 105;
 const SURE_PRINT = 185;
 /** Print this uncertain may be the soft edge of a letter and is not overwritten next to a stroke */
 const MAYBE_PRINT = 70;
+/** How much lighter than print colored ink must be in its brightest channel to tell the two apart by color */
+const CLEARLY_LIGHTER = 0.25;
+/** Share of a stroke that may lie on print before the print under it is no longer believed */
+const GHOST_SHARE = 0.6;
+/** Average along such a stroke from which it is handwriting after all... */
+const SURE_ALONG = 205;
+/** ...and from which it is if there is empty paper around it */
+const SURE_ON_PAPER = 165;
+/** Pixels this light compared to the paper hold no print, whatever the network says */
+const PAPER_LIGHT = 0.93;
 /** Side of the squares in which the ink color of strokes and of print is averaged, as a share of the page */
 const INK_CELLS = 72;
 /** Colorfulness (0..1, relative to the paper) above which a stroke is colored ink rather than pencil or black */
@@ -25,6 +35,8 @@ interface InkGrid {
   cell: number;
   /** Colorfulness of the handwriting around each cell */
   handChroma: Float32Array;
+  /** Brightest color channel of the handwriting around each cell, relative to the paper */
+  handLight: Float32Array;
   /** Color of the print around each cell, relative to the paper */
   print: Rgb;
 }
@@ -99,6 +111,7 @@ function measureInk(
   const gw = Math.ceil(w / cell);
   const gh = Math.ceil(h / cell);
   const handChroma = new Float32Array(gw * gh);
+  const handLight = new Float32Array(gw * gh);
   const handWeight = new Float32Array(gw * gh);
   const color: Rgb = [new Float32Array(gw * gh), new Float32Array(gw * gh), new Float32Array(gw * gh)];
   const printWeight = new Float32Array(gw * gh);
@@ -122,6 +135,7 @@ function measureInk(
         if (print[p] >= MAYBE_PRINT) continue;
         const light = Math.max(0, 1.02 - Math.min(r, g, b)) ** 2;
         handChroma[q] += (Math.max(r, g, b) - Math.min(r, g, b)) * light;
+        handLight[q] += Math.max(r, g, b) * light;
         handWeight[q] += light;
       } else if (hand[p] < 30) {
         color[0][q] += r * weight;
@@ -131,13 +145,39 @@ function measureInk(
       }
     }
   }
-  spread([handChroma], handWeight, gw, gh);
+  spread([handChroma, handLight], handWeight, gw, gh);
   spread(color, printWeight, gw, gh);
   for (let q = 0; q < gw * gh; q++) {
     handChroma[q] = handWeight[q] > 0 ? handChroma[q] / handWeight[q] : 0;
+    handLight[q] = handWeight[q] > 0 ? handLight[q] / handWeight[q] : 0;
     for (const plane of color) plane[q] = printWeight[q] > 0 ? plane[q] / printWeight[q] : 0.15;
   }
-  return { gw, gh, cell, handChroma, print: color };
+  return { gw, gh, cell, handChroma, handLight, print: color };
+}
+
+/** The network sometimes calls whole areas of empty paper print. Takes that back wherever there is no ink. */
+function clearEmptyPaper(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  print: Uint8Array,
+  surface: PaperSurface,
+): void {
+  const paper = [new Float32Array(w), new Float32Array(w), new Float32Array(w)];
+  for (let y = 0; y < h; y++) {
+    paperRow(surface, surface.r, y, w, h, paper[0]);
+    paperRow(surface, surface.g, y, w, h, paper[1]);
+    paperRow(surface, surface.b, y, w, h, paper[2]);
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (print[p] === 0) continue;
+      const light =
+        data[p * 4] >= paper[0][x] * PAPER_LIGHT &&
+        data[p * 4 + 1] >= paper[1][x] * PAPER_LIGHT &&
+        data[p * 4 + 2] >= paper[2][x] * PAPER_LIGHT;
+      if (light) print[p] = 0;
+    }
+  }
 }
 
 /** Marks everything within a square of the given radius around marked pixels */
@@ -192,6 +232,60 @@ function findStrokes(hand: Uint8Array, w: number, h: number): Uint8Array {
     }
   }
   return stroke;
+}
+
+/**
+ * Settles strokes that the network takes for print as well along most of their length. Print that is merely
+ * crossed covers a small part of a stroke, so here the same ink is claimed twice. It is
+ * handwriting where the network is very sure of that, or fairly sure with empty paper around it. Otherwise it is print, such as a face in a photo, and no stroke. The handwriting among them is returned,
+ * because drawing "print" again there would leave a ghost of it on the page.
+ */
+function settleDoubtfulStrokes(
+  stroke: Uint8Array,
+  hand: Uint8Array,
+  print: Uint8Array,
+  w: number,
+  h: number,
+  away: number,
+): Uint8Array {
+  const doubtful = new Uint8Array(w * h);
+  const seen = new Uint8Array(w * h);
+  for (let start = 0; start < w * h; start++) {
+    if (!stroke[start] || seen[start]) continue;
+    seen[start] = 1;
+    const members = [start];
+    let both = 0;
+    let sum = 0;
+    let empty = 0;
+    let outside = 0;
+    for (let i = 0; i < members.length; i++) {
+      const at = members[i];
+      if (print[at] >= PRINT) both++;
+      sum += hand[at];
+      const x = at % w;
+      for (const q of [x >= away ? at - away : -1, x + away < w ? at + away : -1, at - away * w, at + away * w]) {
+        if (q < 0 || q >= w * h || stroke[q]) continue;
+        outside++;
+        if (print[q] < MAYBE_PRINT) empty++;
+      }
+      for (let dy = -w; dy <= w; dy += w) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const q = at + dy + dx;
+          if (q < 0 || q >= w * h || x + dx < 0 || x + dx >= w || seen[q] || !stroke[q]) continue;
+          seen[q] = 1;
+          members.push(q);
+        }
+      }
+    }
+    if (both <= members.length * GHOST_SHARE) continue;
+    const sure = sum / members.length;
+    const written = sure > SURE_ALONG || (sure > SURE_ON_PAPER && empty > outside * 0.6);
+    for (const p of members) {
+      if (written) doubtful[p] = 1;
+      else stroke[p] = 0;
+    }
+  }
+  return doubtful;
 }
 
 /** Fills the holes from their edges inwards with the paper around them, so tinted and shaded paper stays even */
@@ -255,10 +349,15 @@ export function removeHandwriting(
     mapRow(map.print, map, y, w, h, print.subarray(y * w, (y + 1) * w));
   }
   const surface = estimatePaperSurface(data, w, h);
+  clearEmptyPaper(data, w, h, print, surface);
   const ink = measureInk(data, w, h, hand, print, surface);
   const cellAt = (p: number) => Math.floor(Math.floor(p / w) / ink.cell) * ink.gw + Math.floor((p % w) / ink.cell);
 
+  // The soft edge and the color bleeding of a stroke reach a little further than the stroke, so the new
+  // background comes from beyond them
+  const reach = Math.max(2, Math.round(Math.max(w, h) / 620));
   const stroke = findStrokes(hand, w, h);
+  const ghosts = settleDoubtfulStrokes(stroke, hand, print, w, h, reach * 3);
   let any = false;
   for (let p = 0; p < total; p++) {
     if (!stroke[p]) continue;
@@ -267,11 +366,9 @@ export function removeHandwriting(
   }
   if (!any) return;
 
-  // The soft edge and the color bleeding of a stroke reach a little further than the stroke, so the new
-  // background comes from beyond them
-  const reach = Math.max(2, Math.round(Math.max(w, h) / 620));
   const near = grow(stroke, w, h, reach);
   const around = grow(stroke, w, h, reach * 3);
+  const doubtful = grow(ghosts, w, h, reach);
   const refill = new Uint8Array(total);
   const usable = new Uint8Array(total);
   for (let p = 0; p < total; p++) {
@@ -279,7 +376,15 @@ export function removeHandwriting(
     else if (print[p] < 15 && hand[p] < 30) usable[p] = 1;
   }
   const before = data.slice();
-  const open = fillFromEdges(data, w, h, refill, usable);
+  let open = fillFromEdges(data, w, h, refill, usable);
+  if (open.length > 0) {
+    // Nothing clean nearby, such as in a dark corner: whatever is next to the stroke still fits better than
+    // the estimated paper color
+    const rest = new Uint8Array(total);
+    for (const p of open) rest[p] = 1;
+    for (let p = 0; p < total; p++) usable[p] = !rest[p] && (refill[p] || hand[p] < 30) ? 1 : 0;
+    open = fillFromEdges(data, w, h, rest, usable);
+  }
 
   const paper = [new Float32Array(w), new Float32Array(w), new Float32Array(w)];
   const planes = [surface.r, surface.g, surface.b];
@@ -306,11 +411,21 @@ export function removeHandwriting(
         if (!smudged) for (let c = 0; c < 3; c++) data[i + c] = before[i + c];
         continue;
       }
-      if (print[p] < PRINT) continue;
       readPaper();
       const x = p - y * w;
       const q = cellAt(p);
-      const cover = Math.min(1, (print[p] - PRINT) / (SURE_PRINT - PRINT));
+      const printLight = Math.min(1, Math.max(ink.print[0][q], ink.print[1][q], ink.print[2][q]));
+      const gap = ink.handLight[q] - printLight;
+      let cover = 0;
+      if (ink.handChroma[q] >= COLORED && gap >= CLEARLY_LIGHTER) {
+        // Red ink stays bright in red and blue ink in blue, print is dark in every channel, also under the ink
+        const i = p * 4;
+        const light = Math.max(before[i] / paper[0][x], before[i + 1] / paper[1][x], before[i + 2] / paper[2][x]);
+        cover = Math.max(0, Math.min(1, ((ink.handLight[q] - light) / gap - 0.3) / 0.4));
+      } else if (!doubtful[p]) {
+        cover = Math.max(0, Math.min(1, (print[p] - PRINT) / (SURE_PRINT - PRINT)));
+      }
+      if (cover === 0) continue;
       const grid = Math.min(surface.gh - 1, Math.floor((y * surface.gh) / h)) * surface.gw;
       const picture = surface.picture[grid + Math.min(surface.gw - 1, Math.floor((x * surface.gw) / w))];
       for (let c = 0; c < 3; c++) {
