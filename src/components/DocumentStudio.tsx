@@ -18,6 +18,7 @@ import {
   Trash2,
   ZoomIn,
   ZoomOut,
+  WandSparkles,
 } from 'lucide-react';
 import {
   FILTER_OPTIONS,
@@ -48,6 +49,8 @@ interface DocumentStudioProps {
   onRequirePro: (reason: string) => void;
   onRotatePage: () => void;
   onApplyCropQuad: (quad: DocumentQuad) => void;
+  /** Switches the automatic flattening and cleaning of this page off or on */
+  onToggleTidy: () => void;
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
   onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
@@ -74,6 +77,7 @@ export function DocumentStudio({
   onRequirePro,
   onRotatePage,
   onApplyCropQuad,
+  onToggleTidy,
   onAnnotationsChange,
   onOpenCamera,
   onAddFiles,
@@ -222,6 +226,23 @@ export function DocumentStudio({
               <span>Hapus Coretan</span>
               {!isPro && <em className="kd-mini-pro-tag">PRO</em>}
             </button>
+
+            {(activePage.options.mesh || activePage.options.cover) && (
+              <button
+                type="button"
+                className={`kd-mini-pill ${activePage.options.untidied ? '' : 'active'}`}
+                aria-label="Rapi otomatis"
+                aria-pressed={!activePage.options.untidied}
+                onClick={() => {
+                  setShowOriginal(false);
+                  onToggleTidy();
+                }}
+                title="Ratakan lipatan dan hapus tangan atau benda di atas kertas"
+              >
+                <WandSparkles size={13} />
+                <span>Rapi</span>
+              </button>
+            )}
 
             <div className="kd-zoom-pill">
               <button

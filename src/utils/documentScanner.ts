@@ -13,6 +13,7 @@ import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
 import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
 import { estimatePaperSurface } from '../engine/paperSurface';
 import { applyScannerFilterToCanvas, bestFilterFor } from '../engine/scannerFilters';
+import { downloadTidyModels, isTidied, renderTidyPage } from '../engine/tidyPage';
 
 export { renderRotatedCanvas };
 
@@ -20,9 +21,11 @@ export function prewarmDocumentDetector(): void {
   void prewarmNeuralDocumentDetector();
 }
 
-/** Fetches the files auto crop needs, without starting it */
+/** Fetches the files auto crop and the cleaning of pages need, without starting them */
 export function downloadDocumentDetector(): void {
-  downloadNeuralDocumentDetector().catch(() => undefined);
+  downloadNeuralDocumentDetector()
+    .then(downloadTidyModels)
+    .catch(() => undefined);
 }
 
 export async function detectDocumentQuadAsync(
@@ -42,16 +45,23 @@ export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
   });
 }
 
+type PageShape = Pick<PreprocessOptions, 'rotation' | 'quad' | 'mesh' | 'cover' | 'untidied'>;
+
+/** The page cut out of the photo, flattened and cleaned when needed */
+function cropPage(img: HTMLImageElement, options: PageShape, maxDimension: number): HTMLCanvasElement {
+  if (isTidied(options)) return renderTidyPage(img, options, maxDimension);
+  return autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension).canvas;
+}
+
 /**
  * Perspective-warps & rotates a document without applying any filter (used for cached interactive previews).
  */
 export function renderWarpedDocumentCanvas(
   img: HTMLImageElement,
-  options: Pick<PreprocessOptions, 'rotation' | 'quad'>,
+  options: PageShape,
   maxDimension = 1080,
 ): HTMLCanvasElement {
-  const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
-  return canvas;
+  return cropPage(img, options, maxDimension);
 }
 
 /** Below this size text is too small to tell from paper grain, so small pictures are filtered larger first */
@@ -82,7 +92,7 @@ export function renderDocumentCanvas(
   if (filtered && maxDimension < MIN_FILTER_SIZE) {
     return shrinkCanvas(renderDocumentCanvas(img, options, MIN_FILTER_SIZE), maxDimension);
   }
-  const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
+  const canvas = cropPage(img, options, maxDimension);
   // An uncropped page still carries the rotation used to draw it, which would misplace annotations
   canvas.getContext('2d')?.resetTransform();
   if (options.eraserMode && options.eraserMode !== 'off') {
@@ -94,7 +104,7 @@ export function renderDocumentCanvas(
 /** Picks the filter that suits the cropped page best */
 export function chooseBestFilter(
   img: HTMLImageElement,
-  options: Pick<PreprocessOptions, 'rotation' | 'quad'>,
+  options: PageShape,
 ): FilterMode {
   const page = renderWarpedDocumentCanvas(img, options, MIN_FILTER_SIZE);
   const ctx = page.getContext('2d', { willReadFrequently: true });
@@ -129,7 +139,7 @@ export async function generateFilterPreviews(
   const modes: FilterMode[] = ['ai_clean', 'magic', 'color', 'grayscale', 'bw', 'none'];
 
   // The perspective is corrected once, then every filter works on a copy
-  const { canvas: baseWarped } = autoCropDocumentCanvas(img, options.rotation, options.quad, MIN_FILTER_SIZE);
+  const baseWarped = cropPage(img, options, MIN_FILTER_SIZE);
   const base = baseWarped
     .getContext('2d', { willReadFrequently: true })
     ?.getImageData(0, 0, baseWarped.width, baseWarped.height);
