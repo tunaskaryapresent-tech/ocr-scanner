@@ -14,7 +14,7 @@ export interface HandwritingMap {
   print: Uint8Array;
 }
 
-const MODEL_FILE = 'handwriting-v1.ort';
+const MODEL_FILE = 'handwriting-2.bin';
 /** The network was trained on pages of about this size, where a stroke is 2 to 4 pixels wide */
 const MAP_LONG_SIDE = 1536;
 /** Larger pieces are faster, smaller ones need less memory */

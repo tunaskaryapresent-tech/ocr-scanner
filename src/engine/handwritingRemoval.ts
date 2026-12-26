@@ -3,23 +3,25 @@ import type { HandwritingMap } from './handwritingMap';
 import { estimatePaperSurface, type PaperSurface } from './paperSurface';
 
 /** From here on a pixel can belong to a stroke */
-const HAND = 80;
+const HAND = 60;
 /** A stroke is only believed if the network is this sure somewhere along it */
-const SURE_HAND = 150;
+const SURE_HAND = 120;
 /** Under a stroke, print is drawn again from here on... */
-const PRINT = 105;
+const PRINT = 75;
 /** ...and with its full color from here on */
-const SURE_PRINT = 185;
+const SURE_PRINT = 140;
 /** Print this uncertain may be the soft edge of a letter and is not overwritten next to a stroke */
 const MAYBE_PRINT = 70;
 /** How much lighter than print colored ink must be in its brightest channel to tell the two apart by color */
 const CLEARLY_LIGHTER = 0.25;
 /** Share of a stroke that may lie on print before the print under it is no longer believed */
-const GHOST_SHARE = 0.6;
-/** Average along such a stroke from which it is handwriting after all... */
-const SURE_ALONG = 205;
-/** ...and from which it is if there is empty paper around it */
-const SURE_ON_PAPER = 165;
+const GHOST_SHARE = 0.8;
+/** How much more such a stroke and the ink beside it must look like handwriting than like print */
+const WRITTEN_LEAN = 0;
+/** Share of the surroundings that must be empty paper for a stroke to stand alone */
+const EMPTY_SHARE = 0.6;
+/** Side of the squares in which the ink beside a stroke is compared, as a share of the page */
+const LEAN_CELLS = 48;
 /** Pixels this light compared to the paper hold no print, whatever the network says */
 const PAPER_LIGHT = 0.93;
 /** Side of the squares in which the ink color of strokes and of print is averaged, as a share of the page */
@@ -235,10 +237,44 @@ function findStrokes(hand: Uint8Array, w: number, h: number): Uint8Array {
 }
 
 /**
+ * How much more the ink around each spot looks like handwriting (above 0) or like print (below 0), -1..1.
+ * Letters of one word belong together, so this settles the ones that could be either.
+ */
+function leanAround(hand: Uint8Array, print: Uint8Array, w: number, h: number): (p: number) => number {
+  const cell = Math.max(8, Math.round(Math.max(w, h) / LEAN_CELLS));
+  const gw = Math.ceil(w / cell);
+  const gh = Math.ceil(h / cell);
+  const lean = new Float32Array(gw * gh);
+  const ink = new Float32Array(gw * gh);
+  for (let y = 0; y < h; y++) {
+    const row = Math.floor(y / cell) * gw;
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (hand[p] < HAND && print[p] < PRINT) continue;
+      const q = row + Math.floor(x / cell);
+      lean[q] += (hand[p] - print[p]) / 255;
+      ink[q]++;
+    }
+  }
+  return (p) => {
+    const cx = Math.floor((p % w) / cell);
+    const cy = Math.floor(Math.floor(p / w) / cell);
+    let sum = 0;
+    let n = 1;
+    // Lines run across the page, so neighbors to the side count and those above and below do not
+    for (let x = Math.max(0, cx - 2); x <= Math.min(gw - 1, cx + 2); x++) {
+      sum += lean[cy * gw + x];
+      n += ink[cy * gw + x];
+    }
+    return sum / n;
+  };
+}
+
+/**
  * Settles strokes that the network takes for print as well along most of their length. Print that is merely
- * crossed covers a small part of a stroke, so here the same ink is claimed twice. It is
- * handwriting where the network is very sure of that, or fairly sure with empty paper around it. Otherwise it is print, such as a face in a photo, and no stroke. The handwriting among them is returned,
- * because drawing "print" again there would leave a ghost of it on the page.
+ * crossed covers a small part of a stroke, so here the same ink is claimed twice. The stroke itself and the
+ * ink beside it decide which one it is; print, such as a face in a photo, is no stroke. Handwriting with
+ * empty paper around it is returned, because drawing "print" again there would leave a ghost of it on the page.
  */
 function settleDoubtfulStrokes(
   stroke: Uint8Array,
@@ -250,18 +286,21 @@ function settleDoubtfulStrokes(
 ): Uint8Array {
   const doubtful = new Uint8Array(w * h);
   const seen = new Uint8Array(w * h);
+  const around = leanAround(hand, print, w, h);
   for (let start = 0; start < w * h; start++) {
     if (!stroke[start] || seen[start]) continue;
     seen[start] = 1;
     const members = [start];
     let both = 0;
-    let sum = 0;
+    let own = 0;
+    let beside = 0;
     let empty = 0;
     let outside = 0;
     for (let i = 0; i < members.length; i++) {
       const at = members[i];
       if (print[at] >= PRINT) both++;
-      sum += hand[at];
+      own += (hand[at] - print[at]) / 255;
+      if (i % 8 === 0) beside += around(at) * 8;
       const x = at % w;
       for (const q of [x >= away ? at - away : -1, x + away < w ? at + away : -1, at - away * w, at + away * w]) {
         if (q < 0 || q >= w * h || stroke[q]) continue;
@@ -278,8 +317,9 @@ function settleDoubtfulStrokes(
       }
     }
     if (both <= members.length * GHOST_SHARE) continue;
-    const sure = sum / members.length;
-    const written = sure > SURE_ALONG || (sure > SURE_ON_PAPER && empty > outside * 0.6);
+    const written = (own + beside) / members.length > WRITTEN_LEAN;
+    const alone = empty > outside * EMPTY_SHARE;
+    if (written && !alone) continue;
     for (const p of members) {
       if (written) doubtful[p] = 1;
       else stroke[p] = 0;
