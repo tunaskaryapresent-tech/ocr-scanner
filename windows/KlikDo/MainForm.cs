@@ -35,6 +35,10 @@ internal sealed class MainForm : Form
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
     private readonly Panel _offline = new() { Dock = DockStyle.Fill, BackColor = Color.White, Visible = false };
     private readonly ScannerService _scanners = new();
+    private readonly ScannerDrivers _drivers;
+    // Windows reports a new device in many small steps
+    private readonly Timer _devicesChanged = new() { Interval = 3000 };
+    private bool _scannersWanted;
     private readonly FolderWatcher _folder;
     private readonly string _folderSetting = Path.Combine(Log.DataFolder, "folder.txt");
     private readonly List<string> _waiting = new();
@@ -54,6 +58,12 @@ internal sealed class MainForm : Form
         Controls.Add(_web);
         Controls.Add(_offline);
 
+        _drivers = new ScannerDrivers(SendDrivers);
+        _devicesChanged.Tick += async (_, _) =>
+        {
+            _devicesChanged.Stop();
+            if (!_scanners.IsScanning) await CheckDriversAsync(false);
+        };
         _folder = new FolderWatcher(files => OnUi(() => SendFiles(files)));
         if (loginLink.Length > 0) Send(new { type = "auth", url = loginLink });
         Load += async (_, _) =>
@@ -233,7 +243,15 @@ internal sealed class MainForm : Form
                     SendFolder();
                     break;
                 case "findScanners":
+                    _scannersWanted = true;
                     _ = FindScannersAsync();
+                    _ = CheckDriversAsync(true);
+                    break;
+                case "installDriver":
+                    _ = InstallDriverAsync(() => _drivers.InstallAsync(Text("id")));
+                    break;
+                case "installMakerDriver":
+                    _ = InstallDriverAsync(() => _drivers.InstallFromMakerAsync(Text("id"), Text("url")));
                     break;
                 case "scan":
                     _ = ScanAsync(new ScanRequest
@@ -282,6 +300,37 @@ internal sealed class MainForm : Form
         scanners = machines.Select(m => new { id = m.Id, name = m.Name }).ToArray(),
         done,
     })));
+
+    // Drivers
+
+    protected override void WndProc(ref Message m)
+    {
+        const int deviceChange = 0x0219;
+        if (m.Msg == deviceChange && _scannersWanted)
+        {
+            _devicesChanged.Stop();
+            _devicesChanged.Start();
+        }
+        base.WndProc(ref m);
+    }
+
+    private async Task CheckDriversAsync(bool searchAgain)
+    {
+        // The machine has just got its driver, from here or from the maker's own installer
+        if (await _drivers.CheckAsync(searchAgain) && !_scanners.IsScanning) await FindScannersAsync();
+    }
+
+    private async Task InstallDriverAsync(Func<Task> install)
+    {
+        await install();
+        await CheckDriversAsync(false);
+    }
+
+    private void SendDrivers(IReadOnlyList<MissingDriver> machines)
+    {
+        var drivers = machines.Select(m => new { id = m.Id, name = m.Name, state = m.State, percent = m.Percent }).ToArray();
+        OnUi(() => Send(new { type = "missingDrivers", drivers }));
+    }
 
     private async Task SendScannerAppsAsync()
     {
@@ -395,6 +444,7 @@ internal sealed class MainForm : Form
     {
         if (disposing)
         {
+            _devicesChanged.Dispose();
             _folder.Dispose();
             _scanners.Dispose();
         }

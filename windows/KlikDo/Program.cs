@@ -19,8 +19,14 @@ internal static class Program
     private static extern bool AllowSetForegroundWindow(int processId);
 
     [STAThread]
-    private static void Main(string[] args)
+    private static int Main(string[] args)
     {
+        // Started by the open window with administrator rights, only for this one task
+        if (args.Length == 2 && args[0] == ScannerDrivers.InstallArgument)
+        {
+            return ScannerDrivers.InstallAsAdministrator(args[1]);
+        }
+
         // Windows starts the app a second time to hand over the Google login. That second
         // copy passes the link to the window that is already open and ends.
         var user = WindowsIdentity.GetCurrent().User?.Value ?? "user";
@@ -31,7 +37,7 @@ internal static class Program
         {
             AllowSetForegroundWindow(AnyProcess);
             SendToOpenWindow(name, link);
-            return;
+            return 0;
         }
 
         Application.EnableVisualStyles();
@@ -46,6 +52,7 @@ internal static class Program
         using var form = new MainForm(link);
         ListenForOtherCopies(name, form);
         Application.Run(form);
+        return 0;
     }
 
     private static void SendToOpenWindow(string pipeName, string link)

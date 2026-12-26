@@ -15,6 +15,7 @@ import { PAYMENT_CONFIG, formatIndonesianDate } from '../../utils/licenseManager
 import { useMachineScan } from '../../utils/useMachineScan';
 import { onWindowsMessage, sendToWindows, type ScannerApp } from '../../utils/windowsApp';
 import { MachineOptions, ScannerFolderCard } from '../MachineScanSheet';
+import { MissingDrivers } from '../MissingDrivers';
 
 export type ScanSource = 'camera' | 'machine';
 
@@ -223,13 +224,14 @@ function MachinePanel({ openDocTitle, onScanned, onScanningChange, onNotify }: M
                 </button>
               ))}
             </div>
-          ) : (
+          ) : isSearching || scan.missingDrivers.length === 0 ? (
             <p className="kd-machine-note">
               {isSearching
                 ? 'Mencari mesin lewat kabel USB dan WiFi...'
                 : 'Mesin belum ditemukan. Nyalakan mesin, sambungkan kabel atau WiFi, dan pasang driver dari mereknya. Untuk ScanSnap, pakai aplikasi scanner dan Folder Otomatis.'}
             </p>
-          )}
+          ) : null}
+          <MissingDrivers drivers={scan.missingDrivers} />
 
           <MachineOptions settings={scan.settings} onChange={scan.change} />
           {openDocTitle !== null && (

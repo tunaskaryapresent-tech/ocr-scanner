@@ -62,6 +62,32 @@ async function connect() {
 }
 
 
+async function testDrivers() {
+  const canon = page.locator('.kd-driver').filter({ hasText: 'CanoScan LiDE 110' });
+  const fujitsu = page.locator('.kd-driver').filter({ hasText: 'fi-7160' });
+  const install = { name: 'Pasang Driver' };
+  await canon.getByRole('button', install).waitFor({ timeout: 200_000 });
+  await fujitsu.getByRole('button', install).waitFor();
+  check((await page.locator('.kd-driver').count()) === 2, 'both scanners without a driver are offered one');
+  await shot('5-driver');
+
+  await canon.getByRole('button', install).click();
+  await canon.waitFor({ state: 'detached', timeout: 300_000 });
+  const device = execFileSync('powershell', ['-NoProfile', '-Command',
+    "Get-CimInstance Win32_PnPEntity | Where-Object { $_.HardwareID -match 'VID_04A9' } | ForEach-Object { $_.PNPClass + ': ' + $_.Name }",
+  ]).toString().trim();
+  check(device.startsWith('Image:'), `the driver from Windows Update is installed (${device})`);
+
+  await fujitsu.getByRole('button', install).click();
+  await fujitsu.getByText('Ikuti langkah di jendela pemasangan').waitFor({ timeout: 300_000 });
+  const running = execFileSync('tasklist', ['/FI', 'IMAGENAME eq PSIPTWAIN*']).toString();
+  check(running.includes('PSIPTWAIN'), "the maker's installer is open");
+  await shot('6-driver-pembuat');
+  execFileSync('taskkill', ['/F', '/T', '/IM', 'PSIPTWAIN*']);
+  await fujitsu.getByRole('button', install).waitFor();
+  check(true, 'closing the installer early offers the driver again');
+}
+
 try {
   page = await connect();
   page.setDefaultTimeout(30_000);
@@ -97,6 +123,7 @@ try {
   await programButtons.click();
   for (let i = 0; i < 40 && !existsSync(opened); i++) await page.waitForTimeout(250);
   check(existsSync(opened), 'the scanning program opens');
+  if (process.env.TEST_DRIVERS === 'true') await testDrivers();
   await machine.click();
   await page.getByRole('button', { name: 'Mulai Scan' }).last().click();
   await page.locator('.cs-paper-canvas').first().waitFor({ timeout: 90_000 });

@@ -144,6 +144,8 @@ internal sealed class ScannerService : IDisposable
         _ => 3,
     };
 
+    public bool IsScanning => _scan != null;
+
     public void Cancel() => _scan?.Cancel();
 
     /// <summary>Scans until the feeder is empty. Returns the number of pages; throws when nothing more can be tried.</summary>

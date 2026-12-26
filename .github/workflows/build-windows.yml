@@ -6,7 +6,7 @@ on:
     paths: [windows/**, .github/workflows/build-windows.yml]
   pull_request:
     branches: [main]
-    paths: [windows/**, .github/workflows/build-windows.yml, src/utils/windowsApp.ts, src/utils/useScannerFolder.ts, src/components/MachineScanSheet.tsx]
+    paths: [windows/**, .github/workflows/build-windows.yml, src/utils/windowsApp.ts, src/utils/useScannerFolder.ts, src/components/MachineScanSheet.tsx, src/components/MissingDrivers.tsx]
   workflow_dispatch:
 
 permissions:
@@ -68,6 +68,8 @@ jobs:
       - name: Test scanning with a virtual scanner
         env:
           PRINT_SHOTS: ${{ github.event_name == 'pull_request' }}
+          # Fetches real drivers from Microsoft and Ricoh, which must not hold up a release
+          TEST_DRIVERS: ${{ github.event_name == 'pull_request' }}
         run: |
           $msi = "$env:RUNNER_TEMP\twainds.msi"
           Invoke-WebRequest "https://raw.githubusercontent.com/twain/twain-samples/18352fe4ac6c8ee25311173f730f4d900964005e/releases/Twain_Ds_sample01_02040100/twainds.win32.installer.msi" -OutFile $msi -MaximumRetryCount 5 -RetryIntervalSec 10
@@ -83,6 +85,10 @@ jobs:
           npm install --no-save playwright-core@1.56.1
           pip install pillow
           python windows/test/make-samples.py "$env:RUNNER_TEMP/samples"
+          if ($env:TEST_DRIVERS -eq "true") {
+            # Windows Update has a driver for the first; the second gets it from its maker
+            & windows/test/add-device.ps1 @{ "USB\VID_04A9&PID_1909" = "CanoScan LiDE 110"; "USB\VID_04C5&PID_132E" = "fi-7160" }
+          }
           $site = Start-Process npx.cmd -ArgumentList "vite", "preview", "--port", "4173", "--strictPort" -PassThru
           node windows/test/e2e.mjs "$env:RUNNER_TEMP/test-app/KlikDo.exe" "$env:RUNNER_TEMP/samples"
           exit $LASTEXITCODE

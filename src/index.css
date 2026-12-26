@@ -6714,6 +6714,42 @@ div.kd-machine-item {
   gap: 0.7rem;
 }
 
+.kd-driver {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  border: 1px solid var(--kd-blue);
+  border-radius: 16px;
+  background: var(--kd-blue-soft);
+}
+
+.kd-driver > svg {
+  flex-shrink: 0;
+  color: var(--kd-blue);
+}
+
+.kd-driver > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.kd-driver strong {
+  display: block;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.kd-driver p {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.kd-driver button {
+  margin: 0.7rem 0.5rem 0 0;
+}
+
 .kd-machine-folder {
   display: flex;
   gap: 0.75rem;

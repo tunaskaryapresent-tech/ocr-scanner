@@ -5,6 +5,7 @@ import {
   sendToWindows,
   type MachineScanner,
   type MachineScanSettings,
+  type MissingDriver,
 } from './windowsApp';
 import { registerThisComputer, releaseComputer, type WindowsDevice } from './windowsDevices';
 
@@ -58,6 +59,7 @@ export function useMachineScan({
 }: MachineScanOptions) {
   const [settings, setSettings] = useState<MachineScanSettings>(loadSettings);
   const [scanners, setScanners] = useState<MachineScanner[]>([]);
+  const [missingDrivers, setMissingDrivers] = useState<MissingDriver[]>([]);
   const [isSearching, setIsSearching] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
@@ -93,6 +95,9 @@ export function useMachineScan({
         case 'scanners':
           setScanners(message.scanners);
           setIsSearching(!message.done);
+          break;
+        case 'missingDrivers':
+          setMissingDrivers(message.drivers);
           break;
         case 'scanPage':
           pagesRef.current = [
@@ -184,6 +189,7 @@ export function useMachineScan({
     settings,
     change,
     scanners,
+    missingDrivers,
     chosen,
     isSearching,
     search,
