@@ -363,8 +363,8 @@
   display: flex;
   align-items: center;
   gap: 1.1rem;
-  min-height: 128px;
-  padding: 1.2rem 1.4rem;
+  min-height: 104px;
+  padding: 1rem 1.2rem;
   border: 1px solid transparent;
   border-radius: 14px;
   background: linear-gradient(135deg, #2b86ff, #1967ff);
@@ -380,8 +380,8 @@
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 58px;
-  height: 58px;
+  width: 48px;
+  height: 48px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.17);
 }

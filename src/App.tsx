@@ -1823,7 +1823,7 @@ export default function App() {
           {/* Desktop Sidebar matching KlikDo Blue & White theme */}
           <aside className="kd-sidebar" aria-label="Navigasi utama">
             <div className="kd-sidebar-brand">
-              <BrandLogo size={40} />
+              <BrandLogo size={32} />
               <div>
                 <div className="kd-wordmark-text lg">
                   Klik<strong>Do</strong>
@@ -1905,6 +1905,9 @@ export default function App() {
                 docTitle={docTitle}
                 pages={pages}
                 historyCount={libraryCount}
+                recentDocuments={
+                  pages.length > 0 ? documents.filter((d) => d.id !== documentId) : documents
+                }
                 license={license}
                 usage={usage}
                 onOpenCamera={(batch) => openCamera(batch, false)}
@@ -1924,6 +1927,7 @@ export default function App() {
                 onOpenQrScanner={() => void handleOpenQrTool('scan')}
                 onOpenQrMaker={() => void handleOpenQrTool('make')}
                 onOpenFilesTab={() => setActiveTab('files')}
+                onOpenDocument={(id) => void handleOpenDocument(id)}
                 onOpenUpgradeModal={() => openUpgradeModal()}
                 onOpenSettingsTab={() => setActiveTab('settings')}
                 onOpenInvite={() => setIsInviteOpen(true)}

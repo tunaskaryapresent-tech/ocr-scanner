@@ -267,19 +267,36 @@ button:active:not(:disabled) {
 .kd-home {
   display: flex;
   flex-direction: column;
-  gap: 1.1rem;
+  gap: 0.95rem;
 }
 
 .kd-mobile-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.15rem 0;
+  gap: 0.5rem;
+}
+
+/* Lines the menu icon up with the cards below */
+.kd-mobile-top > .kd-plain-icon-btn {
+  margin-left: -0.5rem;
+}
+
+.kd-mobile-top-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
+.kd-mobile-top-plan .kd-quota-chip {
+  margin-top: 0;
 }
 
 .kd-greeting h2 {
   margin: 0;
-  font-size: 1.85rem;
+  font-size: 1.6rem;
   font-weight: 800;
   letter-spacing: -0.035em;
   line-height: 1.15;
@@ -296,16 +313,16 @@ button:active:not(:disabled) {
 /* Signature Big Electric-Blue Hero Scan Card */
 .kd-hero-card {
   position: relative;
-  border-radius: 26px;
-  padding: 1.85rem 1.35rem 1.3rem;
+  border-radius: 24px;
+  padding: 1.35rem 1.2rem 1.15rem;
   background: radial-gradient(circle at 86% 18%, rgba(125, 211, 252, 0.34), transparent 45%),
     linear-gradient(145deg, #2b86ff 0%, #1967ff 52%, #0e46d9 100%);
   color: #ffffff;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1.05rem;
-  box-shadow: 0 20px 40px -16px rgba(25, 103, 255, 0.56);
+  gap: 0.85rem;
+  box-shadow: 0 16px 32px -16px rgba(25, 103, 255, 0.5);
   overflow: hidden;
 }
 
@@ -423,18 +440,18 @@ button:active:not(:disabled) {
   color: var(--text-muted);
 }
 
-/* 2x2 Feature Tile Grid (Exact match to KlikDo Home!) */
+/* Three tiles in a row on phones; two when the screen is narrow or the text is large */
 .kd-feature-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.1rem), 1fr));
+  gap: 0.65rem;
 }
 
 .kd-feature-card {
   position: relative;
   border: 1px solid var(--border);
   background: var(--surface);
-  border-radius: 20px;
+  border-radius: 18px;
   display: flex;
   text-align: left;
   cursor: pointer;
@@ -443,7 +460,7 @@ button:active:not(:disabled) {
   flex-direction: column;
   align-items: flex-start;
   gap: 0.55rem;
-  padding: 0.95rem;
+  padding: 0.85rem;
 }
 
 .kd-feature-card:hover {
@@ -453,9 +470,9 @@ button:active:not(:disabled) {
 }
 
 .kd-f-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
   color: #ffffff;
@@ -495,25 +512,99 @@ button:active:not(:disabled) {
 }
 
 .kd-f-text strong {
-  font-size: 0.94rem;
+  font-size: 0.86rem;
   font-weight: 800;
   color: var(--text);
   line-height: 1.3;
 }
 
 .kd-f-text span {
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
   line-height: 1.35;
 }
 
+@media (max-width: 599px) {
+  .kd-feature-grid .kd-feature-card {
+    align-items: center;
+    padding-inline: 0.4rem;
+    text-align: center;
+  }
+
+  /* On the card's edge, clear of the centered icon */
+  .kd-feature-grid .kd-card-corner-badge {
+    top: -0.45rem;
+    right: 0.4rem;
+  }
+}
+
 /* Wide cards have room for the text beside the icon */
 @media (min-width: 600px) {
+  .kd-feature-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .kd-feature-card {
     flex-direction: row;
     align-items: center;
-    gap: 0.78rem;
+    gap: 0.75rem;
   }
+}
+
+.kd-home-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.kd-home-section-head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+}
+
+.kd-home-section-head button {
+  min-height: 36px;
+  padding: 0.3rem 0;
+  border: none;
+  background: none;
+  color: var(--kd-blue);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kd-home-recent {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  padding: 0.45rem 0.85rem;
+}
+
+.kd-home-doc {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kd-home-doc > svg {
+  color: var(--text-faint);
+}
+
+/* Side by side when there is room for both */
+.kd-home-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 0.65rem;
 }
 
 .kd-drop-overlay {
@@ -530,6 +621,13 @@ button:active:not(:disabled) {
   font-size: 1.05rem;
   font-weight: 800;
   pointer-events: none;
+}
+
+/* The mobile header already shows the quota */
+@media (max-width: 959px) {
+  .kd-greeting-row .kd-quota-chip {
+    display: none;
+  }
 }
 
 /* === DOKUMEN SAYA (KlikDo Screen 5) === */
@@ -6055,8 +6153,8 @@ button:active:not(:disabled) {
   width: 100%;
   display: flex;
   align-items: flex-start;
-  gap: 0.85rem;
-  padding: 0.95rem 3rem 0.95rem 0.95rem;
+  gap: 0.75rem;
+  padding: 0.8rem 2.6rem 0.8rem 0.85rem;
   border: none;
   border-radius: inherit;
   background: transparent;
@@ -6069,9 +6167,9 @@ button:active:not(:disabled) {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
   background: linear-gradient(145deg, #2b86ff, #0e46d9);
   color: #ffffff;
 }
@@ -6087,7 +6185,7 @@ button:active:not(:disabled) {
 }
 
 .kd-info-copy strong {
-  font-size: 0.95rem;
+  font-size: 0.88rem;
   font-weight: 800;
   line-height: 1.3;
   color: var(--text);

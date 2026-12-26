@@ -156,7 +156,7 @@ export function DesktopMain(props: DesktopMainProps) {
       <div className="kw-body">
         <aside className="kw-rail">
           <div className="kw-brand">
-            <BrandLogo size={34} />
+            <BrandLogo size={28} />
             <div className="kd-wordmark-text">
               Klik<strong>Do</strong>
             </div>

@@ -22,7 +22,7 @@ export function InfoBanner({ canInstallWindowsApp, onOpen }: InfoBannerProps) {
     <section className="kd-info-banner" aria-label="Info KlikDo">
       <button type="button" className="kd-info-open" onClick={() => onOpen(banner.id)}>
         <span className="kd-info-icon">
-          <Icon size={24} />
+          <Icon size={20} />
         </span>
         <span className="kd-info-copy">
           <strong>{banner.title}</strong>
