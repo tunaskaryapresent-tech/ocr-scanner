@@ -17,9 +17,9 @@ const MODEL_FILE = 'handwriting-v1.ort';
 /** The network was trained on pages of about this size, where a stroke is 2 to 4 pixels wide */
 const MAP_LONG_SIDE = 1536;
 /** Larger pieces are faster, smaller ones need less memory */
-const PIECE_SIZE = 768;
+const PIECE_SIZE = 1100;
 /** Extra surroundings for each piece, because the network judges a stroke by what is next to it */
-const MARGIN = 48;
+const MARGIN = 96;
 const STEP = 32;
 
 export function downloadHandwritingModel(): void {
@@ -46,15 +46,13 @@ function drawScaled(source: HTMLCanvasElement, w: number, h: number): ImageData 
   return ctx.getImageData(0, 0, w, h);
 }
 
-/** Splits a side into equal pieces, each with a margin where the page continues */
+/** Splits a side into equal pieces, each with a margin that also runs past the edges of the page */
 function splitSide(length: number): { from: number; to: number; start: number; size: number }[] {
   const count = Math.max(1, Math.ceil(length / PIECE_SIZE));
   return Array.from({ length: count }, (_, i) => {
     const from = Math.round((length * i) / count);
     const to = Math.round((length * (i + 1)) / count);
-    const start = Math.max(0, from - MARGIN);
-    const end = Math.min(length, to + MARGIN);
-    return { from, to, start, size: Math.ceil((end - start) / STEP) * STEP };
+    return { from, to, start: from - MARGIN, size: Math.ceil((to - from + MARGIN * 2) / STEP) * STEP };
   });
 }
 
@@ -72,10 +70,10 @@ export async function computeHandwritingMap(page: HTMLCanvasElement): Promise<Ha
       const area = row.size * col.size;
       const input = new Float32Array(area * 3);
       for (let y = 0; y < row.size; y++) {
-        // Past the page the last row and column go on, so that no edge appears there
-        const from = Math.min(h - 1, row.start + y) * w;
+        // Past the page its outer rows and columns go on, so that no edge appears there
+        const from = Math.max(0, Math.min(h - 1, row.start + y)) * w;
         for (let x = 0; x < col.size; x++) {
-          const i = (from + Math.min(w - 1, col.start + x)) * 4;
+          const i = (from + Math.max(0, Math.min(w - 1, col.start + x))) * 4;
           const p = y * col.size + x;
           input[p] = data[i] / 255;
           input[area + p] = data[i + 1] / 255;
