@@ -6747,7 +6747,7 @@ div.kd-machine-item {
 }
 
 .kd-driver button {
-  margin-top: 0.7rem;
+  margin: 0.7rem 0.5rem 0 0;
 }
 
 .kd-machine-folder {
