@@ -1821,6 +1821,22 @@ button:active:not(:disabled) {
   max-height: calc(max(240px, 100dvh - 450px) * var(--kd-zoom, 1));
 }
 
+/* On phones the page fits the space that is really left, whatever bars are open around it.
+   Browsers without container units keep the estimates above. */
+@media (max-width: 959px) {
+  .kd-canvas-stage {
+    container-type: size;
+  }
+
+  .cs-paper-canvas {
+    max-height: calc(max(160px, 100cqh) * var(--kd-zoom, 1));
+  }
+
+  .cs-paper-stage.is-editing .cs-paper-canvas {
+    max-height: calc(max(240px, 100cqh - 7.8rem) * var(--kd-zoom, 1));
+  }
+}
+
 /* Without this, dragging text or a block on a phone scrolls the page instead */
 .cs-paper-stage.tool-select.has-annotations {
   touch-action: none;
@@ -2029,9 +2045,13 @@ button:active:not(:disabled) {
   cursor: pointer;
 }
 
+/* Phones: a low chip with the small picture beside the name, so the page keeps the height */
 .kd-filter-thumb.compact {
-  min-width: 68px;
+  flex-direction: row;
   flex-shrink: 0;
+  min-height: 40px;
+  padding: 0.15rem 0.3rem 0.15rem 0.15rem;
+  border-radius: 10px;
 }
 
 .kd-filter-thumb.active {
@@ -2047,6 +2067,12 @@ button:active:not(:disabled) {
   background: var(--bg);
   width: 0;
   min-width: 100%;
+}
+
+.kd-filter-thumb.compact .kd-filter-thumb-img {
+  width: 26px;
+  min-width: 26px;
+  border-radius: 6px;
 }
 
 .kd-filter-thumb-img img {
