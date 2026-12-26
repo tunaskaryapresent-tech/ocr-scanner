@@ -106,7 +106,14 @@ export interface PrintedPage {
 export type StructuredBlock =
   | {
       kind: 'kop';
-      lines: { text: string; bold: boolean; sizePt: number; printed?: PrintedText }[];
+      lines: {
+        text: string;
+        bold: boolean;
+        sizePt: number;
+        printed?: PrintedText;
+        /** Set when the letterhead has a name on the left and an address on the right */
+        side?: 'left' | 'right';
+      }[];
       ruleStyle: 'double' | 'single';
       logoPng?: Uint8Array;
       logoSide?: 'left' | 'right';
@@ -189,7 +196,7 @@ export interface ScannedPage {
   ocrText: string;
   ocrWords?: OcrWordBox[];
   lowConfidenceCount?: number;
-  ocrEngineUsed?: 'mlkit' | 'tesseract';
+  ocrEngineUsed?: 'ppocr' | 'mlkit' | 'tesseract';
   structuredDoc?: StructuredOcrDocument | null;
   confidence: number | null;
   durationMs: number | null;
@@ -207,7 +214,7 @@ export interface OcrResult {
   text: string;
   wordsList: OcrWordBox[];
   lowConfidenceCount: number;
-  engineUsed: 'mlkit' | 'tesseract';
+  engineUsed: 'ppocr' | 'mlkit' | 'tesseract';
   structured: StructuredOcrDocument;
   confidence: number;
   durationMs: number;
