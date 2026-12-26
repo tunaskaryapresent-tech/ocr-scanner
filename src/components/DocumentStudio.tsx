@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -18,6 +18,7 @@ import {
   Trash2,
   ZoomIn,
   ZoomOut,
+  WandSparkles,
 } from 'lucide-react';
 import {
   FILTER_OPTIONS,
@@ -27,7 +28,8 @@ import {
   type PdfAnnotation,
   type ScannedPage,
 } from '../types/ocr';
-import { generateFilterPreviews } from '../utils/documentScanner';
+import { useBackButton } from '../utils/backButton';
+import { useFilterPreviews } from '../utils/useFilterPreviews';
 import { CropEditorOverlay } from './CropEditorOverlay';
 import { PdfAnnotationCanvas, type EditorTool } from './PdfAnnotationCanvas';
 
@@ -37,8 +39,6 @@ interface DocumentStudioProps {
   activePage: ScannedPage;
   isScanning: boolean;
   isPro: boolean;
-  autoOpenCrop?: boolean;
-  onAutoOpenCropHandled?: () => void;
   onBackHome: () => void;
   onDocTitleChange: (title: string) => void;
   onSelectPage: (id: string) => void;
@@ -49,6 +49,8 @@ interface DocumentStudioProps {
   onRequirePro: (reason: string) => void;
   onRotatePage: () => void;
   onApplyCropQuad: (quad: DocumentQuad) => void;
+  /** Switches the automatic flattening and cleaning of this page off or on */
+  onToggleTidy: () => void;
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
   onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
@@ -56,14 +58,15 @@ interface DocumentStudioProps {
   onOpenShare: () => void;
 }
 
+export const ERASER_PRO_REASON =
+  'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Bayar via QRIS otomatis mulai Rp 9.900/bln!';
+
 export function DocumentStudio({
   docTitle,
   pages,
   activePage,
   isScanning,
   isPro,
-  autoOpenCrop = false,
-  onAutoOpenCropHandled,
   onBackHome,
   onDocTitleChange,
   onSelectPage,
@@ -74,6 +77,7 @@ export function DocumentStudio({
   onRequirePro,
   onRotatePage,
   onApplyCropQuad,
+  onToggleTidy,
   onAnnotationsChange,
   onOpenCamera,
   onAddFiles,
@@ -85,26 +89,20 @@ export function DocumentStudio({
   const [showEraserBar, setShowEraserBar] = useState(false);
   const [isEditingPdf, setIsEditingPdf] = useState(false);
   const [isCropping, setIsCropping] = useState(false);
+  useBackButton(isCropping, () => setIsCropping(false));
   const activeEraser: HandwritingEraserMode = activePage.options.eraserMode ?? 'off';
 
   const handleSelectEraserMode = (mode: HandwritingEraserMode) => {
     if (mode !== 'off' && !isPro) {
-      onRequirePro(
-        'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Coba Gratis 3 Hari sekarang!',
-      );
+      onRequirePro(ERASER_PRO_REASON);
       return;
     }
     setShowOriginal(false);
     onEraserModeChange(mode);
   };
 
-  useEffect(() => {
-    if (autoOpenCrop) {
-      setShowOriginal(false);
-      setIsCropping(true);
-      onAutoOpenCropHandled?.();
-    }
-  }, [autoOpenCrop, onAutoOpenCropHandled]);
+  // "Bandingkan" belongs to one page: a page that was just added must open with its filter
+  useLayoutEffect(() => setShowOriginal(false), [activePage.id]);
   const [editorTool, setEditorTool] = useState<EditorTool>('select');
   const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -124,22 +122,7 @@ export function DocumentStudio({
       ),
   );
 
-  const [filterThumbs, setFilterThumbs] = useState<Partial<Record<FilterMode, string>>>({});
-
-  // Generate miniature filter thumbnails asynchronously AFTER canvas paints so opening Studio never lags
-  useEffect(() => {
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      const thumbs = generateFilterPreviews(activePage.image, activePage.options);
-      if (!cancelled) setFilterThumbs(thumbs);
-    }, 24);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePage.id, activePage.options.quad, activePage.options.rotation]);
+  const filterThumbs = useFilterPreviews(activePage);
 
   const adjustZoom = (delta: number) => {
     setZoom((z) => Math.max(0.75, Math.min(1.5, Math.round((z + delta) * 100) / 100)));
@@ -214,7 +197,7 @@ export function DocumentStudio({
               title="Tambah halaman dari kamera"
             >
               <Plus size={13} />
-              <span>+ Hal</span>
+              <span>Halaman</span>
             </button>
 
             <button
@@ -232,9 +215,7 @@ export function DocumentStudio({
               className={`kd-mini-pill ${activeEraser !== 'off' || showEraserBar ? 'active' : ''}`}
               onClick={() => {
                 if (!isPro) {
-                  onRequirePro(
-                    'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Coba Gratis 3 Hari sekarang!',
-                  );
+                  onRequirePro(ERASER_PRO_REASON);
                   return;
                 }
                 setShowEraserBar((v) => !v);
@@ -245,6 +226,23 @@ export function DocumentStudio({
               <span>Hapus Coretan</span>
               {!isPro && <em className="kd-mini-pro-tag">PRO</em>}
             </button>
+
+            {(activePage.options.mesh || activePage.options.cover) && (
+              <button
+                type="button"
+                className={`kd-mini-pill ${activePage.options.untidied ? '' : 'active'}`}
+                aria-label="Rapi otomatis"
+                aria-pressed={!activePage.options.untidied}
+                onClick={() => {
+                  setShowOriginal(false);
+                  onToggleTidy();
+                }}
+                title="Ratakan lipatan dan hapus tangan atau benda di atas kertas"
+              >
+                <WandSparkles size={13} />
+                <span>Rapi</span>
+              </button>
+            )}
 
             <div className="kd-zoom-pill">
               <button
@@ -274,8 +272,8 @@ export function DocumentStudio({
               {(
                 [
                   ['off', 'Normal'],
-                  ['color_pen', 'Hapus Pulpen'],
-                  ['all_marks', 'Pulpen + Pensil'],
+                  ['color_pen', 'Pulpen Warna'],
+                  ['all_marks', 'Semua Coretan'],
                 ] as [HandwritingEraserMode, string][]
               ).map(([mode, label]) => (
                 <button
@@ -459,8 +457,8 @@ export function DocumentStudio({
               {(
                 [
                   ['off', 'Normal'],
-                  ['color_pen', 'Pulpen'],
-                  ['all_marks', '+ Pensil'],
+                  ['color_pen', 'Pulpen warna'],
+                  ['all_marks', 'Semua coretan'],
                 ] as [HandwritingEraserMode, string][]
               ).map(([mode, label]) => (
                 <button

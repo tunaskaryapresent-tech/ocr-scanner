@@ -50,6 +50,22 @@ Tambahkan `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` di **GitHub Repo → 
 
 Build APK juga membutuhkan kunci rilis. Ikuti [SETUP-KUNCI-APK.md](SETUP-KUNCI-APK.md).
 
+## 5. Aktifkan Backup Google Drive (fitur Pro)
+Dokumen dikirim langsung dari perangkat ke Google Drive pengguna, tidak lewat server KlikDo atau Supabase. Menu backup baru muncul setelah langkah 4.
+
+1. Di project Google Cloud yang sama dengan login Google, buka [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) → **Enable**.
+2. Buka [Google Auth Platform → Branding](https://console.cloud.google.com/auth/branding) dan isi: Authorized domain `ocr-scanner-rho.vercel.app` (biarkan domain Supabase yang sudah ada), Home page `https://ocr-scanner-rho.vercel.app`, Privacy policy `https://ocr-scanner-rho.vercel.app/privasi`, Terms of service `https://ocr-scanner-rho.vercel.app/syarat`, dan email kontak. Tanpa ini tombol **Publish app** tidak bisa diklik.
+3. Buka [Google Auth Platform → Audience](https://console.cloud.google.com/auth/audience). Jika statusnya **Testing**, klik **Publish app**. Dalam mode Testing hanya pengguna uji yang bisa menghubungkan Drive, dan izinnya habis setelah 7 hari. Izin yang dipakai (`drive.file`) termasuk non-sensitif menurut Google.
+4. Di Vercel, tambahkan `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` (sama dengan yang diisi di Supabase **Authentication → Providers → Google**), lalu **Redeploy**.
+
+## 6. Aktifkan Kirim ke Perangkat (HP dan Windows)
+File dikirim langsung antar perangkat (WebRTC). Supabase Realtime hanya menunjukkan perangkat yang online dan meneruskan data sambungan.
+
+1. Di Supabase **SQL Editor**, jalankan bagian terakhir `supabase/schema.sql` ("Kirim ke Perangkat"). Sebelum itu, menu tampil tetapi tidak menemukan perangkat.
+2. Tidak ada kunci baru. Paket gratis Supabase mengizinkan 200 perangkat online bersamaan.
+
+Dua jaringan yang berbeda (misalnya data seluler dan WiFi kantor) tidak selalu bisa tersambung langsung. Pada WiFi yang sama biasanya bisa.
+
 ---
 ### Cara Membuka Portal Admin
 - Buka **`https://ocr-scanner-rho.vercel.app/admin`** di browser, atau login akun Google Admin Anda di **Pengaturan** lalu ketuk **Buka Portal Admin KlikDo**.

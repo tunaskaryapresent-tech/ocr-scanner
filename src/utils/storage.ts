@@ -1,8 +1,18 @@
-import type { ScanHistoryItem } from '../types/ocr';
+import {
+  FILTER_OPTIONS,
+  LANGUAGE_OPTIONS,
+  type DefaultFilter,
+  type OcrLanguage,
+  type ScanHistoryItem,
+} from '../types/ocr';
 
 const HISTORY_KEY = 'scanringan_ocr_history_v1';
+// v1 was written on every start, so it can't tell a chosen filter from the old default
+const FILTER_KEY = 'klikdo_default_filter_v2';
+const LANGUAGE_KEY = 'klikdo_ocr_language_v1';
 const THEME_KEY = 'scanringan_ocr_theme_v1';
-const MAX_HISTORY_ITEMS = 20;
+const WELCOME_KEY = 'klikdo_welcome_done_v1';
+export const MAX_HISTORY_ITEMS = 20;
 
 export function loadHistory(): ScanHistoryItem[] {
   try {
@@ -53,3 +63,38 @@ export function saveTheme(theme: 'light' | 'dark'): void {
     // Ignore storage errors
   }
 }
+
+function loadOption<T extends string>(key: string, options: { value: T }[], fallback: T): T {
+  try {
+    const stored = localStorage.getItem(key);
+    return options.find((o) => o.value === stored)?.value ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveOption(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export const loadDefaultFilter = () =>
+  loadOption<DefaultFilter>(FILTER_KEY, FILTER_OPTIONS, 'auto');
+export const saveDefaultFilter = (filter: DefaultFilter) => saveOption(FILTER_KEY, filter);
+export const loadOcrLanguage = () =>
+  loadOption<OcrLanguage>(LANGUAGE_KEY, LANGUAGE_OPTIONS, 'ind+eng');
+export const saveOcrLanguage = (language: OcrLanguage) => saveOption(LANGUAGE_KEY, language);
+
+function loadFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export const loadWelcomeDone = () => loadFlag(WELCOME_KEY);
+export const saveWelcomeDone = () => saveOption(WELCOME_KEY, '1');

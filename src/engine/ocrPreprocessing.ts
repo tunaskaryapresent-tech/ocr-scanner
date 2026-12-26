@@ -17,6 +17,8 @@ import {
 
 export interface OcrPreprocessOutput {
   canvas: HTMLCanvasElement;
+  /** The same page with its own light and colours, before any clean-up */
+  photo: HTMLCanvasElement;
   pad: number;
   contentW: number;
   contentH: number;
@@ -41,7 +43,7 @@ export function preprocessCanvasForOcr(sourceCanvas: HTMLCanvasElement): OcrPrep
   // Stage 1: Fine deskew on cropped sheet
   const deskewAngle = estimateFineDeskewAngle(sourceCanvas);
   const leveled =
-    Math.abs(deskewAngle) >= 0.5 ? applyFineDeskewCanvas(sourceCanvas, deskewAngle) : sourceCanvas;
+    Math.abs(deskewAngle) >= 0.3 ? applyFineDeskewCanvas(sourceCanvas, deskewAngle) : sourceCanvas;
 
   // Stage 2: Optimal 300 DPI resolution scaling + white quiet-zone padding
   const pad = 36;
@@ -62,6 +64,7 @@ export function preprocessCanvasForOcr(sourceCanvas: HTMLCanvasElement): OcrPrep
   if (!ctx) {
     return {
       canvas: leveled,
+      photo: leveled,
       pad: 0,
       contentW: leveled.width,
       contentH: leveled.height,
@@ -82,6 +85,10 @@ export function preprocessCanvasForOcr(sourceCanvas: HTMLCanvasElement): OcrPrep
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(leveled, pad, pad, contentW, contentH);
+  const photo = document.createElement('canvas');
+  photo.width = out.width;
+  photo.height = out.height;
+  photo.getContext('2d')?.drawImage(out, 0, 0);
 
   // Stage 3-7: Adaptive document-type-aware image cleanup directly on content area
   const imgData = ctx.getImageData(pad, pad, contentW, contentH);
@@ -116,6 +123,7 @@ export function preprocessCanvasForOcr(sourceCanvas: HTMLCanvasElement): OcrPrep
 
   return {
     canvas: out,
+    photo,
     pad,
     contentW,
     contentH,
@@ -140,5 +148,29 @@ export function rotateCanvasByQuarterTurns(
   ctx.translate(out.width / 2, out.height / 2);
   ctx.rotate((degrees * Math.PI) / 180);
   ctx.drawImage(src, -src.width / 2, -src.height / 2);
+  return out;
+}
+
+/**
+ * Turns paper texture into plain white and ink into solid black for Tesseract, which otherwise reads
+ * camera noise as letters. The transition stays gradual so that thin strokes and commas survive.
+ */
+export function flattenPaperForTesseract(src: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return src;
+  ctx.drawImage(src, 0, 0);
+  const image = ctx.getImageData(0, 0, out.width, out.height);
+  const d = image.data;
+  const black = 60;
+  const white = 208;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const v = Math.max(0, Math.min(255, ((lum - black) * 255) / (white - black)));
+    d[i] = d[i + 1] = d[i + 2] = v;
+  }
+  ctx.putImageData(image, 0, 0);
   return out;
 }

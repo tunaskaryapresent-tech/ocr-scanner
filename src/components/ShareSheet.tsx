@@ -8,29 +8,31 @@ import {
   FileSpreadsheet,
   Download,
   Printer,
+  MonitorSmartphone,
   Share2,
   ShieldCheck,
   AlertTriangle,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
-import { printImageDataUrls } from '../utils/fileDownload';
+import { printImageDataUrls, printPdfInApp } from '../utils/fileDownload';
+import { tidyFileName } from '../utils/documentName';
 import type { MonthlyUsage } from '../utils/licenseManager';
 import {
   exportStructuredLayoutToPdf,
   exportStructuredLayoutToWord,
 } from '../utils/layoutReconstructor';
+import { exportStructuredDocumentToExcel } from '../utils/officeConverter';
+import { applyTextEdits, documentFromText } from '../utils/structuredText';
 import {
-  exportPlainTextToExcelXlsx,
-  exportPlainTextToWordDocx,
-} from '../utils/officeConverter';
-import {
+  buildHybridEditablePdfBlob,
   exportHybridEditablePdf,
   exportPageAsJpg,
-  exportPureEditableTextPdf,
   renderAnnotatedPageCanvas,
   shareHybridEditablePdf,
   type PdfPageSize,
 } from '../utils/pdfBuilder';
+import { prepareEraser } from '../utils/documentScanner';
+import { WhatsAppSendButton } from './WhatsAppSendButton';
 
 interface ShareSheetProps {
   isOpen: boolean;
@@ -44,6 +46,8 @@ interface ShareSheetProps {
   onOpenOcr: () => void;
   onDocumentExported: () => void;
   onRequirePro: (reason: string) => void;
+  /** Sends the document to another device of the same account */
+  onOpenDeviceLink: () => void;
   onNotify: (msg: string, systemTitle?: string) => void;
 }
 
@@ -59,6 +63,7 @@ export function ShareSheet({
   onOpenOcr,
   onDocumentExported,
   onRequirePro,
+  onOpenDeviceLink,
   onNotify,
 }: ShareSheetProps) {
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4');
@@ -71,18 +76,18 @@ export function ShareSheet({
 
   const freeLimitDegraded = !isPro && usage.isExceeded;
 
-  const combinedText = pages
-    .map((p, i) =>
-      p.ocrText.trim()
-        ? pages.length > 1
-          ? `--- Halaman ${i + 1} ---\n${p.ocrText.trim()}`
-          : p.ocrText.trim()
-        : '',
-    )
-    .filter(Boolean)
-    .join('\n\n');
+  // Built only when exporting: the page layout with the user's text corrections, one entry per read page
+  const hasOcrText = pages.some((p) => p.ocrText.trim());
+  const getExportDocuments = () =>
+    pages
+      .filter((p) => p.ocrText.trim())
+      .map((p) =>
+        p.structuredDoc && p.structuredDoc.blocks.length > 0
+          ? applyTextEdits(p.structuredDoc, p.ocrText)
+          : documentFromText(p.ocrText),
+      );
 
-  const safeTitle = docTitle.trim() || 'KlikDo-Dokumen';
+  const safeTitle = tidyFileName(docTitle) || 'KlikDo-Dokumen';
 
   const handleExportPdfScan = async () => {
     if (pages.length === 0) return;
@@ -141,15 +146,30 @@ export function ShareSheet({
     }
   };
 
-  const handlePrintDirect = () => {
+  const handlePrintDirect = async () => {
     if (pages.length === 0) return;
     setBusy('print');
     try {
+      if (window.KlikDoAndroid?.printBase64Pdf) {
+        const { blob } = await buildHybridEditablePdfBlob(pages, {
+          fileName: safeTitle,
+          pageSize,
+          jpgQuality: 0.91,
+          embedSearchableOcr: false,
+          addPageNumbers,
+          twoUpLayout: twoUpLayout && pages.length >= 2,
+        });
+        await printPdfInApp(blob, safeTitle);
+        return;
+      }
+      for (const p of pages) await prepareEraser(p.image, p.options);
       const urls = pages.map((p) =>
         renderAnnotatedPageCanvas(p, 1800).toDataURL('image/jpeg', 0.92),
       );
       printImageDataUrls(urls, safeTitle);
       onNotify('Membuka dialog cetak dokumen...');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal mencetak dokumen.');
     } finally {
       setBusy(null);
     }
@@ -163,7 +183,7 @@ export function ShareSheet({
       );
       return;
     }
-    if (!combinedText.trim() && !activePage?.structuredDoc) {
+    if (!hasOcrText) {
       onClose();
       onOpenOcr();
       onNotify('Ekstrak teks OCR dulu agar Kop Surat, Garis & Tabel ikut terbawa ke PDF Rapi');
@@ -171,18 +191,8 @@ export function ShareSheet({
     }
     setBusy('pdf-text');
     try {
-      if (activePage?.structuredDoc && activePage.structuredDoc.blocks.length > 0 && pages.length === 1) {
-        await exportStructuredLayoutToPdf(activePage.structuredDoc, `${safeTitle}-rapi`);
-        onNotify('PDF Rapi (Kop Surat & Garis) berhasil diunduh');
-      } else {
-        await exportPureEditableTextPdf(combinedText, {
-          fileName: `${safeTitle}-editable`,
-          title: safeTitle,
-          fontSize: 11,
-          pageSize: pageSize === 'letter' ? 'letter' : 'a4',
-        });
-        onNotify('PDF Teks Editable berhasil diunduh');
-      }
+      await exportStructuredLayoutToPdf(getExportDocuments(), `${safeTitle}-rapi`);
+      onNotify('PDF Rapi (Kop Surat, Garis & Tabel) berhasil diunduh');
       onDocumentExported();
       onClose();
     } catch (err) {
@@ -226,7 +236,7 @@ export function ShareSheet({
       );
       return;
     }
-    if (!combinedText.trim()) {
+    if (!hasOcrText) {
       onClose();
       onOpenOcr();
       onNotify(`Ekstrak teks OCR dulu untuk ekspor ke ${kind === 'word' ? 'Word' : 'Excel'}`);
@@ -235,14 +245,10 @@ export function ShareSheet({
     setBusy(kind);
     try {
       if (kind === 'word') {
-        if (activePage?.structuredDoc && activePage.structuredDoc.blocks.length > 0 && pages.length === 1) {
-          await exportStructuredLayoutToWord(activePage.structuredDoc, safeTitle);
-        } else {
-          await exportPlainTextToWordDocx(combinedText, safeTitle);
-        }
+        await exportStructuredLayoutToWord(getExportDocuments(), safeTitle);
         onNotify(`Berhasil simpan ${safeTitle}.docx (tata letak rapi)`);
       } else {
-        await exportPlainTextToExcelXlsx(combinedText, safeTitle);
+        await exportStructuredDocumentToExcel(getExportDocuments(), safeTitle);
         onNotify(`Berhasil simpan ${safeTitle}.xlsx`);
       }
       onDocumentExported();
@@ -286,7 +292,7 @@ export function ShareSheet({
               className="kd-quota-upgrade-btn"
               onClick={() => {
                 onClose();
-                onRequirePro('Kuota gratis 20 dokumen bulan ini sudah habis. Upgrade ke KlikDo Pro agar tanpa batas, HD & tanpa watermark!');
+                onRequirePro(`Kuota gratis ${usage.limit} dokumen bulan ini sudah habis. Upgrade ke KlikDo Pro agar tanpa batas, HD & tanpa watermark!`);
               }}
             >
               Upgrade
@@ -313,8 +319,11 @@ export function ShareSheet({
 
         <div className="kd-name-card">
           <div className="kd-name-card-head">
-            <label htmlFor="kd-save-doc-name">Nama Dokumen Sebelum Simpan</label>
-            <span className="kd-name-preview-badge">{safeTitle}.pdf</span>
+            <label htmlFor="kd-save-doc-name">Nama Dokumen</label>
+            {/* The name the file gets when it differs from what is in the field */}
+            {safeTitle !== docTitle.trim() && (
+              <span className="kd-name-preview-badge">{safeTitle}.pdf</span>
+            )}
           </div>
 
           <div className="kd-name-input-wrap">
@@ -372,25 +381,54 @@ export function ShareSheet({
           </div>
         </div>
 
-        {/* Instant Direct Share (WA / HP) & Print Bar */}
+        <WhatsAppSendButton
+          key={[safeTitle, pageSize, embedOcr, addPageNumbers, twoUpLayout].join('|')}
+          buildFile={() =>
+            buildHybridEditablePdfBlob(pages, {
+              fileName: safeTitle,
+              pageSize,
+              jpgQuality: freeLimitDegraded ? 0.42 : 0.91,
+              embedSearchableOcr: embedOcr,
+              addPageNumbers,
+              twoUpLayout: twoUpLayout && pages.length >= 2,
+              freeLimitDegraded,
+            })
+          }
+          disabled={busy !== null || pages.length === 0}
+          onBusyChange={(isBusy) => setBusy(isBusy ? 'whatsapp' : null)}
+          onDelivered={onDocumentExported}
+          onFinished={onClose}
+          onNotify={onNotify}
+        />
+
+        {/* Other apps & Print Bar */}
         <div className="cs-office-mini-row">
           <button
             type="button"
-            className="cs-btn cs-btn-share"
+            className="cs-btn cs-btn-secondary"
             disabled={busy !== null || pages.length === 0}
             onClick={() => void handleShareDirect()}
           >
             <Share2 size={15} />
-            <span>{busy === 'share' ? 'Menyiapkan...' : 'Bagikan Langsung'}</span>
+            <span>{busy === 'share' ? 'Menyiapkan...' : 'Aplikasi Lain'}</span>
           </button>
           <button
             type="button"
             className="cs-btn cs-btn-secondary"
             disabled={busy !== null || pages.length === 0}
-            onClick={handlePrintDirect}
+            onClick={() => void handlePrintDirect()}
           >
             <Printer size={15} />
             <span>Cetak (Print)</span>
+          </button>
+          <button
+            type="button"
+            className="cs-btn cs-btn-secondary"
+            disabled={busy !== null || pages.length === 0}
+            onClick={onOpenDeviceLink}
+          >
+            <MonitorSmartphone size={15} />
+            <span>Perangkat Saya</span>
           </button>
         </div>
 
@@ -428,7 +466,7 @@ export function ShareSheet({
                 {!isPro && <em className="kd-pro-pill">PRO</em>}
               </strong>
               <small>
-                {combinedText.trim()
+                {hasOcrText
                   ? 'Jaga Kop Surat, garis & tabel rapi — bisa diedit di Word & Docs'
                   : 'Ekstrak teks OCR dulu agar seluruh isi PDF rapi & bisa diedit'}
               </small>

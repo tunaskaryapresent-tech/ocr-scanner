@@ -1,7 +1,7 @@
-import type { PdfAnnotation, ScannedPage } from '../types/ocr';
+import type { OcrWordBox, PdfAnnotation, ScannedPage } from '../types/ocr';
 import { saveDownloadedBlob, shareFileBlob } from '../utils/fileDownload';
-import { autoCropDocumentCanvas } from './autoCrop';
-import { applyScannerFilterToCanvas } from './scannerFilters';
+import { prepareEraser, renderDocumentCanvas } from '../utils/documentScanner';
+import { FREE_MONTHLY_LIMIT } from '../utils/licenseManager';
 
 export type PdfPageSize = 'a4' | 'f4' | 'letter' | 'fit';
 
@@ -14,15 +14,7 @@ export interface HybridPdfOptions {
   addPageNumbers?: boolean;
   /** Combines 2 scanned pages onto 1 A4 sheet (top & bottom) to save paper */
   twoUpLayout?: boolean;
-  /** Applied only when a Free user exceeds the 20 documents/month quota */
-  freeLimitDegraded?: boolean;
-}
-
-export interface PureTextPdfOptions {
-  fileName: string;
-  title: string;
-  fontSize: number;
-  pageSize: 'a4' | 'letter';
+  /** Applied only when a Free user exceeds the monthly document quota */
   freeLimitDegraded?: boolean;
 }
 
@@ -72,13 +64,53 @@ function canvasToJpegBytes(canvas: HTMLCanvasElement, quality: number): Promise<
 }
 
 function renderProcessedPageHighRes(page: ScannedPage, maxDimension = 2500): HTMLCanvasElement {
-  const { canvas } = autoCropDocumentCanvas(
-    page.image,
-    page.options.rotation,
-    page.options.quad,
-    maxDimension,
-  );
-  return applyScannerFilterToCanvas(canvas, page.options.filter);
+  return renderDocumentCanvas(page.image, page.options, maxDimension);
+}
+
+const hidesContent = (ann: PdfAnnotation) => ann.type === 'redact' || ann.type === 'whiteout';
+
+/** True when a privacy block or whiteout covers the word, so its text must not be exported. */
+function isWordHidden(word: OcrWordBox, annotations: PdfAnnotation[]): boolean {
+  const area = Math.max(1e-9, (word.x1 - word.x0) * (word.y1 - word.y0));
+  return annotations.some((ann) => {
+    if (!hidesContent(ann)) return false;
+    const w = Math.min(word.x1, ann.x + ann.width) - Math.max(word.x0, ann.x);
+    const h = Math.min(word.y1, ann.y + ann.height) - Math.max(word.y0, ann.y);
+    return w > 0 && h > 0 && (w * h) / area > 0.2;
+  });
+}
+
+const TEXT_FONT = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+/** Page width, in font-size units, that text annotations are measured against */
+const TEXT_BASE_WIDTH = 720;
+const TEXT_LINE_HEIGHT = 1.3;
+
+/** Size of a text annotation in 0..1 page coordinates. */
+export function measureTextAnnotation(
+  ctx: CanvasRenderingContext2D,
+  ann: PdfAnnotation,
+  w: number,
+  h: number,
+): { width: number; height: number } {
+  const px = (ann.fontSize || 16) * (w / TEXT_BASE_WIDTH);
+  const lines = (ann.text || '').split('\n');
+  ctx.save();
+  ctx.font = `600 ${px}px ${TEXT_FONT}`;
+  const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
+  ctx.restore();
+  return { width: width / w, height: (lines.length * px * TEXT_LINE_HEIGHT) / h };
+}
+
+/**
+ * The page as OCR should see it: hidden parts stay hidden, so they never reach the text,
+ * Word or Excel, and typed text is read along.
+ */
+export function renderPageForOcr(page: ScannedPage, maxDimension = 2400): HTMLCanvasElement {
+  const canvas = renderDocumentCanvas(page.image, { ...page.options, filter: 'none' }, maxDimension);
+  const ctx = canvas.getContext('2d');
+  const visible = page.annotations.filter((ann) => hidesContent(ann) || ann.type === 'text');
+  if (ctx) drawAnnotationsOnCanvas(ctx, visible, canvas.width, canvas.height);
+  return canvas;
 }
 
 /**
@@ -115,12 +147,12 @@ export function drawAnnotationsOnCanvas(
       }
       ctx.stroke();
     } else if (ann.type === 'text' && ann.text) {
-      const pxSize = Math.max(12, Math.round((ann.fontSize || 16) * (w / 720)));
+      const pxSize = (ann.fontSize || 16) * (w / TEXT_BASE_WIDTH);
       ctx.fillStyle = ann.color || '#0f172a';
-      ctx.font = `600 ${pxSize}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
+      ctx.font = `600 ${pxSize}px ${TEXT_FONT}`;
       ctx.textBaseline = 'top';
       const lines = ann.text.split('\n');
-      const lineHeight = pxSize * 1.3;
+      const lineHeight = pxSize * TEXT_LINE_HEIGHT;
       lines.forEach((line, idx) => {
         ctx.fillText(line, ann.x * w, ann.y * h + idx * lineHeight);
       });
@@ -162,7 +194,7 @@ function drawFreeLimitWatermarkOnCanvas(ctx: CanvasRenderingContext2D, w: number
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    'KlikDo Gratis (>20 dok/bln) • Upgrade Pro Rp 9.900/bln untuk HD tanpa watermark',
+    `KlikDo Gratis (>${FREE_MONTHLY_LIMIT} dok/bln) • Upgrade Pro Rp 9.900/bln untuk HD tanpa watermark`,
     w / 2,
     h - barH / 2,
   );
@@ -177,13 +209,14 @@ export async function exportPageAsJpg(
 ): Promise<void> {
   const maxDim = freeLimitDegraded ? 1020 : 2600;
   const effectiveQuality = freeLimitDegraded ? 0.42 : quality;
+  await prepareEraser(page.image, page.options);
   const canvas = renderAnnotatedPageCanvas(page, maxDim);
   if (freeLimitDegraded) {
     const ctx = canvas.getContext('2d');
     if (ctx) drawFreeLimitWatermarkOnCanvas(ctx, canvas.width, canvas.height);
   }
   const bytes = await canvasToJpegBytes(canvas, effectiveQuality);
-  const safeName = fileName.replace(/\.[^.]+$/, '') || 'scan-dokumen';
+  const safeName = fileName.replace(/\.jpe?g$/i, '') || 'scan-dokumen';
   saveDownloadedBlob(
     new Blob([bytes.buffer as ArrayBuffer], { type: 'image/jpeg' }),
     `${safeName}.jpg`,
@@ -207,7 +240,17 @@ export async function buildHybridEditablePdfBlob(
   pages: ScannedPage[],
   options: HybridPdfOptions,
 ): Promise<{ blob: Blob; filename: string }> {
-  const { PDFDocument, StandardFonts, rgb, degrees } = await import('pdf-lib');
+  const {
+    PDFDocument,
+    StandardFonts,
+    rgb,
+    degrees,
+    pushGraphicsState,
+    popGraphicsState,
+    rectangle,
+    clip,
+    endPath,
+  } = await import('pdf-lib');
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(options.fileName || 'Dokumen KlikDo');
   pdfDoc.setCreator('KlikDo Scanner');
@@ -249,7 +292,7 @@ export async function buildHybridEditablePdfBlob(
       rotate: degrees(34),
     });
     pdfPage.drawText(
-      'KlikDo Gratis (>20 dok/bln) - Upgrade Pro Rp 9.900/bln untuk kualitas HD tanpa watermark',
+      `KlikDo Gratis (>${FREE_MONTHLY_LIMIT} dok/bln) - Upgrade Pro Rp 9.900/bln untuk kualitas HD tanpa watermark`,
       {
         x: 24,
         y: 12,
@@ -274,6 +317,11 @@ export async function buildHybridEditablePdfBlob(
     // Preferred: True coordinate-aligned word boxes matching visual ink 1:1
     if (pageItem.ocrWords && pageItem.ocrWords.length > 0) {
       for (const wd of pageItem.ocrWords) {
+        const centerX = (wd.x0 + wd.x1) / 2;
+        const centerY = (wd.y0 + wd.y1) / 2;
+        // Cropped away after OCR, or covered by a privacy block or whiteout
+        if (centerX < 0 || centerX > 1 || centerY < 0 || centerY > 1) continue;
+        if (isWordHidden(wd, pageItem.annotations)) continue;
         const cleanWord = sanitizeWinAnsi(wd.text).trim();
         if (!cleanWord) continue;
         const boxW = Math.max(4, (wd.x1 - wd.x0) * drawW);
@@ -298,7 +346,7 @@ export async function buildHybridEditablePdfBlob(
     }
 
     // Fallback: line-by-line invisible text layer
-    if (pageItem.ocrText.trim()) {
+    if (pageItem.ocrText.trim() && !pageItem.annotations.some(hidesContent)) {
       const safeText = sanitizeWinAnsi(pageItem.ocrText.trim());
       const lines = safeText.split('\n').filter((l) => l.trim().length > 0);
       if (lines.length > 0) {
@@ -337,6 +385,7 @@ export async function buildHybridEditablePdfBlob(
 
       for (let slot = 0; slot < pair.length; slot++) {
         const item = pair[slot];
+        await prepareEraser(item.image, item.options);
         const annotated = renderAnnotatedPageCanvas(item, maxDim);
         const imgBytes = await canvasToJpegBytes(annotated, effectiveJpgQuality);
         const embeddedImg = await pdfDoc.embedJpg(imgBytes);
@@ -366,7 +415,21 @@ export async function buildHybridEditablePdfBlob(
     }
   } else {
     for (const pageItem of pages) {
+      await prepareEraser(pageItem.image, pageItem.options);
       const cleanCanvas = renderProcessedPageHighRes(pageItem, maxDim);
+      // Privacy blocks and whiteout, and anything below them, become part of the image itself.
+      // A rectangle drawn on top could simply be removed to read the original again.
+      const burnCount = pageItem.annotations.map(hidesContent).lastIndexOf(true) + 1;
+      const burnCtx = burnCount > 0 ? cleanCanvas.getContext('2d') : null;
+      if (burnCount > 0 && !burnCtx) throw new Error('Gagal menerapkan sensor pada halaman.');
+      if (burnCtx) {
+        drawAnnotationsOnCanvas(
+          burnCtx,
+          pageItem.annotations.slice(0, burnCount),
+          cleanCanvas.width,
+          cleanCanvas.height,
+        );
+      }
       const imgBytes = await canvasToJpegBytes(cleanCanvas, effectiveJpgQuality);
       const embeddedImg = await pdfDoc.embedJpg(imgBytes);
 
@@ -416,27 +479,15 @@ export async function buildHybridEditablePdfBlob(
       pdfPage.drawImage(embeddedImg, { x: drawX, y: drawY, width: drawW, height: drawH });
 
       // 3. Native editable vector PDF annotations
-      for (const ann of pageItem.annotations) {
+      pdfPage.pushOperators(
+        pushGraphicsState(),
+        rectangle(drawX, drawY, drawW, drawH),
+        clip(),
+        endPath(),
+      );
+      for (const ann of pageItem.annotations.slice(burnCount)) {
         const c = hexToRgb01(ann.color || '#0f172a');
-        if (ann.type === 'whiteout') {
-          const rw = ann.width * drawW;
-          const rh = ann.height * drawH;
-          const rx = drawX + ann.x * drawW;
-          const ry = drawY + drawH - (ann.y * drawH + rh);
-          pdfPage.drawRectangle({ x: rx, y: ry, width: rw, height: rh, color: rgb(1, 1, 1) });
-        } else if (ann.type === 'redact') {
-          const rw = ann.width * drawW;
-          const rh = ann.height * drawH;
-          const rx = drawX + ann.x * drawW;
-          const ry = drawY + drawH - (ann.y * drawH + rh);
-          pdfPage.drawRectangle({
-            x: rx,
-            y: ry,
-            width: rw,
-            height: rh,
-            color: rgb(0.06, 0.09, 0.16),
-          });
-        } else if (ann.type === 'highlight') {
+        if (ann.type === 'highlight') {
           const rw = ann.width * drawW;
           const rh = ann.height * drawH;
           const rx = drawX + ann.x * drawW;
@@ -461,9 +512,9 @@ export async function buildHybridEditablePdfBlob(
             });
           }
         } else if (ann.type === 'text' && ann.text) {
-          const fontSize = Math.max(8, (ann.fontSize || 14) * (drawW / 595));
+          const fontSize = (ann.fontSize || 16) * (drawW / TEXT_BASE_WIDTH);
           const lines = sanitizeWinAnsi(ann.text).split('\n');
-          const lineHeight = fontSize * 1.3;
+          const lineHeight = fontSize * TEXT_LINE_HEIGHT;
           lines.forEach((line, idx) => {
             const tx = drawX + ann.x * drawW;
             const ty = drawY + drawH - ann.y * drawH - fontSize - idx * lineHeight;
@@ -477,6 +528,7 @@ export async function buildHybridEditablePdfBlob(
           });
         }
       }
+      pdfPage.pushOperators(popGraphicsState());
 
       drawFreeWmOnPage(pdfPage, pageW, pageH);
     }
@@ -522,120 +574,4 @@ export async function shareHybridEditablePdf(
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const { blob, filename } = await buildHybridEditablePdfBlob(pages, options);
   return shareFileBlob(blob, filename, options.fileName || 'Dokumen KlikDo');
-}
-
-export async function exportPureEditableTextPdf(
-  textContent: string,
-  options: PureTextPdfOptions,
-): Promise<void> {
-  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
-  const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(options.title || options.fileName || 'Dokumen Teks OCR');
-  pdfDoc.setCreator('KlikDo');
-
-  const regular = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-  const pageW = options.pageSize === 'letter' ? 612 : 595.28;
-  const pageH = options.pageSize === 'letter' ? 792 : 841.89;
-  const marginX = 52;
-  const marginTop = 56;
-  const marginBottom = 52;
-  const maxWidth = pageW - marginX * 2;
-  const fontSize = Math.max(9, Math.min(18, options.fontSize || 11));
-  const lineHeight = fontSize * 1.5;
-
-  let page = pdfDoc.addPage([pageW, pageH]);
-  let cursorY = pageH - marginTop;
-
-  if (options.title.trim()) {
-    const cleanTitle = sanitizeWinAnsi(options.title.trim());
-    page.drawText(cleanTitle, {
-      x: marginX,
-      y: cursorY,
-      size: fontSize + 5,
-      font: bold,
-      color: rgb(0.06, 0.09, 0.16),
-    });
-    cursorY -= (fontSize + 5) * 1.5;
-    page.drawLine({
-      start: { x: marginX, y: cursorY + 6 },
-      end: { x: pageW - marginX, y: cursorY + 6 },
-      thickness: 0.75,
-      color: rgb(0.82, 0.85, 0.9),
-    });
-    cursorY -= 14;
-  }
-
-  const safeBody = sanitizeWinAnsi(textContent.replace(/\r\n/g, '\n'));
-  const paragraphs = safeBody.split('\n');
-
-  for (const para of paragraphs) {
-    if (!para.trim()) {
-      cursorY -= lineHeight * 0.7;
-      if (cursorY < marginBottom) {
-        page = pdfDoc.addPage([pageW, pageH]);
-        cursorY = pageH - marginTop;
-      }
-      continue;
-    }
-
-    const words = para.split(/\s+/);
-    let currentLine = '';
-
-    for (const word of words) {
-      const testLine = currentLine ? `${currentLine} ${word}` : word;
-      const width = regular.widthOfTextAtSize(testLine, fontSize);
-      if (width <= maxWidth || !currentLine) {
-        currentLine = testLine;
-      } else {
-        if (cursorY < marginBottom) {
-          page = pdfDoc.addPage([pageW, pageH]);
-          cursorY = pageH - marginTop;
-        }
-        page.drawText(currentLine, {
-          x: marginX,
-          y: cursorY,
-          size: fontSize,
-          font: regular,
-          color: rgb(0.09, 0.12, 0.18),
-        });
-        cursorY -= lineHeight;
-        currentLine = word;
-      }
-    }
-
-    if (currentLine) {
-      if (cursorY < marginBottom) {
-        page = pdfDoc.addPage([pageW, pageH]);
-        cursorY = pageH - marginTop;
-      }
-      page.drawText(currentLine, {
-        x: marginX,
-        y: cursorY,
-        size: fontSize,
-        font: regular,
-        color: rgb(0.09, 0.12, 0.18),
-      });
-      cursorY -= lineHeight;
-    }
-  }
-
-  const allPages = pdfDoc.getPages();
-  allPages.forEach((p, idx) => {
-    p.drawText(`Halaman ${idx + 1} / ${allPages.length}`, {
-      x: pageW - marginX - 75,
-      y: 26,
-      size: 8.5,
-      font: regular,
-      color: rgb(0.45, 0.5, 0.58),
-    });
-  });
-
-  const pdfBytes = await pdfDoc.save();
-  const safeName = (options.fileName || 'dokumen-teks-ocr').replace(/\.pdf$/i, '');
-  saveDownloadedBlob(
-    new Blob([pdfBytes.buffer as ArrayBuffer], { type: 'application/pdf' }),
-    `${safeName}.pdf`,
-  );
 }

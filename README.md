@@ -15,6 +15,7 @@ Aplikasi **scanner dokumen & OCR** ringan berbasis browser dengan antarmuka **Kl
   - Tambah **Teks**, **Whiteout**, **Stabilo**, dan **TTD** di atas hasil scan.
   - Ekstrak teks OCR (`Indonesia + Inggris`, Jepang, Arab) dan simpan ke **PDF**, **JPG Jernih**, **Word (`.docx`)**, atau **Excel (`.xlsx`)**.
   - Unggah file `.pdf` digital maupun hasil scan untuk langsung dikonversi ke **Word (`.docx`)** & **Excel (`.xlsx`)**.
+- **Alat QR gratis**: pindai kode QR lewat kamera atau galeri, dan buat kode QR untuk tautan, WhatsApp, WiFi, atau teks. Semuanya diproses di perangkat.
 
 ## Menjalankan Lokal
 

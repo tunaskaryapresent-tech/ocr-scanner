@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { isWindowsApp, sendToWindows } from './windowsApp';
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
 const SUPABASE_ANON_KEY =
@@ -17,8 +18,20 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
         detectSessionInUrl: true,
         flowType: 'pkce',
       },
+      // Browsers slow down timers of a hidden page, which would drop the connection between devices
+      realtime: { worker: true },
     })
   : null;
+
+/** Whether this device holds a saved login, known at once without waiting for Supabase */
+export function hasStoredSession(): boolean {
+  if (!supabase) return false;
+  try {
+    return Object.keys(localStorage).some((key) => /^sb-.+-auth-token$/.test(key));
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Returns same-origin '' on Vercel Web/PWA, or full Vercel API URL when running inside Capacitor Android APK.
@@ -36,34 +49,49 @@ export function getApiBaseUrl(): string {
   return '';
 }
 
-export async function signInWithGoogle(): Promise<void> {
+/** Asks for Google Drive on top of the normal login, for the account that is already signed in */
+export interface DriveAccessRequest {
+  scope: string;
+  email: string;
+}
+
+export async function signInWithGoogle(drive?: DriveAccessRequest): Promise<void> {
   if (!supabase) {
     throw new Error(
       'Login Google belum dikonfigurasi. Tambahkan VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY di Vercel.',
     );
   }
 
-  const nativeBridge =
+  const googleOptions: { scopes?: string; queryParams: Record<string, string> } = drive
+    ? {
+        scopes: drive.scope,
+        // Google only hands out a refresh token with these two
+        queryParams: { access_type: 'offline', prompt: 'consent', login_hint: drive.email },
+      }
+    : { queryParams: { prompt: 'select_account' } };
+
+  const androidBridge =
     typeof window !== 'undefined'
       ? (window as unknown as { KlikDoAndroid?: { openExternalUrl?: (url: string) => void } })
           .KlikDoAndroid
       : undefined;
+  const openInBrowser = isWindowsApp()
+    ? (url: string) => sendToWindows({ type: 'openUrl', url })
+    : androidBridge?.openExternalUrl && ((url: string) => androidBridge.openExternalUrl?.(url));
 
-  // Inside Android APK: open Google OAuth in system browser / Chrome Custom Tab (Google blocks raw WebView OAuth)
-  if (nativeBridge?.openExternalUrl) {
+  // Inside the Android and Windows apps: Google blocks login in an embedded page, so it opens in the browser
+  if (openInBrowser) {
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo: 'com.klikdo.scanner://auth-callback',
         skipBrowserRedirect: true,
-        queryParams: {
-          prompt: 'select_account',
-        },
+        ...googleOptions,
       },
     });
     if (error) throw error;
     if (data?.url) {
-      nativeBridge.openExternalUrl(data.url);
+      openInBrowser(data.url);
     }
     return;
   }
@@ -74,9 +102,7 @@ export async function signInWithGoogle(): Promise<void> {
     provider: 'google',
     options: {
       redirectTo,
-      queryParams: {
-        prompt: 'select_account',
-      },
+      ...googleOptions,
     },
   });
   if (error) throw error;

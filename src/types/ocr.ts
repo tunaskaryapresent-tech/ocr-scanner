@@ -1,4 +1,6 @@
 export type FilterMode = 'ai_clean' | 'magic' | 'color' | 'grayscale' | 'bw' | 'none';
+/** Filter for new scans; 'auto' picks the best one for each photo */
+export type DefaultFilter = FilterMode | 'auto';
 
 export type HandwritingEraserMode = 'off' | 'color_pen' | 'all_marks';
 
@@ -13,6 +15,27 @@ export interface Point2D {
 /** 4 paper corners in order: [topLeft, topRight, bottomRight, bottomLeft] */
 export type DocumentQuad = [Point2D, Point2D, Point2D, Point2D];
 
+/** How a folded or curled sheet lies in the photo */
+export interface PageMesh {
+  cols: number;
+  rows: number;
+  /** x and y in the rotated photo (0..1) for evenly spread points of the flat page, row by row */
+  points: number[];
+  /** Size of the flat page relative to the rotated photo */
+  width: number;
+  height: number;
+}
+
+/** Parts of the flat page hidden by hands, objects or the table */
+export interface PageCover {
+  cols: number;
+  rows: number;
+  /** Lengths of alternating uncovered and covered runs of cells, row by row */
+  runs: number[];
+  /** Print probably continues underneath */
+  hidesText: boolean;
+}
+
 export interface PreprocessOptions {
   filter: FilterMode;
   /** Optional CamScanner-grade Exam / Handwriting Eraser mode */
@@ -23,6 +46,12 @@ export interface PreprocessOptions {
   sharpness: number;
   rotation: 0 | 90 | 180 | 270;
   quad: DocumentQuad | null;
+  /** Set when the sheet is not flat; replaces the straight crop of `quad` */
+  mesh?: PageMesh | null;
+  /** Set when something lies on the page */
+  cover?: PageCover | null;
+  /** The user wants the page as photographed, without flattening and cleaning */
+  untidied?: boolean;
 }
 
 export type PdfAnnotationType = 'text' | 'whiteout' | 'redact' | 'highlight' | 'draw';
@@ -44,24 +73,131 @@ export interface PdfAnnotation {
 
 export type LayoutAlign = 'left' | 'center' | 'right';
 
+/** Position on the paper in millimetres, measured from the top left corner of the page */
+export interface PrintedBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type PrintedFont = 'Arial' | 'Times New Roman';
+
+/** Where a text stands on the paper and what it looks like there */
+export interface PrintedText extends PrintedBox {
+  /** Number of printed lines */
+  lines: number;
+  sizePt: number;
+  /** Only set when it differs from the font of the page */
+  font?: PrintedFont;
+  bold?: boolean;
+  underline?: boolean;
+  /** Only set when the ink is not black */
+  color?: string;
+}
+
+export interface PrintedCell {
+  text?: PrintedText;
+  align?: LayoutAlign;
+  alignVertical?: 'top' | 'center' | 'bottom';
+  /** Only set when the cell is not plain paper */
+  fill?: string;
+}
+
+export interface PrintedTable {
+  /** Positions of the column and row borders, in millimetres */
+  xs: number[];
+  ys: number[];
+  cells: PrintedCell[][];
+  /** Set for tables with borders around their cells */
+  borderWidth?: number;
+  borderColor?: string;
+  /** Lines between the rows of a table without cell borders */
+  rules?: (PrintedBox & { style: 'single' | 'double' })[];
+}
+
+/** A logo, stamp or signature, cut out of the page */
+export interface PrintedPicture extends PrintedBox {
+  png: Uint8Array;
+}
+
+export interface PrintedPage {
+  widthMm: number;
+  heightMm: number;
+  /** Paper to print on; 'custom' is a size of its own, such as a receipt */
+  paper: 'A4' | 'F4' | 'Letter' | 'custom';
+  font: PrintedFont;
+  pictures: PrintedPicture[];
+}
+
 export type StructuredBlock =
   | {
       kind: 'kop';
-      lines: { text: string; bold: boolean; sizePt: number }[];
+      lines: {
+        text: string;
+        bold: boolean;
+        sizePt: number;
+        printed?: PrintedText;
+        /** Set when the letterhead has a name on the left and an address on the right */
+        side?: 'left' | 'right';
+      }[];
       ruleStyle: 'double' | 'single';
       logoPng?: Uint8Array;
       logoSide?: 'left' | 'right';
+      printedRule?: PrintedBox;
     }
-  | { kind: 'rule'; style: 'single' | 'double' }
-  | { kind: 'heading'; text: string; align: LayoutAlign; sizePt: number; underline?: boolean }
-  | { kind: 'paragraph'; text: string; align: LayoutAlign; bold?: boolean }
-  | { kind: 'table'; rows: string[][]; borderless: boolean; colAligns?: LayoutAlign[] };
+  | { kind: 'rule'; style: 'single' | 'double'; printed?: PrintedBox }
+  | {
+      kind: 'heading';
+      text: string;
+      align: LayoutAlign;
+      sizePt: number;
+      underline?: boolean;
+      printed?: PrintedText;
+    }
+  | {
+      kind: 'paragraph';
+      text: string;
+      align: LayoutAlign;
+      bold?: boolean;
+      /** Stretch lines to both margins, as in the source document */
+      justified?: boolean;
+      /** Left indent as a fraction of the text width */
+      indent?: number;
+      /** Empty lines above, such as the room for a signature */
+      blankLinesBefore?: number;
+      printed?: PrintedText;
+    }
+  | {
+      kind: 'table';
+      rows: string[][];
+      borderless: boolean;
+      colAligns?: LayoutAlign[];
+      /** Column widths as fractions of the table width */
+      colWidths?: number[];
+      /** Merged cells; the text sits in the top-left cell */
+      merges?: TableMerge[];
+      /** The first row holds column titles */
+      hasHeader?: boolean;
+      printed?: PrintedTable;
+    };
+
+export interface TableMerge {
+  row: number;
+  col: number;
+  rowSpan: number;
+  colSpan: number;
+}
 
 export interface StructuredOcrDocument {
   blocks: StructuredBlock[];
   hasKopSurat: boolean;
   ruleCount: number;
   tableCount: number;
+  /** The scanned page is wider than it is tall */
+  landscape?: boolean;
+  /** Size and look of the paper, for exports that copy the page */
+  page?: PrintedPage;
 }
 
 export interface OcrWordBox {
@@ -79,13 +215,15 @@ export interface ScannedPage {
   name: string;
   fileSize: number;
   sourceUrl: string;
+  /** Original photo, kept so the page can be stored in the local document library */
+  sourceBlob?: Blob;
   image: HTMLImageElement;
   options: PreprocessOptions;
   autoDetected: boolean;
   ocrText: string;
   ocrWords?: OcrWordBox[];
   lowConfidenceCount?: number;
-  ocrEngineUsed?: 'mlkit' | 'tesseract';
+  ocrEngineUsed?: 'ppocr' | 'mlkit' | 'tesseract';
   structuredDoc?: StructuredOcrDocument | null;
   confidence: number | null;
   durationMs: number | null;
@@ -103,7 +241,7 @@ export interface OcrResult {
   text: string;
   wordsList: OcrWordBox[];
   lowConfidenceCount: number;
-  engineUsed: 'mlkit' | 'tesseract';
+  engineUsed: 'ppocr' | 'mlkit' | 'tesseract';
   structured: StructuredOcrDocument;
   confidence: number;
   durationMs: number;
@@ -120,6 +258,8 @@ export interface ScanHistoryItem {
   text: string;
   confidence: number;
   thumbnail: string;
+  /** Library document this OCR result came from */
+  documentId?: string;
 }
 
 export const FULL_QUAD: DocumentQuad = [
@@ -137,12 +277,12 @@ export const LANGUAGE_OPTIONS: { value: OcrLanguage; label: string }[] = [
   { value: 'ara', label: 'Arab (العربية)' },
 ];
 
-/** 6 professional scanner filter modes with distinct ink-preserving CV pipelines */
+/** 6 professional scanner filter modes */
 export const FILTER_OPTIONS: { value: FilterMode; label: string; desc: string }[] = [
-  { value: 'ai_clean', label: 'Document Clear', desc: 'Optimasi surat resmi, formulir & fotokopi — kertas bersih tanpa hapus tinta tipis' },
-  { value: 'magic', label: 'Magic Color', desc: 'Kertas putih bersih sambil menjaga warna asli stempel, TTD & tulisan' },
-  { value: 'color', label: 'Auto Enhance', desc: 'Perbaiki pencahayaan, kontras (CLAHE) & warna alami secara otomatis' },
-  { value: 'grayscale', label: 'Grayscale', desc: 'Dokumen abu-abu jernih dengan detail pensil & fotokopi yang tajam' },
-  { value: 'bw', label: 'Black & White', desc: 'Hitam putih adaptif (Sauvola) tajam dengan latar bersih' },
+  { value: 'ai_clean', label: 'Document Clear', desc: 'Untuk surat, formulir & fotokopi: kertas paling putih, teks paling tegas, bayangan hilang' },
+  { value: 'magic', label: 'Magic Color', desc: 'Kertas putih bersih dengan warna stempel, tanda tangan & foto yang hidup' },
+  { value: 'color', label: 'Auto Enhance', desc: 'Cahaya merata tanpa bayangan, kertas dan warna tetap alami' },
+  { value: 'grayscale', label: 'Grayscale', desc: 'Abu-abu bersih, pensil dan foto tetap terbaca' },
+  { value: 'bw', label: 'Black & White', desc: 'Teks hitam pekat di kertas putih, hemat tinta saat dicetak' },
   { value: 'none', label: 'Original', desc: 'Foto asli hasil crop tanpa enhancement' },
 ];

@@ -11,6 +11,8 @@ import {
   FileImage,
   FilePlus2,
   FileSpreadsheet,
+  Gift,
+  IdCard,
   Images,
   Infinity as InfinityIcon,
   Layers,
@@ -21,6 +23,7 @@ import {
   Minimize2,
   Moon,
   QrCode,
+  ScanQrCode,
   RotateCw,
   Scissors,
   Shield,
@@ -30,26 +33,31 @@ import {
   Sun,
   Trash2,
   Wrench,
-  Zap,
+  MonitorSmartphone,
 } from 'lucide-react';
+import { WINDOWS_APP_URL } from '../utils/windowsApp';
 import {
   FILTER_OPTIONS,
   LANGUAGE_OPTIONS,
-  type FilterMode,
+  type DefaultFilter,
   type OcrLanguage,
 } from '../types/ocr';
 import type { KlikDoAuthUser } from '../utils/authAndBilling';
+import type { useDriveBackup } from '../utils/useDriveBackup';
 import type { DeviceInfo } from '../utils/deviceNotifier';
 import {
   FREE_MONTHLY_LIMIT,
   PAYMENT_CONFIG,
   buildWhatsAppSupportUrl,
   formatIndonesianDate,
+  formatActiveUntil,
   formatPlanLabel,
   formatRupiah,
   type LicenseStatus,
   type MonthlyUsage,
 } from '../utils/licenseManager';
+import { COMMISSION_PERCENT } from '../utils/referral';
+import { DriveBackupCard } from './DriveBackupCard';
 import type { LegalDocKind } from './LegalHelpModal';
 import type { SmartPdfToolType } from './SmartPdfToolsModal';
 import { GoogleLogoSvg } from './UpgradeProModal';
@@ -60,7 +68,10 @@ interface ToolsViewProps {
   onOpenUpgradeModal: (reason?: string) => void;
   onOpenPdfConverter: () => void;
   onOpenSmartTool: (tool: SmartPdfToolType) => void;
+  onOpenIdCard: () => void;
   onOpenBatchCamera: () => void;
+  onOpenQrScanner: () => void;
+  onOpenQrMaker: () => void;
 }
 
 /**
@@ -72,7 +83,10 @@ export function ToolsView({
   onOpenUpgradeModal,
   onOpenPdfConverter,
   onOpenSmartTool,
+  onOpenIdCard,
   onOpenBatchCamera,
+  onOpenQrScanner,
+  onOpenQrMaker,
 }: ToolsViewProps) {
   const isPro = license.isPro;
 
@@ -84,11 +98,11 @@ export function ToolsView({
             {isPro ? <ShieldCheck size={24} /> : <Sparkles size={24} />}
           </div>
           <div className="kd-pro-hero-copy">
-            <h2>{isPro ? `KlikDo ${formatPlanLabel(license.plan)}` : 'KlikDo Pro'}</h2>
+            <h2>{isPro ? `KlikDo ${formatPlanLabel(license)}` : 'KlikDo Pro'}</h2>
             <p>
               {isPro
-                ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'} • Semua 9 alat PDF terbuka`
-                : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dok bulan ini • Aktivasi otomatis via QRIS`}
+                ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'} • Semua 10 alat PDF terbuka`
+                : `Gratis ${usage.count}/${FREE_MONTHLY_LIMIT} dokumen bulan ini`}
             </p>
           </div>
         </div>
@@ -98,7 +112,7 @@ export function ToolsView({
             <InfinityIcon size={13} /> Tanpa Batas
           </span>
           <span>
-            <Wrench size={13} /> 9 Alat PDF
+            <Wrench size={13} /> 10 Alat PDF
           </span>
           <span>
             <ShieldCheck size={13} /> Tanpa Watermark
@@ -123,31 +137,23 @@ export function ToolsView({
           </button>
         )}
 
-        <div className="kd-pro-sub-btns">
-          {!isPro ? (
-            <button
-              type="button"
-              className="kd-pro-glass-btn"
-              onClick={() => onOpenUpgradeModal()}
-            >
-              <Zap size={14} />
-              <span>
-                Bulanan {formatRupiah(PAYMENT_CONFIG.monthlyPrice)} • Tahunan{' '}
-                {formatRupiah(PAYMENT_CONFIG.yearlyPrice)}
-              </span>
-            </button>
-          ) : (
+        {isPro ? (
+          <div className="kd-pro-sub-btns">
             <button type="button" className="kd-pro-glass-btn" onClick={onOpenBatchCamera}>
               <Layers size={15} />
               <span>Scan Banyak Halaman</span>
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <p className="kd-pro-hero-note">
+            Atau {formatRupiah(PAYMENT_CONFIG.yearlyPrice)}/tahun, bayar lewat QRIS
+          </p>
+        )}
       </div>
 
       <div className="kd-section-heading">
         <h3>Alat PDF Lengkap</h3>
-        <span>{isPro ? 'Semua 9 alat terbuka' : 'Gabung & Foto→PDF gratis'}</span>
+        <span>{isPro ? 'Semua 10 alat terbuka' : 'Gabung & Foto→PDF gratis'}</span>
       </div>
 
       <section className="kd-smart-grid" aria-label="Alat PDF Pintar">
@@ -170,6 +176,17 @@ export function ToolsView({
           <div className="kd-f-text">
             <strong>Foto → PDF</strong>
             <span>Galeri jadi 1 PDF</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenIdCard}>
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
+          <span className="kd-f-icon icon-blue">
+            <IdCard size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>KTP → A4</strong>
+            <span>Siap cetak</span>
           </div>
         </button>
 
@@ -270,17 +287,48 @@ export function ToolsView({
           </div>
         </button>
       </section>
+
+      <div className="kd-section-heading">
+        <h3>Alat QR</h3>
+        <span>Gratis, tanpa kuota</span>
+      </div>
+
+      <section className="kd-smart-grid" aria-label="Alat QR">
+        <button type="button" className="kd-feature-card" onClick={onOpenQrScanner}>
+          <span className="kd-card-corner-badge free">GRATIS</span>
+          <span className="kd-f-icon icon-blue">
+            <ScanQrCode size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Pindai QR</strong>
+            <span>Kamera & galeri</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenQrMaker}>
+          <span className="kd-card-corner-badge free">GRATIS</span>
+          <span className="kd-f-icon icon-teal">
+            <QrCode size={20} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Buat QR</strong>
+            <span>Tautan, WiFi, WhatsApp</span>
+          </div>
+        </button>
+      </section>
     </div>
   );
 }
 
 interface SettingsViewProps {
   theme: 'light' | 'dark';
-  defaultFilter: FilterMode;
+  defaultFilter: DefaultFilter;
   defaultLanguage: OcrLanguage;
   historyCount: number;
   authUser: KlikDoAuthUser | null;
   authBusy: boolean;
+  /** Null while the server is not set up for it, or for guests */
+  driveBackup: ReturnType<typeof useDriveBackup> | null;
   license: LicenseStatus;
   usage: MonthlyUsage;
   deviceId: string;
@@ -291,12 +339,14 @@ interface SettingsViewProps {
   onSignInGoogle: () => void;
   onSignOut: () => void;
   onOpenAdminPortal: () => void;
+  onOpenInvite: () => void;
+  onOpenDeviceLink: () => void;
   onOpenLegalDoc: (kind: LegalDocKind) => void;
   onToggleNotifications: () => void;
   onTestNotification: () => void;
   onOpenUpgradeModal: () => void;
   onToggleTheme: () => void;
-  onDefaultFilterChange: (f: FilterMode) => void;
+  onDefaultFilterChange: (f: DefaultFilter) => void;
   onDefaultLanguageChange: (l: OcrLanguage) => void;
   onClearHistory: () => void;
   onNotify: (msg: string) => void;
@@ -309,6 +359,7 @@ export function SettingsView({
   historyCount,
   authUser,
   authBusy,
+  driveBackup,
   license,
   usage,
   deviceId,
@@ -319,6 +370,8 @@ export function SettingsView({
   onSignInGoogle,
   onSignOut,
   onOpenAdminPortal,
+  onOpenInvite,
+  onOpenDeviceLink,
   onOpenLegalDoc,
   onToggleNotifications,
   onTestNotification,
@@ -371,11 +424,7 @@ export function SettingsView({
           <div className="kd-account-identity">
             <div className="kd-account-badge-row">
               <span className="kd-account-plan-pill">
-                {license.plan === 'yearly'
-                  ? 'PRO TAHUNAN'
-                  : license.plan === 'monthly'
-                    ? 'PRO BULANAN'
-                    : 'PAKET GRATIS'}
+                {isPro ? formatPlanLabel(license).toUpperCase() : 'PAKET GRATIS'}
               </span>
               {authUser?.isAdmin && <span className="kd-account-plan-pill admin">ADMIN</span>}
             </div>
@@ -383,16 +432,20 @@ export function SettingsView({
               {authUser
                 ? authUser.fullName
                 : isPro
-                  ? `KlikDo ${formatPlanLabel(license.plan)}`
+                  ? `KlikDo ${formatPlanLabel(license)}`
                   : 'Mode Tamu (Gratis)'}
             </h3>
+            {authUser && (
+              <p>
+                {authUser.email.split('@')[0]}
+                <wbr />@{authUser.email.split('@')[1]}
+              </p>
+            )}
             <p>
               {authUser
-                ? `${authUser.email} • ${
-                    isPro
-                      ? `Aktif s/d ${license.expiresAt ? formatIndonesianDate(license.expiresAt) : '-'}`
-                      : `Sisa ${usage.remaining}/${usage.limit} dokumen HD bulan ini`
-                  }`
+                ? isPro
+                  ? `Aktif s/d ${formatActiveUntil(license)}`
+                  : `Sisa ${usage.remaining}/${usage.limit} dokumen HD bulan ini`
                 : `${usage.remaining > 0 ? `Sisa ${usage.remaining}` : 'Kuota habis'} dari ${usage.limit} dokumen HD bulan ini`}
             </p>
           </div>
@@ -427,8 +480,6 @@ export function SettingsView({
               {deviceInfo.runtime} • {deviceInfo.browser}
             </span>
           </div>
-
-          <div className="kd-account-device-divider" aria-hidden="true" />
 
           <div className="kd-account-device-cell">
             <small>ID Perangkat</small>
@@ -469,7 +520,7 @@ export function SettingsView({
             onClick={onOpenUpgradeModal}
           >
             <QrCode size={15} />
-            <span>{isPro ? 'Perpanjang Pro' : 'Upgrade Pro (QRIS)'}</span>
+            <span>{isPro ? 'Perpanjang Pro' : 'Upgrade Pro'}</span>
           </button>
 
           {!authUser ? (
@@ -490,6 +541,39 @@ export function SettingsView({
           )}
         </div>
       </section>
+
+      <button type="button" className="kd-invite-bar" onClick={onOpenDeviceLink}>
+        <span className="kd-f-icon icon-teal">
+          <MonitorSmartphone size={20} />
+        </span>
+        <div>
+          <strong>Kirim ke Perangkat</strong>
+          <span>Kirim file antara HP dan komputer dengan akun yang sama</span>
+        </div>
+        <ChevronRight size={18} />
+      </button>
+
+      <button type="button" className="kd-invite-bar" onClick={onOpenInvite}>
+        <span className="kd-f-icon icon-blue">
+          <Gift size={20} />
+        </span>
+        <div>
+          <strong>Affiliate KlikDo</strong>
+          <span>Ajak teman, dapat komisi {COMMISSION_PERCENT}% dari langganannya</span>
+        </div>
+        <ChevronRight size={18} />
+      </button>
+
+      {authUser && driveBackup && (
+        <DriveBackupCard
+          state={driveBackup.state}
+          isPro={isPro}
+          onConnect={(intent) => void driveBackup.connect(intent)}
+          onRun={(intent) => void driveBackup.run(intent)}
+          onDisconnect={driveBackup.disconnect}
+          onOpenUpgradeModal={onOpenUpgradeModal}
+        />
+      )}
 
       {/* App Preferences */}
       <div className="kd-settings-card">
@@ -538,8 +622,9 @@ export function SettingsView({
           <select
             className="kd-setting-select"
             value={defaultFilter}
-            onChange={(e) => onDefaultFilterChange(e.target.value as FilterMode)}
+            onChange={(e) => onDefaultFilterChange(e.target.value as DefaultFilter)}
           >
+            <option value="auto">Otomatis (terbaik)</option>
             {FILTER_OPTIONS.map((f) => (
               <option key={f.value} value={f.value}>
                 {f.label}
@@ -568,8 +653,12 @@ export function SettingsView({
 
         <div className="kd-setting-row">
           <div>
-            <strong>Riwayat Lokal ({historyCount} item)</strong>
-            <span>Tersimpan privat di perangkat ini saja</span>
+            <strong>Dokumen & Riwayat Lokal ({historyCount} item)</strong>
+            <span>
+              {driveBackup?.state.connection
+                ? 'Tersimpan di perangkat ini dan Google Drive Anda'
+                : 'Tersimpan privat di perangkat ini saja'}
+            </span>
           </div>
           <button
             type="button"
@@ -585,7 +674,7 @@ export function SettingsView({
 
       {/* Official Install PWA & Download Android APK */}
       {deviceInfo.runtime !== 'APK Android' && (
-        <div className="kd-settings-card" style={{ marginTop: '0.85rem' }}>
+        <div className="kd-settings-card">
           {canInstallPwa && (
             <div className="kd-setting-row">
               <div>
@@ -615,14 +704,27 @@ export function SettingsView({
               <span>Unduh APK</span>
             </a>
           </div>
+
+          {deviceInfo.os === 'Windows' && deviceInfo.runtime !== 'Aplikasi Windows' && (
+            <div className="kd-setting-row">
+              <div>
+                <strong>KlikDo untuk Windows</strong>
+                <span>Scan langsung dari mesin scanner</span>
+              </div>
+              <a href={WINDOWS_APP_URL} className="kd-setting-pill" style={{ textDecoration: 'none' }}>
+                <Download size={14} />
+                <span>Unduh</span>
+              </a>
+            </div>
+          )}
         </div>
       )}
 
       {/* Official Legal & Support Links */}
-      <div className="kd-settings-card" style={{ marginTop: '0.85rem' }}>
+      <div className="kd-settings-card">
         <button type="button" className="kd-link-row" onClick={() => onOpenLegalDoc('privacy')}>
           <ShieldCheck size={17} />
-          <span>Kebijakan Privasi (100% Lokal)</span>
+          <span>Kebijakan Privasi</span>
           <ChevronRight size={16} />
         </button>
         <button type="button" className="kd-link-row" onClick={() => onOpenLegalDoc('terms')}>

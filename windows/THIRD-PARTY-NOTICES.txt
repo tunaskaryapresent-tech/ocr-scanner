@@ -1,0 +1,19 @@
+KlikDo untuk Windows memakai komponen berikut. Teks lisensinya ada di folder "licenses".
+
+NAPS2.Sdk, NAPS2.Images, NAPS2.Images.Gdi, NAPS2.Escl, NAPS2.Internals, NAPS2.Sdk.Worker.Win32
+  Copyright 2009-2026 NAPS2 Contributors, https://github.com/cyanfish/naps2
+  GNU Lesser General Public License 2.1 or later (licenses/NAPS2-LGPL-2.1.txt)
+  Used unmodified, as separate files next to KlikDo.exe. You may replace them with your own build.
+
+Microsoft.Web.WebView2
+  Copyright (C) Microsoft Corporation (licenses/WebView2.txt)
+
+Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+  ZXing.Net, SixLabors.Fonts, Grpc.Core.Api, GrpcDotNetNamedPipes
+
+BSD 3-Clause, https://github.com/protocolbuffers/protobuf/blob/main/LICENSE
+  Google.Protobuf, Copyright 2008 Google Inc.
+
+MIT, https://opensource.org/license/mit
+  NTwain (NAPS2.NTwain), NAPS2.Wia, NAPS2.Mdns, PdfSharpCore (NAPS2.PdfSharp),
+  SharpZipLib, SimpleBase, StandardSocketsHttpHandler, and the .NET libraries (System.*, Microsoft.*)

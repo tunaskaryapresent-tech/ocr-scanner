@@ -1,7 +1,20 @@
 import type { Block, Word, Worker } from 'tesseract.js';
 import type { OcrLanguage, OcrProgress, OcrResult, OcrWordBox } from '../types/ocr';
-import { buildStructuredDocumentFromOcr } from '../utils/layoutReconstructor';
-import { preprocessCanvasForOcr, rotateCanvasByQuarterTurns } from './ocrPreprocessing';
+import { buildStructuredDocument } from '../utils/layoutReconstructor';
+import { documentToText } from '../utils/structuredText';
+import type { LayoutWord } from './layoutAnalysis';
+import { flattenPaperForTesseract, preprocessCanvasForOcr, rotateCanvasByQuarterTurns } from './ocrPreprocessing';
+import { readHeadings } from './headingReader';
+import { rereadEmptyRows } from './emptyRowReread';
+import { rereadNumbers } from './numberReread';
+import { detectPageLines, type PageLines } from './tableGrid';
+import {
+  flattenCanvas,
+  flattenWords,
+  readPage,
+  stopTextReader,
+  type QuarterTurn,
+} from './textReader';
 
 interface NativeMlKitWord {
   text: string;
@@ -72,6 +85,7 @@ export function cleanOcrText(raw: string): string {
 export async function cancelActiveOcr(): Promise<void> {
   currentRunId++;
   activeProgressHandler = null;
+  stopTextReader();
   if (cachedWorker) {
     const workerToStop = cachedWorker;
     cachedWorker = null;
@@ -82,6 +96,11 @@ export async function cancelActiveOcr(): Promise<void> {
       // Ignore cleanup errors on aborted worker
     }
   }
+}
+
+/** SPA hosts answer missing files with index.html (200), so `ok` alone does not prove the file exists. */
+function isRealAsset(res: Response | null): boolean {
+  return Boolean(res?.ok) && !(res?.headers.get('content-type') || '').includes('text/html');
 }
 
 async function resolveOfflineOcrPaths(language: OcrLanguage): Promise<{
@@ -96,8 +115,8 @@ async function resolveOfflineOcrPaths(language: OcrLanguage): Promise<{
       fetch(`/ocr-data/${primary}.traineddata.gz`, { method: 'HEAD' }).catch(() => null),
       fetch('/ocr-data/worker.min.js', { method: 'HEAD' }).catch(() => null),
     ]);
-    if (langRes?.ok) result.langPath = '/ocr-data';
-    if (workerRes?.ok) {
+    if (isRealAsset(langRes)) result.langPath = '/ocr-data';
+    if (isRealAsset(workerRes)) {
       result.workerPath = '/ocr-data/worker.min.js';
       result.corePath = '/ocr-data';
     }
@@ -107,194 +126,75 @@ async function resolveOfflineOcrPaths(language: OcrLanguage): Promise<{
   return result;
 }
 
-interface PositionedLine {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-  height: number;
-  words: { text: string; x0: number; y0: number; x1: number; y1: number; confidence: number }[];
+function countLowConfidence(words: LayoutWord[]): number {
+  return words.filter(
+    (w) => w.confidence > 0 && w.confidence < 52 && /[a-zA-Z0-9]{2,}/.test(w.text),
+  ).length;
 }
 
-/**
- * Reconstructs faithful reading-order text, paragraphs, line breaks, and table columns
- * directly from geometric word bounding boxes without merging lines into a single wall of text.
- */
-function reconstructReadingOrderText(lines: PositionedLine[]): {
-  text: string;
-  lowConfidenceCount: number;
-} {
-  if (lines.length === 0) return { text: '', lowConfidenceCount: 0 };
-
-  // Sort strictly top-to-bottom, merging same-row split columns into one visual row!
-  const heights = lines.map((l) => l.height).sort((a, b) => a - b);
-  const medianH = Math.max(12, heights[Math.floor(heights.length / 2)] || 22);
-
-  const sorted = [...lines].sort((a, b) => {
-    const ay = (a.y0 + a.y1) * 0.5;
-    const by = (b.y0 + b.y1) * 0.5;
-    if (Math.abs(ay - by) > medianH * 0.55) return ay - by;
-    return a.x0 - b.x0;
-  });
-
-  // Group horizontally aligned visual lines (crucial for tables & key-value forms!)
-  const visualRows: {
-    yTop: number;
-    yBot: number;
-    height: number;
-    words: PositionedLine['words'];
-  }[] = [];
-
-  for (const ln of sorted) {
-    const cy = (ln.y0 + ln.y1) * 0.5;
-    const last = visualRows[visualRows.length - 1];
-    if (last) {
-      const lastCy = (last.yTop + last.yBot) * 0.5;
-      if (Math.abs(cy - lastCy) <= Math.max(8, medianH * 0.55)) {
-        last.words.push(...ln.words);
-        last.yTop = Math.min(last.yTop, ln.y0);
-        last.yBot = Math.max(last.yBot, ln.y1);
-        last.height = Math.max(last.height, ln.height);
-        continue;
-      }
-    }
-    visualRows.push({
-      yTop: ln.y0,
-      yBot: ln.y1,
-      height: ln.height,
-      words: [...ln.words],
-    });
-  }
-
-  let lowConfidenceCount = 0;
-  const outputLines: string[] = [];
-
-  for (let r = 0; r < visualRows.length; r++) {
-    const row = visualRows[r];
-    row.words.sort((a, b) => a.x0 - b.x0);
-
-    // Insert clean blank line for genuine paragraph breaks
-    if (r > 0) {
-      const prev = visualRows[r - 1];
-      const vGap = row.yTop - prev.yBot;
-      if (vGap > medianH * 1.18) {
-        outputLines.push('');
-      }
-    }
-
-    let lineStr = '';
-    const colGapThreshold = Math.max(28, row.height * 2.15);
-
-    for (let wIdx = 0; wIdx < row.words.length; wIdx++) {
-      const wd = row.words[wIdx];
-      const token = wd.text.trim();
-      if (!token) continue;
-
-      if (wd.confidence > 0 && wd.confidence < 52 && /[a-zA-Z0-9]{2,}/.test(token)) {
-        lowConfidenceCount++;
-      }
-
-      if (wIdx === 0 || !lineStr) {
-        lineStr = token;
-      } else {
-        const prevW = row.words[wIdx - 1];
-        const hGap = wd.x0 - prevW.x1;
-        // Preserve table columns with explicit wide spacing
-        if (hGap >= colGapThreshold) {
-          lineStr += '   ' + token;
-        } else {
-          lineStr += ' ' + token;
-        }
-      }
-    }
-
-    if (lineStr.trim()) {
-      outputLines.push(lineStr.trim());
-    }
-  }
-
-  return {
-    text: cleanOcrText(outputLines.join('\n')),
-    lowConfidenceCount,
-  };
-}
-
-function extractLinesAndNormalizedWords(
-  blocks: Block[] | null,
+/** Converts page pixels to 0..1 coordinates of the scanned page, as the searchable PDF needs. */
+function normalizeWords(
+  words: LayoutWord[],
   pad: number,
   contentW: number,
   contentH: number,
-): { lines: PositionedLine[]; wordsList: OcrWordBox[] } {
-  const lines: PositionedLine[] = [];
-  const wordsList: OcrWordBox[] = [];
-  if (!blocks) return { lines, wordsList };
-
-  const invW = 1 / Math.max(1, contentW);
-  const invH = 1 / Math.max(1, contentH);
-
-  for (const blk of blocks) {
-    for (const para of blk.paragraphs || []) {
-      for (const ln of para.lines || []) {
-        const rawWords = (ln.words || []).filter((w: Word) => (w.text || '').trim().length > 0);
-        if (rawWords.length === 0) continue;
-
-        const mappedWords = rawWords.map((w: Word) => {
-          const text = w.text.trim();
-          const conf = Math.round(w.confidence || 0);
-          wordsList.push({
-            text,
-            x0: Math.max(0, Math.min(1, (w.bbox.x0 - pad) * invW)),
-            y0: Math.max(0, Math.min(1, (w.bbox.y0 - pad) * invH)),
-            x1: Math.max(0, Math.min(1, (w.bbox.x1 - pad) * invW)),
-            y1: Math.max(0, Math.min(1, (w.bbox.y1 - pad) * invH)),
-            confidence: conf,
-          });
-          return {
-            text,
-            x0: w.bbox.x0,
-            y0: w.bbox.y0,
-            x1: w.bbox.x1,
-            y1: w.bbox.y1,
-            confidence: conf,
-          };
-        });
-
-        lines.push({
-          x0: ln.bbox.x0,
-          y0: ln.bbox.y0,
-          x1: ln.bbox.x1,
-          y1: ln.bbox.y1,
-          height: Math.max(10, ln.bbox.y1 - ln.bbox.y0),
-          words: mappedWords,
-        });
-      }
-    }
-  }
-
-  return { lines, wordsList };
+): OcrWordBox[] {
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  return words.map((w) => ({
+    ...w,
+    x0: clamp((w.x0 - pad) / Math.max(1, contentW)),
+    y0: clamp((w.y0 - pad) / Math.max(1, contentH)),
+    x1: clamp((w.x1 - pad) / Math.max(1, contentW)),
+    y1: clamp((w.y1 - pad) / Math.max(1, contentH)),
+  }));
 }
+
+/** Words read on a turned copy of the page go back to where they are on the page itself. */
+function turnWordsBack(words: OcrWordBox[], angle: QuarterTurn): OcrWordBox[] {
+  if (angle === 0) return words;
+  return words.map((w) => {
+    if (angle === 180) return { ...w, x0: 1 - w.x1, y0: 1 - w.y1, x1: 1 - w.x0, y1: 1 - w.y0 };
+    return angle === 90
+      ? { ...w, x0: w.y0, y0: 1 - w.x1, x1: w.y1, y1: 1 - w.x0 }
+      : { ...w, x0: 1 - w.y1, y0: w.x0, x1: 1 - w.y0, y1: w.x1 };
+  });
+}
+
+function wordsFromBlocks(blocks: Block[] | null): LayoutWord[] {
+  return (blocks || []).flatMap((block) =>
+    (block.paragraphs || []).flatMap((para) =>
+      (para.lines || []).flatMap((line) =>
+        (line.words || [])
+          .filter((w: Word) => (w.text || '').trim())
+          .map((w: Word) => ({
+            text: w.text.trim(),
+            ...w.bbox,
+            confidence: Math.round(w.confidence || 0),
+          })),
+      ),
+    ),
+  );
+}
+
+function nativeBridge(): KlikDoNativeOcrBridge | undefined {
+  return typeof window === 'undefined'
+    ? undefined
+    : (window as unknown as { KlikDoAndroid?: KlikDoNativeOcrBridge }).KlikDoAndroid;
+}
+
+const hasMlKit = () => Boolean(nativeBridge()?.recognizeTextBase64);
+
+/** ML Kit reads a little less well but fast, so it takes over when a page would take longer than this */
+const SLOW_PHONE_MS = 40000;
 
 /**
  * Attempts Native Android Google ML Kit Text Recognition (offline C++/NNAPI) for Latin languages
- * when running inside the KlikDo Android APK. Returns null on Web/PWA or unsupported scripts.
+ * when running inside the KlikDo Android APK. Returns null on Web/PWA.
  */
-async function tryNativeAndroidMlKitOcr(
+function tryNativeAndroidMlKitOcr(
   ocrCanvas: HTMLCanvasElement,
-  language: OcrLanguage,
-  pad: number,
-  contentW: number,
-  contentH: number,
-): Promise<{
-  text: string;
-  wordsList: OcrWordBox[];
-  lowConfidenceCount: number;
-  confidence: number;
-} | null> {
-  if (language !== 'ind+eng' && language !== 'ind' && language !== 'eng') return null;
-  const bridge =
-    typeof window !== 'undefined'
-      ? (window as unknown as { KlikDoAndroid?: KlikDoNativeOcrBridge }).KlikDoAndroid
-      : undefined;
+): { words: LayoutWord[]; confidence: number } | null {
+  const bridge = nativeBridge();
   if (!bridge?.recognizeTextBase64) return null;
 
   try {
@@ -305,72 +205,32 @@ async function tryNativeAndroidMlKitOcr(
     const rawJson = bridge.recognizeTextBase64(base64);
     if (!rawJson) return null;
     const parsed = JSON.parse(rawJson) as NativeMlKitResponse;
-    if (parsed.error || !parsed.lines || parsed.lines.length === 0) return null;
+    if (parsed.error || !parsed.lines) return null;
 
-    const invW = 1 / Math.max(1, contentW);
-    const invH = 1 / Math.max(1, contentH);
-    const wordsList: OcrWordBox[] = [];
-    const positionedLines: PositionedLine[] = [];
-    let confSum = 0;
-    let confCount = 0;
-
-    for (const ln of parsed.lines) {
-      const mapped = (ln.words || [])
+    const words = parsed.lines.flatMap((line) =>
+      (line.words || [])
         .filter((w) => w.text?.trim())
-        .map((w) => {
-          const conf = typeof w.confidence === 'number' ? Math.round(w.confidence * 100) : 90;
-          confSum += conf;
-          confCount++;
-          wordsList.push({
-            text: w.text.trim(),
-            x0: Math.max(0, Math.min(1, (w.x0 - pad) * invW)),
-            y0: Math.max(0, Math.min(1, (w.y0 - pad) * invH)),
-            x1: Math.max(0, Math.min(1, (w.x1 - pad) * invW)),
-            y1: Math.max(0, Math.min(1, (w.y1 - pad) * invH)),
-            confidence: conf,
-          });
-          return {
-            text: w.text.trim(),
-            x0: w.x0,
-            y0: w.y0,
-            x1: w.x1,
-            y1: w.y1,
-            confidence: conf,
-          };
-        });
-
-      if (mapped.length > 0) {
-        positionedLines.push({
-          x0: ln.x0,
-          y0: ln.y0,
-          x1: ln.x1,
-          y1: ln.y1,
-          height: Math.max(10, ln.y1 - ln.y0),
-          words: mapped,
-        });
-      }
-    }
-
-    const { text, lowConfidenceCount } = reconstructReadingOrderText(positionedLines);
-    if (!text.trim()) return null;
-
-    return {
-      text,
-      wordsList,
-      lowConfidenceCount,
-      confidence: confCount > 0 ? Math.round(confSum / confCount) : 92,
-    };
+        .map((w) => ({
+          text: w.text.trim(),
+          x0: w.x0,
+          y0: w.y0,
+          x1: w.x1,
+          y1: w.y1,
+          confidence: typeof w.confidence === 'number' ? Math.round(w.confidence * 100) : 90,
+        })),
+    );
+    if (words.length === 0) return null;
+    const confidence = Math.round(words.reduce((sum, w) => sum + w.confidence, 0) / words.length);
+    return { words, confidence };
   } catch {
     return null;
   }
 }
 
 /**
- * Full Hybrid OCR Pipeline:
- * 1. Dedicated 8-stage adaptive OCR preprocessing (deskew, color-safe shadow removal, CLAHE, bilateral denoise, 300 DPI scaling)
- * 2. Native Google ML Kit Text Recognition (on Android APK for Indonesian & English — ultra-fast offline!)
- * 3. Upgraded Tesseract.js v6 offline WASM engine with automatic orientation retry (180°/90°/270° if upside down!)
- * 4. Reading-order paragraph & table column reconstruction + exact normalized word boxes for Searchable PDF!
+ * Reads a page and rebuilds its layout. Indonesian and English are read by PP-OCRv6 on the device, on the
+ * web, Android and Windows alike. Where that cannot run, ML Kit (Android app) or Tesseract.js takes over;
+ * Tesseract.js also reads Japanese and Arabic.
  */
 export async function runOcrOnCanvas(
   canvas: HTMLCanvasElement,
@@ -380,45 +240,84 @@ export async function runOcrOnCanvas(
   const runId = ++currentRunId;
   activeProgressHandler = onProgress;
   const startedAt = performance.now();
+  const stopIfCancelled = () => {
+    if (runId !== currentRunId) throw new DOMException('Scan dibatalkan', 'AbortError');
+  };
 
   onProgress({ status: 'Mengoptimalkan orientasi, cahaya & ketajaman teks...', progress: 6 });
   const pre = preprocessCanvasForOcr(canvas);
+  stopIfCancelled();
 
-  if (runId !== currentRunId) {
-    throw new DOMException('Scan dibatalkan', 'AbortError');
-  }
-
-  // Fast Path: Native Android Google ML Kit Text Recognition (when inside KlikDo APK)
-  const mlKitRes = await tryNativeAndroidMlKitOcr(
-    pre.canvas,
-    language,
-    pre.pad,
-    pre.contentW,
-    pre.contentH,
-  );
-  if (mlKitRes) {
-    onProgress({ status: 'Menyusun tata letak & tabel (ML Kit Native)...', progress: 92 });
-    const structured = await buildStructuredDocumentFromOcr(
-      pre.canvas,
-      null,
-      mlKitRes.text,
-      pre.pad,
-    );
-    const durationMs = Math.round(performance.now() - startedAt);
+  /** Turns recognized words into the document that the app shows and exports. */
+  const finish = async (
+    engineUsed: OcrResult['engineUsed'],
+    page: HTMLCanvasElement,
+    angle: QuarterTurn,
+    pageLines: PageLines,
+    words: LayoutWord[],
+    confidence: number,
+    layoutWords = words,
+    plainText = '',
+  ): Promise<OcrResult> => {
+    onProgress({ status: 'Menyusun paragraf, tabel & kop surat...', progress: 96 });
+    const structured = await buildStructuredDocument(page, layoutWords, pageLines, pre.pad);
+    const text = documentToText(structured) || plainText;
     onProgress({ status: 'Selesai', progress: 100 });
     activeProgressHandler = null;
     return {
-      text: mlKitRes.text,
-      wordsList: mlKitRes.wordsList,
-      lowConfidenceCount: mlKitRes.lowConfidenceCount,
-      engineUsed: 'mlkit',
+      text,
+      wordsList: turnWordsBack(
+        normalizeWords(words, pre.pad, page.width - pre.pad * 2, page.height - pre.pad * 2),
+        angle,
+      ),
+      lowConfidenceCount: countLowConfidence(words),
+      engineUsed,
       structured,
-      confidence: mlKitRes.confidence,
-      durationMs,
+      confidence,
+      durationMs: Math.round(performance.now() - startedAt),
       language,
-      words: countWords(mlKitRes.text),
-      chars: mlKitRes.text.length,
+      words: countWords(text),
+      chars: text.length,
     };
+  };
+
+  if (language === 'ind+eng' || language === 'ind' || language === 'eng') {
+    try {
+      const status = 'Membaca teks dengan AI di perangkat Anda...';
+      onProgress({ status, progress: 10 });
+      const reading = await readPage(
+        pre.photo,
+        (share) => {
+          if (runId === currentRunId) onProgress({ status, progress: Math.round(10 + share * 84) });
+        },
+        hasMlKit() ? SLOW_PHONE_MS : undefined,
+      );
+      stopIfCancelled();
+      const upright =
+        reading.angle === 0 ? pre.canvas : rotateCanvasByQuarterTurns(pre.canvas, reading.angle);
+      // The layout is worked out on flat paper; the word boxes stay where they are on the photo
+      const { bend, words } = reading;
+      const page = bend ? flattenCanvas(upright, bend) : upright;
+      return await finish(
+        'ppocr',
+        page,
+        reading.angle,
+        detectPageLines(page, pre.pad),
+        words,
+        reading.confidence,
+        bend ? flattenWords(words, bend) : words,
+      );
+    } catch (err) {
+      stopIfCancelled();
+      // Old browser, or the first scan without internet: the older recognizers take over
+      console.warn('[klikdo-ocr] PP-OCR tidak tersedia, memakai pembaca cadangan:', err);
+    }
+
+    const mlKitRes = tryNativeAndroidMlKitOcr(pre.canvas);
+    if (mlKitRes) {
+      const pageLines = detectPageLines(pre.canvas, pre.pad);
+      return finish('mlkit', pre.canvas, 0, pageLines, mlKitRes.words, mlKitRes.confidence);
+    }
   }
 
   // Universal Path (Web / PWA / Offline APK fallback / non-Latin): Upgraded Tesseract.js v6
@@ -427,9 +326,7 @@ export async function runOcrOnCanvas(
     resolveOfflineOcrPaths(language),
   ]);
 
-  if (runId !== currentRunId) {
-    throw new DOMException('Scan dibatalkan', 'AbortError');
-  }
+  stopIfCancelled();
 
   if (!cachedWorker || cachedLanguage !== language) {
     if (cachedWorker) {
@@ -442,9 +339,21 @@ export async function runOcrOnCanvas(
       cachedLanguage = null;
     }
 
-    const worker = await createWorker(language, 1, {
+    // Tesseract.js never settles createWorker() when language data fails to load, so surface it ourselves
+    let rejectInit: (reason: Error) => void = () => {};
+    const initFailure = new Promise<never>((_, reject) => {
+      rejectInit = reject;
+    });
+
+    const workerInit = createWorker(language, 1, {
       ...offlinePaths,
       cacheMethod: 'write',
+      errorHandler: (error: unknown) => {
+        console.error('[klikdo-ocr] Tesseract error:', error);
+        rejectInit(
+          new Error('Data OCR gagal dimuat. Periksa koneksi internet lalu coba lagi.'),
+        );
+      },
       logger: (message) => {
         if (!activeProgressHandler || runId !== currentRunId) return;
         const pct = typeof message.progress === 'number' ? Math.round(message.progress * 100) : 0;
@@ -454,6 +363,7 @@ export async function runOcrOnCanvas(
         });
       },
     });
+    const worker = await Promise.race([workerInit, initFailure]);
 
     await worker.setParameters({
       preserve_interword_spaces: '1',
@@ -469,10 +379,14 @@ export async function runOcrOnCanvas(
     cachedLanguage = language;
   }
 
+  // Table borders make Tesseract misread whole rows, so it gets a copy of the page without them
   let bestCanvas = pre.canvas;
-  let bestRes = await cachedWorker.recognize(pre.canvas, {}, { text: true, blocks: true });
+  let bestAngle: QuarterTurn = 0;
+  let bestLines = detectPageLines(pre.canvas, pre.pad);
+  let bestHeadings = await readHeadings(cachedWorker, flattenPaperForTesseract(bestLines.cleanCanvas));
+  let bestRes = await cachedWorker.recognize(bestHeadings.page, {}, { text: true, blocks: true });
   let bestConf = Math.round(bestRes.data.confidence || 0);
-  let bestWordCount = countWords(bestRes.data.text || '');
+  let bestWordCount = countWords(bestRes.data.text || '') + bestHeadings.words.length;
 
   // Automatic Orientation Recovery: if text looks rotated/upside-down (very low confidence or <3 words),
   // check 180°, 90°, and 270° cleanly so rotated documents still extract accurately!
@@ -481,14 +395,19 @@ export async function runOcrOnCanvas(
       if (runId !== currentRunId) break;
       onProgress({ status: `Memeriksa orientasi dokumen (${angle}°)...`, progress: 84 });
       const rotCanvas = rotateCanvasByQuarterTurns(pre.canvas, angle);
-      const retry = await cachedWorker.recognize(rotCanvas, {}, { text: true, blocks: true });
+      const rotLines = detectPageLines(rotCanvas, pre.pad);
+      const headings = await readHeadings(cachedWorker, flattenPaperForTesseract(rotLines.cleanCanvas));
+      const retry = await cachedWorker.recognize(headings.page, {}, { text: true, blocks: true });
       const retryConf = Math.round(retry.data.confidence || 0);
-      const retryWords = countWords(retry.data.text || '');
+      const retryWords = countWords(retry.data.text || '') + headings.words.length;
       if (
         retryWords >= Math.max(3, bestWordCount) &&
         retryConf > bestConf + 14
       ) {
         bestCanvas = rotCanvas;
+        bestAngle = angle;
+        bestLines = rotLines;
+        bestHeadings = headings;
         bestRes = retry;
         bestConf = retryConf;
         bestWordCount = retryWords;
@@ -497,46 +416,25 @@ export async function runOcrOnCanvas(
     }
   }
 
-  if (runId !== currentRunId) {
-    throw new DOMException('Scan dibatalkan', 'AbortError');
-  }
+  stopIfCancelled();
 
-  onProgress({ status: 'Menyusun paragraf, tabel & kop surat...', progress: 96 });
-
-  const { lines, wordsList } = extractLinesAndNormalizedWords(
-    bestRes.data.blocks,
-    pre.pad,
-    bestCanvas.width - pre.pad * 2,
-    bestCanvas.height - pre.pad * 2,
+  const words = await rereadEmptyRows(
+    cachedWorker,
+    bestHeadings.page,
+    [
+      ...bestHeadings.words,
+      ...(await rereadNumbers(cachedWorker, bestHeadings.page, wordsFromBlocks(bestRes.data.blocks))),
+    ],
+    bestLines.grids,
   );
-
-  const reconstructed =
-    lines.length > 0
-      ? reconstructReadingOrderText(lines)
-      : { text: cleanOcrText(bestRes.data.text || ''), lowConfidenceCount: 0 };
-
-  const text = reconstructed.text || cleanOcrText(bestRes.data.text || '');
-  const structured = await buildStructuredDocumentFromOcr(
+  return finish(
+    'tesseract',
     bestCanvas,
-    bestRes.data.blocks,
-    text,
-    pre.pad,
+    bestAngle,
+    bestLines,
+    words,
+    bestConf,
+    words,
+    cleanOcrText(bestRes.data.text || ''),
   );
-
-  const durationMs = Math.round(performance.now() - startedAt);
-  onProgress({ status: 'Selesai', progress: 100 });
-  activeProgressHandler = null;
-
-  return {
-    text,
-    wordsList,
-    lowConfidenceCount: reconstructed.lowConfidenceCount,
-    engineUsed: 'tesseract',
-    structured,
-    confidence: bestConf,
-    durationMs,
-    language,
-    words: countWords(text),
-    chars: text.length,
-  };
 }

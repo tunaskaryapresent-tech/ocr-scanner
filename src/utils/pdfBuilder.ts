@@ -4,10 +4,10 @@ export {
   exportHybridEditablePdf,
   exportOcrTextAsTxt,
   exportPageAsJpg,
-  exportPureEditableTextPdf,
+  measureTextAnnotation,
   renderAnnotatedPageCanvas,
+  renderPageForOcr,
   shareHybridEditablePdf,
   type HybridPdfOptions,
   type PdfPageSize,
-  type PureTextPdfOptions,
 } from '../engine/pdfExport';

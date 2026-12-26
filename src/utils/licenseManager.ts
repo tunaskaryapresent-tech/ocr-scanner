@@ -1,9 +1,16 @@
 export type ProPlanType = 'monthly' | 'yearly';
+/** What can be bought: Pro, or Pro Windows, which adds scanning from a machine */
+export type OrderPlanType = ProPlanType | 'windows_monthly' | 'windows_yearly';
+export type PlanTier = 'pro' | 'windows';
 
 export interface LicenseStatus {
   isPro: boolean;
   plan: 'free' | ProPlanType;
   expiresAt: number | null;
+  /** Scanning from a machine: the Pro Windows plan, or an admin account */
+  machineScan: boolean;
+  /** End of the Pro Windows plan; Pro itself can last longer */
+  windowsExpiresAt: number | null;
 }
 
 export interface MonthlyUsage {
@@ -14,7 +21,7 @@ export interface MonthlyUsage {
   isExceeded: boolean;
 }
 
-export const FREE_MONTHLY_LIMIT = 20;
+export const FREE_MONTHLY_LIMIT = 10;
 
 export const PAYMENT_CONFIG = {
   whatsappIntl: '6285798261576',
@@ -22,6 +29,10 @@ export const PAYMENT_CONFIG = {
   monthlyDays: 30,
   yearlyPrice: 99000,
   yearlyDays: 365,
+  windowsMonthlyPrice: 15000,
+  windowsYearlyPrice: 150000,
+  /** Also MAX_WINDOWS_DEVICES in api/_lib/server.ts */
+  windowsMaxComputers: 2,
   appBaseUrl: 'https://ocr-scanner-rho.vercel.app',
   apkReleaseUrl: 'https://github.com/tunaskaryapresent-tech/ocr-scanner/releases/latest',
 } as const;
@@ -118,6 +129,8 @@ export const FREE_LICENSE_STATUS: LicenseStatus = {
   isPro: false,
   plan: 'free',
   expiresAt: null,
+  machineScan: false,
+  windowsExpiresAt: null,
 };
 
 export function loadCachedLicense(): LicenseStatus {
@@ -131,10 +144,17 @@ export function loadCachedLicense(): LicenseStatus {
       typeof parsed.expiresAt === 'number' &&
       parsed.expiresAt > Date.now()
     ) {
+      const windowsExpiresAt =
+        typeof parsed.windowsExpiresAt === 'number' && parsed.windowsExpiresAt > Date.now()
+          ? parsed.windowsExpiresAt
+          : null;
       return {
         isPro: true,
         plan: parsed.plan,
         expiresAt: parsed.expiresAt,
+        // Without an end date it comes from the admin role
+        machineScan: Boolean(parsed.machineScan) && (windowsExpiresAt !== null || !parsed.windowsExpiresAt),
+        windowsExpiresAt,
       };
     }
   } catch {
@@ -180,8 +200,24 @@ export function formatIndonesianDate(epochMs: number): string {
   });
 }
 
-export function formatPlanLabel(plan: LicenseStatus['plan']): string {
+export function formatPlanLabel({
+  plan,
+  windowsExpiresAt,
+}: Pick<LicenseStatus, 'plan' | 'windowsExpiresAt'>): string {
+  if (windowsExpiresAt) return 'Pro Windows';
   if (plan === 'yearly') return 'Pro Tahunan';
   if (plan === 'monthly') return 'Pro Bulanan';
   return 'Gratis';
+}
+
+export function formatOrderLabel(plan: OrderPlanType): string {
+  const period = plan === 'yearly' || plan === 'windows_yearly' ? 'Tahunan' : 'Bulanan';
+  return plan === 'windows_monthly' || plan === 'windows_yearly' ? `Pro Windows ${period}` : `Pro ${period}`;
+}
+
+/** "Aktif s/d ...", with the end of scanning from a machine when Pro lasts longer */
+export function formatActiveUntil({ expiresAt, windowsExpiresAt }: LicenseStatus): string {
+  const until = expiresAt ? formatIndonesianDate(expiresAt) : '-';
+  const windowsUntil = windowsExpiresAt ? formatIndonesianDate(windowsExpiresAt) : until;
+  return windowsUntil === until ? until : `${until}, scan dari mesin s/d ${windowsUntil}`;
 }

@@ -1,0 +1,108 @@
+name: Build KlikDo untuk Windows
+
+on:
+  push:
+    branches: [main]
+    paths: [windows/**, .github/workflows/build-windows.yml]
+  pull_request:
+    branches: [main]
+    paths: [windows/**, .github/workflows/build-windows.yml, src/utils/windowsApp.ts, src/utils/useScannerFolder.ts, src/components/MachineScanSheet.tsx, src/components/MissingDrivers.tsx]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      APP_VERSION: 1.0.${{ github.run_number }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build app
+        run: |
+          dotnet build windows/KlikDo -c Release -p:Version=$env:APP_VERSION -o windows/dist/app
+          if ($LASTEXITCODE) { exit 1 }
+          # Not needed at run time
+          Remove-Item windows/dist/app/*.pdb, windows/dist/app/Microsoft.Web.WebView2.Wpf.dll -ErrorAction SilentlyContinue
+
+      - name: Build installer
+        run: |
+          $webview = "windows/dist/MicrosoftEdgeWebview2Setup.exe"
+          Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $webview -MaximumRetryCount 5 -RetryIntervalSec 10
+          $signature = Get-AuthenticodeSignature $webview
+          if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+            throw "WebView2 installer is not signed by Microsoft"
+          }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:APP_VERSION" windows/installer/KlikDo.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Test installer
+        run: |
+          $setup = Start-Process windows/dist/KlikDo-Setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
+          if ($setup.ExitCode) { throw "Installer failed: $($setup.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\KlikDo\KlikDo.exe"
+          (Get-ItemProperty "HKCU:\Software\Classes\com.klikdo.scanner\shell\open\command").'(default)'
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 15
+          $app.Refresh()
+          if ($app.HasExited) { throw "The installed app closed by itself" }
+          "Window: $($app.MainWindowTitle)"
+          if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(20000)) { throw "The app did not close" }
+          # Its browser processes end shortly after it
+          Start-Sleep 5
+          Get-Content "$env:LOCALAPPDATA\KlikDo\log.txt" -ErrorAction SilentlyContinue
+          Get-Item windows/dist/KlikDo-Setup.exe | Select-Object Length
+
+      - name: Test scanning with a virtual scanner
+        env:
+          PRINT_SHOTS: ${{ github.event_name == 'pull_request' }}
+          # Fetches real drivers from Microsoft and Ricoh, which must not hold up a release
+          TEST_DRIVERS: ${{ github.event_name == 'pull_request' }}
+        run: |
+          $msi = "$env:RUNNER_TEMP\twainds.msi"
+          Invoke-WebRequest "https://raw.githubusercontent.com/twain/twain-samples/18352fe4ac6c8ee25311173f730f4d900964005e/releases/Twain_Ds_sample01_02040100/twainds.win32.installer.msi" -OutFile $msi -MaximumRetryCount 5 -RetryIntervalSec 10
+          if ((Get-FileHash $msi).Hash -ne "446C4DBA8BEE53EEBD9F562BF65F67E3766651307A0440A0BE35C04EC7AD36DA") { throw "Unexpected test scanner file" }
+          Start-Process msiexec -ArgumentList "/i", $msi, "/qn" -Wait
+          Get-ChildItem C:\Windows\twain_32 -Recurse -Filter *.ds | ForEach-Object FullName
+
+          dotnet build windows/KlikDo -c Release -p:TestBuild=true -o "$env:RUNNER_TEMP/test-app"
+          if ($LASTEXITCODE) { exit 1 }
+          npm ci
+          npm run build
+          if ($LASTEXITCODE) { exit 1 }
+          npm install --no-save playwright-core@1.56.1
+          pip install pillow
+          python windows/test/make-samples.py "$env:RUNNER_TEMP/samples"
+          if ($env:TEST_DRIVERS -eq "true") {
+            # Windows Update has a driver for the first; the second gets it from its maker
+            & windows/test/add-device.ps1 @{ "USB\VID_04A9&PID_1909" = "CanoScan LiDE 110"; "USB\VID_04C5&PID_132E" = "fi-7160" }
+          }
+          $site = Start-Process npx.cmd -ArgumentList "vite", "preview", "--port", "4173", "--strictPort" -PassThru
+          node windows/test/e2e.mjs "$env:RUNNER_TEMP/test-app/KlikDo.exe" "$env:RUNNER_TEMP/samples"
+          exit $LASTEXITCODE
+
+      - name: Publish installer to GitHub Release (latest-windows)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-windows
+          name: KlikDo untuk Windows
+          body: |
+            **KlikDo untuk Windows** (Windows 10 dan 11): scan langsung dari mesin scanner WIA, TWAIN, dan jaringan (eSCL), atau dari folder otomatis untuk ScanSnap.
+            - Unduh dan buka `KlikDo-Setup.exe`.
+            - Jika Windows menampilkan peringatan, pilih **Info selengkapnya**, lalu **Tetap jalankan**.
+          files: windows/dist/KlikDo-Setup.exe
+          # "Latest" stays with the Android APK, which the app links to
+          make_latest: false

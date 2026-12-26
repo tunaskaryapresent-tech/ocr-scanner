@@ -1,66 +1,13 @@
 /**
  * Professional Document Image Enhancement Primitives:
- * - Auto White Balance (White-Patch Percentile Calibration)
  * - True Tile-Interpolated CLAHE (Contrast Limited Adaptive Histogram Equalization)
  * - Fast Edge-Preserving Bilateral Denoising (removes sensor grain, preserves thin ink/lines)
- * - Highlight & Shadow Recovery
  * - Document Deblurring & Noise-Gated Adaptive Sharpening
  * - O(N) Integral-Image Sauvola Adaptive Thresholding Surface
  */
 
 function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v;
-}
-
-/**
- * Automatic White Balance (97th-percentile paper white-patch calibration).
- * Neutralizes warm/cool lighting casts without distorting colored stamps or logos.
- */
-export function applyAutoWhiteBalance(
-  data: Uint8ClampedArray,
-  w: number,
-  h: number,
-  strength = 0.72,
-): void {
-  const histR = new Uint32Array(256);
-  const histG = new Uint32Array(256);
-  const histB = new Uint32Array(256);
-  const total = w * h;
-  const step = Math.max(1, Math.floor(total / 50000));
-  let samples = 0;
-
-  for (let p = 0; p < total; p += step) {
-    const i = p * 4;
-    histR[data[i]]++;
-    histG[data[i + 1]]++;
-    histB[data[i + 2]]++;
-    samples++;
-  }
-
-  const pct = (hist: Uint32Array, q: number): number => {
-    const target = samples * q;
-    let acc = 0;
-    for (let b = 0; b < 256; b++) {
-      acc += hist[b];
-      if (acc >= target) return Math.max(40, b);
-    }
-    return 255;
-  };
-
-  const pR = pct(histR, 0.96);
-  const pG = pct(histG, 0.96);
-  const pB = pct(histB, 0.96);
-  const target = Math.min(252, Math.max(pR, pG, pB));
-
-  const gR = 1 + (Math.min(1.45, target / pR) - 1) * strength;
-  const gG = 1 + (Math.min(1.45, target / pG) - 1) * strength;
-  const gB = 1 + (Math.min(1.45, target / pB) - 1) * strength;
-
-  for (let i = 0; i < data.length; i += 4) {
-    data[i] = clampByte(data[i] * gR);
-    data[i + 1] = clampByte(data[i + 1] * gG);
-    data[i + 2] = clampByte(data[i + 2] * gB);
-  }
 }
 
 /**
@@ -263,38 +210,6 @@ export function applyFastBilateralDenoise(
       data[idx + 1] = clampByte(sumG * invW);
       data[idx + 2] = clampByte(sumB * invW);
     }
-  }
-}
-
-/**
- * Highlight & Shadow Recovery + Automatic Brightness/Contrast Adjustment.
- */
-export function applyHighlightShadowRecovery(
-  data: Uint8ClampedArray,
-  shadowLift = 0.25,
-  highlightCompress = 0.12,
-  contrastBoost = 1.08,
-): void {
-  const lut = new Uint8Array(256);
-  for (let v = 0; v < 256; v++) {
-    let n = v / 255;
-    // Lift dark shadows gently without crushing blacks
-    if (shadowLift > 0) {
-      n = n + shadowLift * Math.pow(1 - n, 2.6) * n * 2.2;
-    }
-    // Pull near-highlights slightly cleaner
-    if (highlightCompress > 0 && n > 0.78) {
-      n = n + highlightCompress * (n - 0.78) * (1 - n) * 2.0;
-    }
-    // Smooth centered contrast S-curve
-    n = (n - 0.5) * contrastBoost + 0.5;
-    lut[v] = clampByte(Math.round(n * 255));
-  }
-
-  for (let i = 0; i < data.length; i += 4) {
-    data[i] = lut[data[i]];
-    data[i + 1] = lut[data[i + 1]];
-    data[i + 2] = lut[data[i + 2]];
   }
 }
 

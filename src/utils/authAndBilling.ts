@@ -1,4 +1,4 @@
-import type { LicenseStatus, ProPlanType } from './licenseManager';
+import type { LicenseStatus, OrderPlanType } from './licenseManager';
 import { getAccessToken, getApiBaseUrl } from './supabaseClient';
 
 export interface KlikDoAuthUser {
@@ -17,11 +17,13 @@ export interface AccountMeResponse {
     monthlyExports: number;
     exportMonth: string | null;
   };
+  /** False until the server has the keys for Google Drive backup */
+  driveBackupReady?: boolean;
 }
 
 export interface QrisOrderData {
   orderId: string;
-  plan: ProPlanType;
+  plan: OrderPlanType;
   amount: number;
   days: number;
   qrUrl: string | null;
@@ -33,7 +35,7 @@ export interface QrisOrderData {
 export interface QrisStatusResponse {
   orderId: string;
   status: 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled';
-  plan: ProPlanType;
+  plan: OrderPlanType;
   amount: number;
   license: LicenseStatus;
 }
@@ -47,6 +49,7 @@ export interface AdminUserItem {
   plan: 'free' | 'monthly' | 'yearly';
   isPro: boolean;
   proExpiresAt: number | null;
+  windowsExpiresAt: number | null;
   monthlyExports: number;
   deviceInfo: string | null;
   lastSeenAt: string;
@@ -57,7 +60,7 @@ export interface AdminTransactionItem {
   id: string;
   orderId: string;
   userEmail: string;
-  plan: ProPlanType;
+  plan: OrderPlanType;
   amount: number;
   status: 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled';
   paymentType: string;
@@ -72,6 +75,7 @@ export interface AdminOverviewData {
     freeUsers: number;
     monthlyProUsers: number;
     yearlyProUsers: number;
+    windowsProUsers: number;
     newUsersToday: number;
     newUsers7d: number;
     totalExports: number;
@@ -91,7 +95,7 @@ export interface AdminOverviewData {
   };
 }
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getAccessToken();
   if (!token) {
     throw new Error('Silakan login dengan akun Google terlebih dahulu.');
@@ -135,7 +139,18 @@ export async function trackCloudExport(deviceInfo?: string): Promise<void> {
   }
 }
 
-export async function createMidtransQrisOrder(plan: ProPlanType): Promise<QrisOrderData> {
+/** Whether Pro can really be bought now. Needs no login, so guests get an answer too. */
+export async function fetchPaymentReady(): Promise<boolean> {
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/midtrans/create-qris`);
+    const data = (await res.json()) as { ready?: boolean };
+    return res.ok && data.ready === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function createMidtransQrisOrder(plan: OrderPlanType): Promise<QrisOrderData> {
   return apiRequest<QrisOrderData>('/api/midtrans/create-qris', {
     method: 'POST',
     body: JSON.stringify({ plan }),
@@ -153,10 +168,51 @@ export async function fetchAdminOverview(): Promise<AdminOverviewData> {
   return apiRequest<AdminOverviewData>('/api/admin/overview', { method: 'GET' });
 }
 
+export interface AdminAffiliateData {
+  /** Payouts still to be transferred come first */
+  payouts: {
+    id: string;
+    userEmail: string;
+    amount: number;
+    method: string;
+    accountNumber: string;
+    accountName: string;
+    status: 'requested' | 'paid' | 'rejected';
+    createdAt: string;
+    finishedAt: string | null;
+  }[];
+  commissions: {
+    id: string;
+    orderId: string;
+    inviterEmail: string;
+    inviteeEmail: string;
+    paymentAmount: number;
+    percent: number;
+    amount: number;
+    state: 'open' | 'in_payout' | 'voided';
+    createdAt: string;
+  }[];
+}
+
+export async function fetchAdminAffiliate(): Promise<AdminAffiliateData> {
+  return apiRequest<AdminAffiliateData>('/api/admin/affiliate', { method: 'GET' });
+}
+
+export async function runAdminAffiliateAction(payload: {
+  action: 'payout_paid' | 'payout_rejected' | 'void_commission';
+  id: string;
+  note?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  return apiRequest<{ ok: boolean; message: string }>('/api/admin/affiliate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function runAdminUserAction(payload: {
   action: 'set_plan' | 'set_role' | 'delete_user';
   userId: string;
-  plan?: 'free' | 'monthly' | 'yearly';
+  plan?: 'free' | OrderPlanType;
   days?: number;
   role?: 'user' | 'admin';
 }): Promise<{ ok: boolean; message: string }> {

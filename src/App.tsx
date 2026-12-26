@@ -1,11 +1,12 @@
 import { FULL_QUAD } from './types/ocr';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
   Folder,
   Home,
   LayoutDashboard,
+  Loader2,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -13,19 +14,31 @@ import {
 } from 'lucide-react';
 import { AdminPortalView } from './components/AdminPortalView';
 import { BrandLogo } from './components/BrandLogo';
-import { CameraModal, type CameraCaptureMode } from './components/CameraModal';
+import { CameraModal } from './components/CameraModal';
+import type { EditorPane } from './components/desktop/DesktopEditor';
+import type { DesktopTab } from './components/desktop/DesktopMain';
+import type { Menu } from './components/desktop/DesktopMenu';
+import type { ScanSource } from './components/desktop/ScanSourceView';
+import { DeviceLinkSheet } from './components/DeviceLinkSheet';
 import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
+import { IdCardSheet } from './components/IdCardSheet';
+import { InviteSheet } from './components/InviteSheet';
+import { MachineScanSheet } from './components/MachineScanSheet';
 import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
-import { OcrSheet } from './components/OcrSheet';
+import { OcrSheet, type OcrPanelProps } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
+import { preloadProPromo, ProPromoView } from './components/ProPromoView';
 import { ShareSheet } from './components/ShareSheet';
 import { SmartPdfToolsModal, type SmartPdfToolType } from './components/SmartPdfToolsModal';
+import { FOUND_QUAD_MS, ScanProgressOverlay, type ScanJob } from './components/ScanProgressOverlay';
 import { SettingsView, ToolsView } from './components/ToolsAndSettings';
 import { UpgradeProModal } from './components/UpgradeProModal';
+import { WelcomeView } from './components/WelcomeView';
 import {
   type DocumentQuad,
+  type DefaultFilter,
   type FilterMode,
   type HandwritingEraserMode,
   type OcrLanguage,
@@ -36,12 +49,24 @@ import {
   type ScannedPage,
 } from './types/ocr';
 import {
+  chooseBestFilter,
   createThumbnailDataUrl,
   detectDocumentQuadAsync,
+  flattenTransparentImage,
   loadImageFromSource,
+  prepareEraser,
+  downloadDocumentDetector,
+  eraserStateOf,
   prewarmDocumentDetector,
   renderDocumentCanvas,
 } from './utils/documentScanner';
+import { useBackButton } from './utils/backButton';
+import { cropDarkBorder, cropLosesContent } from './engine/flatScanCrop';
+import { rotateCoverClockwise } from './engine/coverRemoval';
+import { rotateMeshClockwise } from './engine/flattenPage';
+import { movePageContent, rotateQuadClockwise } from './engine/pageGeometry';
+import { findTidy, type TidyResult } from './engine/tidyPage';
+import { renderPageForOcr } from './utils/pdfBuilder';
 import {
   detectDeviceInfo,
   isNotificationsEnabled,
@@ -57,6 +82,7 @@ import {
 } from './utils/authAndBilling';
 import {
   FREE_LICENSE_STATUS,
+  buildWhatsAppSupportUrl,
   clearCachedLicense,
   formatPlanLabel,
   getMonthlyUsage,
@@ -66,17 +92,61 @@ import {
   saveCachedLicense,
   type LicenseStatus,
   type MonthlyUsage,
+  type PlanTier,
 } from './utils/licenseManager';
 import {
   handleNativeAuthCallback,
+  hasStoredSession,
   signInWithGoogle,
   signOutGoogle,
   supabase,
 } from './utils/supabaseClient';
+import { captureInviteLink, claimPendingInvite, loadPendingInvite } from './utils/referral';
 import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
-import { loadHistory, loadTheme, saveHistory, saveTheme } from './utils/storage';
+import {
+  clearDocuments,
+  deleteDocument,
+  listDocuments,
+  openDocument,
+  saveDocument,
+  type DocumentSnapshot,
+  type DocumentSummary,
+} from './utils/documentLibrary';
+import { isProAdDue, recordLogin, saveProAdShown } from './utils/banners';
+import { suggestDocumentName } from './utils/documentName';
+import { useDesktopLayout } from './utils/useDesktopLayout';
+import { useDeviceLink } from './utils/useDeviceLink';
+import { expandPdfFiles, isPdf } from './utils/pdfTools';
+import { useDriveBackup } from './utils/useDriveBackup';
+import { useScannerFolder } from './utils/useScannerFolder';
+import { isWindowsApp, sendToWindows, WINDOWS_APP_URL } from './utils/windowsApp';
+import { forgetThisComputer } from './utils/windowsDevices';
+import {
+  loadDefaultFilter,
+  loadHistory,
+  loadOcrLanguage,
+  loadTheme,
+  loadWelcomeDone,
+  saveDefaultFilter,
+  saveHistory,
+  saveOcrLanguage,
+  saveTheme,
+  saveWelcomeDone,
+} from './utils/storage';
 
-type MainTab = 'home' | 'files' | 'tools' | 'settings';
+// Loaded on first use, so that the QR code library does not slow down the start of the app
+const loadQrTools = {
+  scan: () => import('./components/QrScannerView'),
+  make: () => import('./components/QrMakerSheet'),
+};
+const QrScannerView = lazy(() => loadQrTools.scan().then((m) => ({ default: m.QrScannerView })));
+const QrMakerSheet = lazy(() => loadQrTools.make().then((m) => ({ default: m.QrMakerSheet })));
+
+// Only KlikDo for Windows has these, so phones do not download them
+const loadDesktop = () => import('./components/desktop');
+
+/** 'scan' exists only in the desktop layout; elsewhere it shows the home tab */
+type MainTab = DesktopTab;
 type AppScreen = 'main' | 'studio' | 'admin';
 
 function isAdminRoutePath(): boolean {
@@ -92,25 +162,63 @@ function makeDefaultTitle(prefix = 'KlikDo'): string {
   return `${prefix}_${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}_${pad(now.getHours())}.${pad(now.getMinutes())}`;
 }
 
+/** Quiet time after a photo before cropping starts, so quick successive shots are never held up */
+const SHUTTER_QUIET_MS = 700;
+
+/** How long a new photo waits for flattening and cleaning before it opens without them */
+const TIDY_WAIT_MS = 9000;
+
+const HIDDEN_TEXT_NOTICE = 'Ada tulisan yang tertutup tangan atau benda. Foto ulang agar lengkap.';
+
+/** The page with other settings; signatures and OCR words stay on the same spot of the paper */
+function withOptions(page: ScannedPage, options: PreprocessOptions): ScannedPage {
+  const preview = renderDocumentCanvas(page.image, options, 260);
+  return {
+    ...page,
+    ...movePageContent(page, page.options, options),
+    options,
+    thumbnailUrl: createThumbnailDataUrl(preview, 130),
+  };
+}
+
+function makeDocumentId(): string {
+  return `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [screen, setScreen] = useState<AppScreen>(() => (isAdminRoutePath() ? 'admin' : 'main'));
 
-  const [defaultFilter, setDefaultFilter] = useState<FilterMode>('ai_clean');
+  const [defaultFilter, setDefaultFilter] = useState<DefaultFilter>(() => loadDefaultFilter());
   const [docTitle, setDocTitle] = useState<string>(() => makeDefaultTitle());
   const [pages, setPages] = useState<ScannedPage[]>([]);
   const [activePageId, setActivePageId] = useState<string | null>(null);
-  const [language, setLanguage] = useState<OcrLanguage>('ind+eng');
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+  const [language, setLanguage] = useState<OcrLanguage>(() => loadOcrLanguage());
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [cameraBatchMode, setCameraBatchMode] = useState(false);
-  const [autoOpenCrop, setAutoOpenCrop] = useState(false);
+  const [scanJob, setScanJob] = useState<ScanJob | null>(null);
   const [isPdfConverterOpen, setIsPdfConverterOpen] = useState(false);
   const [activeSmartTool, setActiveSmartTool] = useState<SmartPdfToolType | null>(null);
+  const [isIdCardOpen, setIsIdCardOpen] = useState(false);
+  const [qrTool, setQrTool] = useState<'scan' | 'make' | null>(null);
+  const [isMachineScanOpen, setIsMachineScanOpen] = useState(false);
+  // Desktop layout of KlikDo for Windows
+  const isDesktopWide = useDesktopLayout();
+  const [desktop, setDesktop] = useState<Awaited<ReturnType<typeof loadDesktop>> | null>(null);
+  const [isMachineScanning, setIsMachineScanning] = useState(false);
+  // A narrower window must not throw away the pages of a running scan
+  const isDesktop = desktop !== null && (isDesktopWide || isMachineScanning);
+  const [scanSource, setScanSource] = useState<ScanSource>('camera');
+  const [editorPane, setEditorPane] = useState<EditorPane>('text');
+  const [openingFile, setOpeningFile] = useState<string | null>(null);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isDeviceLinkOpen, setIsDeviceLinkOpen] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocKind>(null);
   const [installPromptEvent, setInstallPromptEvent] = useState<{
     prompt: () => Promise<void>;
@@ -122,6 +230,7 @@ export default function App() {
   const [historyOcrText, setHistoryOcrText] = useState('');
   const [historyOcrConfidence, setHistoryOcrConfidence] = useState<number | null>(null);
   const [historyOcrTitle, setHistoryOcrTitle] = useState('');
+  const [historyOcrId, setHistoryOcrId] = useState<string | null>(null);
 
   const [history, setHistory] = useState<ScanHistoryItem[]>(() => loadHistory());
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -134,18 +243,67 @@ export default function App() {
   const [authUser, setAuthUser] = useState<KlikDoAuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(supabase));
   const [authBusy, setAuthBusy] = useState(false);
+  const [driveBackupReady, setDriveBackupReady] = useState(false);
+  // The sign-in choice is asked once per device; anyone already signed in never sees it
+  const [welcomeDone, setWelcomeDone] = useState<boolean>(
+    () => loadWelcomeDone() || hasStoredSession(),
+  );
+  const [returnedFromGoogle] = useState<boolean>(() =>
+    new URLSearchParams(window.location.search).has('code'),
+  );
+  // Opened through a friend's link: new devices see the gift on the first screen, others in the sheet
+  const [isInvited] = useState<boolean>(() => captureInviteLink() || loadPendingInvite() !== null);
+  const [isInviteOpen, setIsInviteOpen] = useState<boolean>(
+    () => isInvited && !returnedFromGoogle && loadWelcomeDone() && !hasStoredSession(),
+  );
+  // Two Pro pictures for free users: before and right after the first login, then now and then
+  const [proPromoOpen, setProPromoOpen] = useState<boolean>(
+    () =>
+      welcomeDone &&
+      !returnedFromGoogle &&
+      !isInviteOpen &&
+      !loadCachedLicense().isPro &&
+      isProAdDue(),
+  );
+  // Someone already signed in when the app opens is not logging in now
+  const wasSignedInRef = useRef(hasStoredSession());
   const [license, setLicense] = useState<LicenseStatus>(() => loadCachedLicense());
   const [usage, setUsage] = useState<MonthlyUsage>(() => getMonthlyUsage());
   const [upgradeModal, setUpgradeModal] = useState<{
     isOpen: boolean;
     reason: string | null;
-  }>({ isOpen: false, reason: null });
+    tier: PlanTier;
+  }>({ isOpen: false, reason: null, tier: 'pro' });
+
+  const upgradeOpenRef = useRef(false);
+  upgradeOpenRef.current = upgradeModal.isOpen;
 
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const pendingAppendModeRef = useRef<boolean>(false);
+  // Set while Google's scanner is open for the card sheet instead of a document
+  // Pages being prepared one after another, keyed by their photo
+  const preparedPagesRef = useRef<Map<File, Promise<ScannedPage>>>(new Map());
+  const prepareQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  // Pages from a scanner, where the paper usually fills the picture
+  const machineScansRef = useRef<WeakSet<File>>(new WeakSet());
+  // Batch photos taken but not yet confirmed with "Selesai"
+  const cameraShotsRef = useRef<Set<File>>(new Set());
+  const shutterBusyUntilRef = useRef(0);
+  const scanJobIdRef = useRef(0);
+  /** Flattening and cleaning that was ready only after its page had opened, by page id */
+  const lateTidyRef = useRef(new Map<string, { asked: PreprocessOptions; tidy: TidyResult }>());
+  const [lateTidyCount, setLateTidyCount] = useState(0);
+  const pendingSaveRef = useRef<DocumentSnapshot | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const saveFailedRef = useRef(false);
+  // Last opened document as loaded, so opening one does not count as a change
+  const loadedPagesRef = useRef<ScannedPage[] | null>(null);
+  const loadedTitleRef = useRef<string | null>(null);
 
+  /** Page options whose handwriting is being looked for */
+  const searchingHandwriting = useRef(new WeakSet<PreprocessOptions>());
   const activePage = pages.find((p) => p.id === activePageId) || pages[0] || null;
 
   useEffect(() => {
@@ -155,23 +313,143 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isWindowsApp()) return;
+    // Without it, for example on a broken connection, the normal layout stays
+    loadDesktop().then(setDesktop, (err) => console.error('[klikdo-desktop] Load failed:', err));
+  }, []);
+
+  useEffect(() => {
+    // Fetched early, so that auto crop also works when the connection is slow or gone by the first photo
+    const t = window.setTimeout(downloadDocumentDetector, 1500);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  const finishWelcome = useCallback(() => {
+    saveWelcomeDone();
+    setWelcomeDone(true);
+  }, []);
+
+  useEffect(() => {
+    if (authUser) finishWelcome();
+  }, [authUser, finishWelcome]);
+
+  useEffect(() => {
+    if (!loadCachedLicense().isPro) preloadProPromo();
+  }, []);
+
+  useEffect(() => {
+    if (proPromoOpen) saveProAdShown();
+  }, [proPromoOpen]);
+
+  const notify = useCallback((message: string, systemTitle?: string) => {
+    setToast(message);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    if (systemTitle) {
+      void sendDeviceNotification(systemTitle, message);
+    }
+  }, []);
+
+  const flushDocumentSave = useCallback(() => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const snapshot = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (!snapshot) return;
+    saveDocument(snapshot)
+      .then((summary) => {
+        saveFailedRef.current = false;
+        setDocuments((prev) => [summary, ...prev.filter((d) => d.id !== summary.id)]);
+        // Ask the browser not to evict saved documents when storage runs low
+        void navigator.storage?.persist?.().catch(() => false);
+      })
+      .catch((err) => {
+        console.error('[klikdo-library] Save failed:', err);
+        if (saveFailedRef.current) return;
+        saveFailedRef.current = true;
+        notify('Dokumen gagal disimpan di Dokumen Saya. Unduh PDF agar tidak hilang.');
+      });
+  }, [notify]);
+
+  const driveBackup = useDriveBackup({
+    account: authUser,
+    isPro: license.isPro,
+    documents,
+    openDocumentId: documentId,
+    flushOpenDocument: flushDocumentSave,
+    onRestored: () => {
+      listDocuments().then(setDocuments).catch(() => undefined);
+    },
+    onNotify: notify,
+  });
+  const { handleSession: handleDriveSession, disconnect: disconnectDrive } = driveBackup;
+
+  const showReceivedDocument = async (id: string) => {
+    try {
+      const stored = await listDocuments();
+      setDocuments(stored);
+      const summary = stored.find((d) => d.id === id);
+      if (id !== documentId || !summary) return;
+      // The open document has a newer version now: show it, and keep the user where they are
+      const loaded = await openDocument(id);
+      pages.forEach((p) => {
+        URL.revokeObjectURL(p.sourceUrl);
+        objectUrlsRef.current.delete(p.sourceUrl);
+      });
+      loaded.forEach((p) => objectUrlsRef.current.add(p.sourceUrl));
+      loadedPagesRef.current = loaded;
+      loadedTitleRef.current = summary.title;
+      setPages(loaded);
+      setActivePageId((prev) => (loaded.some((p) => p.id === prev) ? prev : loaded[0].id));
+      setDocTitle(summary.title);
+    } catch (err) {
+      console.error('[klikdo-devices] Received document could not be shown:', err);
+    }
+  };
+
+  const deviceLink = useDeviceLink({
+    account: authUser,
+    deviceId,
+    deviceInfo,
+    documents,
+    flushOpenDocument: flushDocumentSave,
+    onDocumentReceived: (id) => void showReceivedDocument(id),
+    onNotify: notify,
+  });
+
   const syncCloudAccount = useCallback(async () => {
     if (!supabase) {
       setAuthLoading(false);
       return;
     }
     try {
-      const { data } = await supabase.auth.getSession();
+      const { data, error } = await supabase.auth.getSession();
       if (!data.session) {
+        // Offline with an expired token is not a sign-out: keep the Pro status saved on this device
+        if (error) return;
         setAuthUser(null);
         setLicense(FREE_LICENSE_STATUS);
         clearCachedLicense();
+        forgetThisComputer();
         return;
       }
+      await claimPendingInvite(deviceId, (outcome) => {
+        notify(outcome.message);
+        if (outcome.ok) setIsInviteOpen(false);
+      });
       const me = await fetchMyAccount(`${deviceInfo.modelHint} (${deviceInfo.runtime})`);
       setAuthUser(me.user);
+      setDriveBackupReady(Boolean(me.driveBackupReady));
       setLicense(me.license);
       saveCachedLicense(me.license);
+      const isFirstLogin = recordLogin(me.user.id) && !wasSignedInRef.current;
+      if (me.license.isPro) {
+        setProPromoOpen(false);
+      } else if (isFirstLogin && !upgradeOpenRef.current) {
+        // Not for someone who signs in from the Pro screen in order to buy
+        setProPromoOpen(true);
+      }
       if (typeof window !== 'undefined' && window.location.search.includes('code=')) {
         window.history.replaceState({}, '', window.location.pathname);
       }
@@ -208,7 +486,7 @@ export default function App() {
     } finally {
       setAuthLoading(false);
     }
-  }, [deviceInfo.modelHint, deviceInfo.runtime]);
+  }, [deviceId, deviceInfo.modelHint, deviceInfo.runtime, notify]);
 
   useEffect(() => {
     void syncCloudAccount();
@@ -216,13 +494,19 @@ export default function App() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!session) {
+        // Only a real sign-out ends the session here; syncCloudAccount handles the first check
+        if (event !== 'SIGNED_OUT') return;
+        wasSignedInRef.current = false;
         setAuthUser(null);
         setLicense(FREE_LICENSE_STATUS);
         clearCachedLicense();
+        forgetThisComputer();
+        disconnectDrive();
         setAuthLoading(false);
       } else {
+        if (handleDriveSession(session)) setActiveTab('settings');
         void syncCloudAccount();
       }
     });
@@ -236,12 +520,17 @@ export default function App() {
       }
     };
     window.addEventListener('klikdo-auth-callback', onNativeAuth);
+    // Android may have closed the app while the browser was open: pick up the login it started with
+    const pendingAuth = window.KlikDoAndroid?.consumeAuthCallback?.();
+    if (pendingAuth) {
+      window.dispatchEvent(new CustomEvent('klikdo-auth-callback', { detail: pendingAuth }));
+    }
 
     return () => {
       subscription.unsubscribe();
       window.removeEventListener('klikdo-auth-callback', onNativeAuth);
     };
-  }, [syncCloudAccount]);
+  }, [syncCloudAccount, handleDriveSession, disconnectDrive]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -285,8 +574,8 @@ export default function App() {
     };
   }, []);
 
-  const openUpgradeModal = useCallback((reason: string | null = null) => {
-    setUpgradeModal({ isOpen: true, reason });
+  const openUpgradeModal = useCallback((reason: string | null = null, tier: PlanTier = 'pro') => {
+    setUpgradeModal({ isOpen: true, reason, tier });
   }, []);
 
   const handleDocumentExported = useCallback(() => {
@@ -316,6 +605,59 @@ export default function App() {
     setIsPdfConverterOpen(true);
   }, [license.isPro, openUpgradeModal]);
 
+  const handleOpenQrTool = useCallback(
+    async (tool: 'scan' | 'make') => {
+      try {
+        await loadQrTools[tool]();
+        setQrTool(tool);
+      } catch (err) {
+        console.error('[klikdo-qr]', err);
+        notify('Alat QR gagal dibuka. Periksa koneksi internet, lalu coba lagi.');
+      }
+    },
+    [notify],
+  );
+
+  const handleOpenIdCard = useCallback(() => {
+    if (!license.isPro) {
+      openUpgradeModal(
+        'KTP & Kartu ke A4 ukuran asli adalah fitur KlikDo Pro (Rp 9.900/bln atau Rp 99.000/thn).',
+      );
+      return;
+    }
+    setIsIdCardOpen(true);
+  }, [license.isPro, openUpgradeModal]);
+
+  const handleOpenMachineScan = useCallback(() => {
+    // In a browser this only offers the Windows app, which anyone may download
+    if (isWindowsApp() && !license.machineScan) {
+      openUpgradeModal(
+        'Scan dari Mesin ada di paket Pro Windows, untuk 2 komputer dalam satu akun.',
+        'windows',
+      );
+      return;
+    }
+    setIsMachineScanOpen(true);
+  }, [license.machineScan, openUpgradeModal]);
+
+  const handleChooseScanSource = useCallback(
+    (source: ScanSource) => {
+      if (source === 'machine' && !license.machineScan) {
+        handleOpenMachineScan();
+        return;
+      }
+      setScanSource(source);
+      setActiveTab('scan');
+    },
+    [license.machineScan, handleOpenMachineScan],
+  );
+
+  /** The desktop editor shows the text beside the page, everything else in a sheet */
+  const openOcr = useCallback(() => {
+    if (isDesktop) setEditorPane('text');
+    else setIsOcrOpen(true);
+  }, [isDesktop]);
+
   const handleOpenSmartTool = useCallback(
     (tool: SmartPdfToolType) => {
       // Gabung PDF & Foto->PDF Gratis; sisanya khusus KlikDo Pro
@@ -340,14 +682,44 @@ export default function App() {
     [license.isPro, openUpgradeModal],
   );
 
-  const notify = useCallback((message: string, systemTitle?: string) => {
-    setToast(message);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
-    if (systemTitle) {
-      void sendDeviceNotification(systemTitle, message);
-    }
+  const cancelDocumentSave = useCallback((id: string) => {
+    if (pendingSaveRef.current?.id === id) pendingSaveRef.current = null;
   }, []);
+
+  // Autosave the open document to "Dokumen Saya" shortly after every change
+  useEffect(() => {
+    if (pendingSaveRef.current && pendingSaveRef.current.id !== documentId) flushDocumentSave();
+    if (!documentId || pages.length === 0) return;
+    if (loadedPagesRef.current === pages && loadedTitleRef.current === docTitle) return;
+    pendingSaveRef.current = {
+      id: documentId,
+      title: docTitle.trim() || 'KlikDo-Dokumen',
+      pages,
+    };
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(flushDocumentSave, 500);
+  }, [documentId, docTitle, pages, flushDocumentSave]);
+
+  useEffect(() => {
+    listDocuments()
+      .then((stored) =>
+        setDocuments((prev) => [
+          ...prev,
+          ...stored.filter((doc) => !prev.some((p) => p.id === doc.id)),
+        ]),
+      )
+      .catch((err) => console.error('[klikdo-library] Load failed:', err));
+
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') flushDocumentSave();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', flushDocumentSave);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', flushDocumentSave);
+    };
+  }, [flushDocumentSave]);
 
   const handleSignInGoogle = useCallback(async () => {
     setAuthBusy(true);
@@ -365,6 +737,7 @@ export default function App() {
     setAuthUser(null);
     setLicense(FREE_LICENSE_STATUS);
     clearCachedLicense();
+    forgetThisComputer();
     notify('Berhasil keluar dari akun Google');
   }, [notify]);
 
@@ -411,6 +784,19 @@ export default function App() {
     saveTheme(theme);
   }, [theme]);
 
+  useEffect(() => saveDefaultFilter(defaultFilter), [defaultFilter]);
+  useEffect(() => saveOcrLanguage(language), [language]);
+
+  useBackButton(screen === 'studio', () => setScreen('main'));
+  useBackButton(isCameraOpen, () => closeCamera());
+  useBackButton(scanJob !== null, () => setScanJob(null));
+  useBackButton(isOcrOpen, () => setIsOcrOpen(false));
+  useBackButton(isShareOpen, () => setIsShareOpen(false));
+  useBackButton(upgradeModal.isOpen, () => setUpgradeModal((prev) => ({ ...prev, isOpen: false })));
+  useBackButton(isInviteOpen, () => setIsInviteOpen(false));
+  useBackButton(isDeviceLinkOpen, () => setIsDeviceLinkOpen(false));
+  useBackButton(legalDoc !== null, () => setLegalDoc(null));
+
   useEffect(() => {
     return () => {
       objectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
@@ -418,19 +804,54 @@ export default function App() {
     };
   }, []);
 
+  const startScanJob = useCallback((job: Omit<ScanJob, 'id' | 'done' | 'foundQuad'>): number => {
+    const id = ++scanJobIdRef.current;
+    setScanJob({ ...job, id, done: 0, foundQuad: null });
+    return id;
+  }, []);
+
+  const updateScanJob = useCallback((id: number, change: Partial<ScanJob> | null) => {
+    // The user may have hidden it, or started another one
+    setScanJob((prev) => (prev?.id === id ? change && { ...prev, ...change } : prev));
+  }, []);
+
   const openCamera = useCallback((batch: boolean, appendToCurrent = false) => {
     // Do NOT prewarm WASM here — let CameraModal open hardware video stream instantly with zero lag!
     setCameraBatchMode(batch);
     pendingAppendModeRef.current = appendToCurrent;
-    const native = window.KlikDoAndroid;
-    if (native?.scanDocumentWithLimit) {
-      native.scanDocumentWithLimit(batch ? 20 : 1);
-    } else if (native?.scanDocument) {
-      native.scanDocument();
-    } else {
-      setIsCameraOpen(true);
-    }
+    setIsCameraOpen(true);
   }, []);
+
+  /** Cleans a page that is open already, once the result is there */
+  const tidyLater = useCallback((id: string, asked: PreprocessOptions, result: Promise<TidyResult>) => {
+    result
+      .then((tidy) => {
+        if (!tidy.mesh && !tidy.cover) return;
+        lateTidyRef.current.set(id, { asked, tidy });
+        setLateTidyCount((n) => n + 1);
+      })
+      .catch((err) => console.error('[klikdo-tidy] Page left as it is:', err));
+  }, []);
+
+  useEffect(() => {
+    const late = lateTidyRef.current;
+    const ready = pages.filter((p) => late.has(p.id));
+    if (ready.length === 0) return;
+    const changed = new Map<string, ScannedPage>();
+    for (const page of ready) {
+      const { asked, tidy } = late.get(page.id)!;
+      late.delete(page.id);
+      if (page.options.quad === asked.quad && page.options.rotation === asked.rotation) {
+        changed.set(page.id, withOptions(page, { ...page.options, ...tidy }));
+      } else if (!page.options.mesh && !page.options.cover) {
+        // Turned or cropped in the meantime
+        tidyLater(page.id, page.options, findTidy(page.image, page.options));
+      }
+    }
+    if (changed.size === 0) return;
+    setPages((prev) => prev.map((p) => changed.get(p.id) ?? p));
+    if ([...changed.values()].some((p) => p.options.cover?.hidesText)) notify(HIDDEN_TEXT_NOTICE);
+  }, [pages, lateTidyCount, notify, tidyLater]);
 
   const buildPage = useCallback(
     async (
@@ -439,31 +860,49 @@ export default function App() {
       fileSize: number,
       isBlob: boolean,
       filterOverride?: FilterMode,
-      preCropped = false,
+      sourceBlob?: Blob,
+      isMachineScan = false,
     ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
-      // Hasil ML Kit sudah di-crop & dibersihkan: jangan diproses ulang
-      const detected = preCropped
-        ? { quad: FULL_QUAD, detected: true }
-        : await detectDocumentQuadAsync(img, 0);
+      let detected = await detectDocumentQuadAsync(img, 0);
+      if (isMachineScan && (!detected.detected || cropLosesContent(img, detected.quad))) {
+        const paper = cropDarkBorder(img);
+        detected = { quad: paper ?? FULL_QUAD, detected: paper !== null, confidence: 0 };
+      }
 
+      const id = `page-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const crop = { rotation: 0 as const, quad: detected.quad };
+      // Pages from a scanner or a PDF are flat and clear already
+      const tidying = isMachineScan ? null : findTidy(img, crop);
+      const tidy = await Promise.race([
+        tidying?.catch(() => null) ?? null,
+        new Promise<'late'>((r) => window.setTimeout(() => r('late'), TIDY_WAIT_MS)),
+      ]);
+      const shape = tidy && tidy !== 'late' ? { ...crop, ...tidy } : crop;
+
+      const wantedFilter = filterOverride ?? defaultFilter;
       const options: PreprocessOptions = {
-        filter: preCropped ? 'none' : (filterOverride ?? defaultFilter),
+        filter:
+          wantedFilter === 'auto'
+            ? chooseBestFilter(img, shape)
+            : wantedFilter,
         contrast: 0,
-        sharpness: preCropped ? 0 : 35,
-        rotation: 0,
-        quad: detected.quad,
+        sharpness: 35,
+        ...shape,
       };
+      // Without the models yet (first use on a slow connection) the page opens now and is cleaned afterwards
+      if (tidying && tidy === 'late') tidyLater(id, options, tidying);
 
       const previewCanvas = renderDocumentCanvas(img, options, 260);
       const thumbnailUrl = createThumbnailDataUrl(previewCanvas, 130);
 
       return {
-        id: `page-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        id,
         name,
         fileSize,
         sourceUrl: src,
+        sourceBlob,
         image: img,
         options,
         autoDetected: detected.detected,
@@ -475,30 +914,130 @@ export default function App() {
         thumbnailUrl,
       };
     },
-    [defaultFilter, language],
+    [defaultFilter, language, tidyLater],
   );
+
+  const preparePage = useCallback(
+    (file: File): Promise<ScannedPage> => {
+      const existing = preparedPagesRef.current.get(file);
+      if (existing) return existing;
+      const page = prepareQueueRef.current.then(async () => {
+        // Yield between pages so the camera and mobile/Android UI never freeze on many pages
+        await new Promise((r) => window.setTimeout(r, 0));
+        // While the camera is open the shutter goes first: crop only between photos
+        while (cameraShotsRef.current.has(file) && performance.now() < shutterBusyUntilRef.current) {
+          await new Promise((r) => window.setTimeout(r, 100));
+        }
+        if (preparedPagesRef.current.get(file) !== page) throw new Error('Foto dihapus.');
+        const photo = await flattenTransparentImage(file);
+        const url = URL.createObjectURL(photo);
+        try {
+          return await buildPage(
+            url,
+            file.name || 'KlikDo.jpg',
+            photo.size,
+            true,
+            undefined,
+            photo,
+            machineScansRef.current.has(file),
+          );
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          objectUrlsRef.current.delete(url);
+          throw err;
+        }
+      });
+      preparedPagesRef.current.set(file, page);
+      prepareQueueRef.current = page.catch(() => undefined);
+      return page;
+    },
+    [buildPage],
+  );
+
+  const discardPreparedPage = useCallback((file: File) => {
+    const page = preparedPagesRef.current.get(file);
+    preparedPagesRef.current.delete(file);
+    page
+      ?.then((p) => {
+        URL.revokeObjectURL(p.sourceUrl);
+        objectUrlsRef.current.delete(p.sourceUrl);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const handleShotAdded = useCallback(
+    (file: File) => {
+      cameraShotsRef.current.add(file);
+      void preparePage(file);
+    },
+    [preparePage],
+  );
+
+  const handleShotRemoved = useCallback(
+    (file: File) => {
+      cameraShotsRef.current.delete(file);
+      discardPreparedPage(file);
+    },
+    [discardPreparedPage],
+  );
+
+  const handleCapturingChange = useCallback((capturing: boolean) => {
+    shutterBusyUntilRef.current = capturing ? Infinity : performance.now() + SHUTTER_QUIET_MS;
+  }, []);
+
+  const closeCamera = useCallback(() => {
+    cameraShotsRef.current.forEach(discardPreparedPage);
+    cameraShotsRef.current.clear();
+    setIsCameraOpen(false);
+  }, [discardPreparedPage]);
 
   const handleAddFiles = useCallback(
     async (
       incoming: FileList | File[],
-      captureMode?: CameraCaptureMode,
       openOcrAfter = false,
-      preCropped = false,
       appendToCurrent = false,
+      title = makeDefaultTitle('KlikDo'),
     ) => {
       setErrorBanner(null);
-      const files = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
-      if (files.length === 0) return;
+      // Some Android file pickers leave the type empty
+      const files = Array.from(incoming).filter(
+        (f) => f.type.startsWith('image/') || (!f.type && /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)),
+      );
+      if (files.length === 0) {
+        if (Array.from(incoming).length > 0) notify('Pilih file gambar (JPG, PNG atau WebP).');
+        return;
+      }
+      const jobId = startScanJob({ file: files[0], total: files.length });
 
       try {
         const created: ScannedPage[] = [];
-        for (const file of files) {
-          const url = URL.createObjectURL(file);
-          created.push(
-            await buildPage(url, file.name || 'KlikDo.jpg', file.size, true, undefined, preCropped),
-          );
-          // Yield between pages so mobile/Android UI never freezes on multi-page imports
-          await new Promise((r) => window.setTimeout(r, 0));
+        const failedNames: string[] = [];
+        for (const [index, file] of files.entries()) {
+          updateScanJob(jobId, { file, done: index });
+          try {
+            created.push(await preparePage(file));
+          } catch (err) {
+            // One unreadable photo must not throw away the others
+            console.error('[klikdo-import] Photo failed:', err);
+            failedNames.push(file.name || 'foto');
+          } finally {
+            preparedPagesRef.current.delete(file);
+          }
+        }
+
+        const failedText =
+          failedNames.length > 0
+            ? `Gagal membuka ${failedNames.join(', ')}. Pakai foto JPG atau PNG.`
+            : '';
+        if (created.length === 0) {
+          notify(failedText);
+          return;
+        }
+
+        const foundQuad = created[0].options.quad;
+        if (files.length === 1 && created[0].autoDetected && foundQuad) {
+          updateScanJob(jobId, { foundQuad });
+          await new Promise((r) => window.setTimeout(r, FOUND_QUAD_MS));
         }
 
         const wasEmpty = pages.length === 0;
@@ -518,18 +1057,19 @@ export default function App() {
         const target = created.length > 1 ? created[0] : created[created.length - 1];
         setActivePageId(target.id);
         if (!appendToCurrent || wasEmpty) {
-          setDocTitle(makeDefaultTitle('KlikDo'));
+          setDocumentId(makeDocumentId());
+          setDocTitle(title);
         }
         setScreen('studio');
-        if (openOcrAfter) {
-          setIsOcrOpen(true);
-        } else if (!preCropped && captureMode === 'document' && created.length === 1) {
-          // CamScanner single-photo flow: immediately show 4 AI-detected crop corners for 1-tap confirm/adjust!
-          setAutoOpenCrop(true);
-        }
+        if (openOcrAfter) openOcr();
 
         const autoCount = created.filter((p) => p.autoDetected).length;
-        if (created.length > 1) {
+        if (failedText) {
+          notify(failedText);
+        } else if (created.some((p) => p.options.cover?.hidesText)) {
+          const covered = created.filter((p) => p.options.cover?.hidesText).length;
+          notify(created.length > 1 ? `${covered} halaman: ${HIDDEN_TEXT_NOTICE}` : HIDDEN_TEXT_NOTICE);
+        } else if (created.length > 1) {
           notify(`${created.length} halaman otomatis dirapikan & sejajar!`);
         } else if (autoCount > 0) {
           notify('Dokumen otomatis sejajar, rapi & dijernihkan!');
@@ -537,33 +1077,76 @@ export default function App() {
           notify('Dokumen siap diedit & disimpan');
         }
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : 'Gagal memuat gambar.');
+        // The error banner only shows on the main screen, so use the toast
+        notify(err instanceof Error ? err.message : 'Gagal memuat gambar.');
+      } finally {
+        updateScanJob(jobId, null);
       }
     },
-    [buildPage, notify, pages.length],
+    [notify, openOcr, pages.length, preparePage, startScanJob, updateScanJob],
   );
 
-  useEffect(() => {
-    const onScan = () => {
-      const w = window as unknown as { __klikdoPages?: string[] };
-      const files = (w.__klikdoPages ?? []).map((b64, i) => {
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        return new File([bytes], `KlikDo_${Date.now()}_${i + 1}.jpg`, { type: 'image/jpeg' });
+  const handleMachineScan = useCallback(
+    (files: File[], addToOpenDocument: boolean) => {
+      setIsMachineScanOpen(false);
+      files.forEach((file) => machineScansRef.current.add(file));
+      void handleAddFiles(files, false, addToOpenDocument);
+    },
+    [handleAddFiles],
+  );
+
+  /** Opens PDF files and pictures on the desktop. A PDF becomes one page per PDF page. */
+  const handleOpenFiles = async (files: File[], addToOpenDocument: boolean) => {
+    if (openingFile) return;
+    if (!files.some((f) => isPdf(f) || f.type.startsWith('image/'))) {
+      notify('Pilih file PDF atau gambar.');
+      return;
+    }
+    setOpeningFile('Membuka file...');
+    try {
+      const pdfs = files.filter(isPdf);
+      const pictures = new Set(files);
+      const pagesToAdd = await expandPdfFiles(
+        files,
+        (file) => notify(`Gagal membuka ${file.name}. Pastikan PDF tidak rusak atau dikunci password.`),
+        (file, page, total) => setOpeningFile(`Membuka ${file.name}, halaman ${page} dari ${total}`),
+      );
+      if (pagesToAdd.length === 0) return;
+      // Pages of a PDF are already flat, like those of a scanner
+      pagesToAdd.forEach((page) => {
+        if (!pictures.has(page)) machineScansRef.current.add(page);
       });
-      w.__klikdoPages = [];
-      const shouldAppend = pendingAppendModeRef.current;
-      pendingAppendModeRef.current = false;
-      void handleAddFiles(files, 'document', false, true, shouldAppend);
-    };
-    // Scanner Google gagal dibuka: pakai kamera lama
-    const onFail = () => setIsCameraOpen(true);
-    window.addEventListener('klikdo-scan', onScan);
-    window.addEventListener('klikdo-scan-failed', onFail);
-    return () => {
-      window.removeEventListener('klikdo-scan', onScan);
-      window.removeEventListener('klikdo-scan-failed', onFail);
-    };
-  }, [handleAddFiles]);
+      const title = pdfs.length === 1 ? pdfs[0].name.replace(/\.pdf$/i, '') : undefined;
+      await handleAddFiles(pagesToAdd, false, addToOpenDocument, title);
+    } finally {
+      setOpeningFile(null);
+    }
+  };
+
+  const scannerFolder = useScannerFolder({
+    canScan: license.machineScan,
+    isBusy:
+      screen !== 'main' ||
+      !welcomeDone ||
+      proPromoOpen ||
+      isCameraOpen ||
+      scanJob !== null ||
+      isPdfConverterOpen ||
+      activeSmartTool !== null ||
+      isIdCardOpen ||
+      qrTool !== null ||
+      isMachineScanOpen ||
+      isMachineScanning ||
+      openingFile !== null ||
+      isOcrOpen ||
+      isShareOpen ||
+      isInviteOpen ||
+      isDeviceLinkOpen ||
+      upgradeModal.isOpen ||
+      legalDoc !== null,
+    onOpen: handleMachineScan,
+    onNotify: notify,
+  });
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -576,7 +1159,7 @@ export default function App() {
             e.preventDefault();
             const ext = item.type.split('/')[1] || 'png';
             const file = new File([blob], `Clipboard_${Date.now()}.${ext}`, { type: item.type });
-            void handleAddFiles([file], undefined, false, false, screen === 'studio');
+            void handleAddFiles([file], false, screen === 'studio');
             break;
           }
         }
@@ -608,46 +1191,73 @@ export default function App() {
         p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
       ),
     );
-    if (eraserMode === 'color_pen') {
-      notify('Coretan pulpen berwarna dihapus — teks cetak tetap utuh!');
-    } else if (eraserMode === 'all_marks') {
-      notify('Coretan pulpen & pensil dihapus — lembar dokumen bersih!');
-    } else {
-      notify('Mode Hapus Coretan dimatikan');
-    }
+    if (eraserMode === 'off') notify('Mode Hapus Coretan dimatikan');
+    else if (eraserStateOf(activePage.image, nextOptions) === 'pending') notify('AI sedang mencari coretan...');
   };
 
-  const handleRotatePage = async () => {
+  // Handwriting is searched again for every page whose eraser is on and whose crop or rotation changed
+  useEffect(() => {
+    for (const page of pages) {
+      if (eraserStateOf(page.image, page.options) !== 'pending') continue;
+      if (searchingHandwriting.current.has(page.options)) continue;
+      searchingHandwriting.current.add(page.options);
+      void prepareEraser(page.image, page.options).then(() => {
+        const thumbnailUrl = createThumbnailDataUrl(renderDocumentCanvas(page.image, page.options, 260), 130);
+        setPages((prev) =>
+          prev.map((p) => (p.id === page.id && p.options === page.options ? { ...p, thumbnailUrl } : p)),
+        );
+      });
+    }
+  }, [pages]);
+
+  const handleRotatePage = () => {
     if (!activePage) return;
-    const targetId = activePage.id;
-    const targetImg = activePage.image;
     const prevOpts = activePage.options;
     const nextRot = ((prevOpts.rotation + 90) % 360) as 0 | 90 | 180 | 270;
-    const detected = await detectDocumentQuadAsync(targetImg, nextRot);
+    // The crop turns with the photo, so corners the user adjusted are kept
     const nextOptions: PreprocessOptions = {
       ...prevOpts,
       rotation: nextRot,
-      quad: detected.quad,
+      quad: rotateQuadClockwise(prevOpts.quad ?? FULL_QUAD),
+      mesh: prevOpts.mesh && rotateMeshClockwise(prevOpts.mesh),
+      cover: prevOpts.cover && rotateCoverClockwise(prevOpts.cover),
     };
-    const preview = renderDocumentCanvas(targetImg, nextOptions, 260);
+    const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
     const thumbnailUrl = createThumbnailDataUrl(preview, 130);
     setPages((prev) =>
       prev.map((p) =>
-        p.id === targetId
-          ? { ...p, options: nextOptions, autoDetected: detected.detected, thumbnailUrl }
+        p.id === activePage.id
+          ? { ...p, ...movePageContent(p, prevOpts, nextOptions), options: nextOptions, thumbnailUrl }
           : p,
       ),
     );
   };
 
+  const handleToggleTidy = () => {
+    if (!activePage) return;
+    const untidied = !activePage.options.untidied;
+    const nextOptions: PreprocessOptions = { ...activePage.options, untidied };
+    setPages((prev) => prev.map((p) => (p.id === activePage.id ? withOptions(p, nextOptions) : p)));
+    notify(untidied ? 'Halaman ditampilkan seperti di foto' : 'Halaman dirapikan lagi');
+  };
+
   const handleApplyCropQuad = (nextQuad: DocumentQuad) => {
     if (!activePage) return;
-    const nextOptions: PreprocessOptions = { ...activePage.options, quad: nextQuad };
+    // What was found belongs to the old crop, so the page is looked at again
+    const nextOptions: PreprocessOptions = { ...activePage.options, quad: nextQuad, mesh: null, cover: null };
+    if (!nextOptions.untidied) tidyLater(activePage.id, nextOptions, findTidy(activePage.image, nextOptions));
     const preview = renderDocumentCanvas(activePage.image, nextOptions, 260);
     const thumbnailUrl = createThumbnailDataUrl(preview, 130);
     setPages((prev) =>
       prev.map((p) =>
-        p.id === activePage.id ? { ...p, options: nextOptions, thumbnailUrl } : p,
+        p.id === activePage.id
+          ? {
+              ...p,
+              ...movePageContent(p, p.options, nextOptions),
+              options: nextOptions,
+              thumbnailUrl,
+            }
+          : p,
       ),
     );
     notify('Crop dokumen berhasil diterapkan');
@@ -655,6 +1265,13 @@ export default function App() {
 
   const handleAnnotationsChange = (annotations: PdfAnnotation[]) => {
     if (!activePage) return;
+    const countBlocks = (list: PdfAnnotation[]) => list.filter((a) => a.type === 'redact').length;
+    if (
+      activePage.ocrText.trim() &&
+      countBlocks(annotations) > countBlocks(activePage.annotations)
+    ) {
+      notify('Teks OCR dibaca sebelum disensor. Tekan OCR lalu Scan Ulang agar Word & Excel ikut disensor.');
+    }
     setPages((prev) =>
       prev.map((p) => (p.id === activePage.id ? { ...p, annotations } : p)),
     );
@@ -672,6 +1289,10 @@ export default function App() {
   };
 
   const handleDeletePage = (id: string) => {
+    if (pages.length === 1 && pages[0].id === id) {
+      handleClearDocument();
+      return;
+    }
     setPages((prev) => {
       const target = prev.find((p) => p.id === id);
       if (target && objectUrlsRef.current.has(target.sourceUrl)) {
@@ -679,17 +1300,28 @@ export default function App() {
         objectUrlsRef.current.delete(target.sourceUrl);
       }
       const next = prev.filter((p) => p.id !== id);
-      if (next.length === 0) {
-        setActivePageId(null);
-        setScreen('main');
-      } else if (activePageId === id) {
-        setActivePageId(next[0].id);
-      }
+      if (activePageId === id && next.length > 0) setActivePageId(next[0].id);
       return next;
     });
   };
 
-  const handleClearDocument = () => {
+  const removeStoredDocument = (id: string) => {
+    cancelDocumentSave(id);
+    setDocuments((prev) => prev.filter((d) => d.id !== id));
+    driveBackup.noteDeleted(id);
+    setHistory((prev) => {
+      const next = prev.filter((item) => item.documentId !== id);
+      saveHistory(next);
+      return next;
+    });
+    deleteDocument(id).catch((err) => {
+      console.error('[klikdo-library] Delete failed:', err);
+      notify('Dokumen gagal dihapus dari perangkat. Coba lagi.');
+      listDocuments().then(setDocuments).catch(() => undefined);
+    });
+  };
+
+  const closeActiveDocument = () => {
     pages.forEach((p) => {
       if (objectUrlsRef.current.has(p.sourceUrl)) {
         URL.revokeObjectURL(p.sourceUrl);
@@ -698,8 +1330,66 @@ export default function App() {
     });
     setPages([]);
     setActivePageId(null);
+    setDocumentId(null);
     setDocTitle(makeDefaultTitle());
     setScreen('main');
+  };
+
+  const confirmDelete = (title: string) =>
+    window.confirm(
+      driveBackup.state.connection
+        ? `Hapus "${title}" dari perangkat ini dan dari backup Google Drive? Salinan di Drive masuk ke Sampah Drive selama 30 hari.`
+        : `Hapus "${title}" dari perangkat ini? Dokumen tidak bisa dikembalikan.`,
+    );
+
+  const handleClearDocument = () => {
+    if (!confirmDelete(docTitle)) return;
+    if (documentId) removeStoredDocument(documentId);
+    closeActiveDocument();
+  };
+
+  const handleDeleteDocument = (id: string) => {
+    const title = documents.find((d) => d.id === id)?.title ?? 'dokumen ini';
+    if (!confirmDelete(title)) return;
+    removeStoredDocument(id);
+  };
+
+  const openShareSheet = (sharedPages: ScannedPage[]) => {
+    setDocTitle((title) => suggestDocumentName(title, sharedPages));
+    setIsShareOpen(true);
+  };
+
+  /** Opens a stored document. Returns its pages, or null if it could not be opened. */
+  const handleOpenDocument = async (id: string): Promise<ScannedPage[] | null> => {
+    const summary = documents.find((d) => d.id === id);
+    if (!summary) return null;
+    try {
+      const loaded = await openDocument(id);
+      closeActiveDocument();
+      loaded.forEach((p) => objectUrlsRef.current.add(p.sourceUrl));
+      loadedPagesRef.current = loaded;
+      loadedTitleRef.current = summary.title;
+      setPages(loaded);
+      setActivePageId(loaded[0]?.id ?? null);
+      setDocumentId(id);
+      setDocTitle(summary.title);
+      setScreen('studio');
+      return loaded;
+    } catch (err) {
+      console.error('[klikdo-library] Open failed:', err);
+      notify('Dokumen gagal dibuka. Coba lagi.');
+      return null;
+    }
+  };
+
+  const handleSendDocument = async (id?: string) => {
+    if (id) {
+      const loaded = await handleOpenDocument(id);
+      if (loaded) openShareSheet(loaded);
+    } else {
+      setScreen('studio');
+      openShareSheet(pages);
+    }
   };
 
   const handleStartOcr = async () => {
@@ -710,11 +1400,8 @@ export default function App() {
 
     try {
       // Feed the high-res cropped document (un-binarized) directly into our dedicated 8-stage OCR pipeline
-      const croppedHighRes = renderDocumentCanvas(
-        activePage.image,
-        { ...activePage.options, filter: 'none' },
-        2400,
-      );
+      await prepareEraser(activePage.image, activePage.options);
+      const croppedHighRes = renderPageForOcr(activePage);
       const result = await runOcrOnCanvas(croppedHighRes, language, (p) => setProgress(p));
 
       setPages((prev) =>
@@ -744,6 +1431,7 @@ export default function App() {
           text: result.text,
           confidence: result.confidence,
           thumbnail: createThumbnailDataUrl(croppedHighRes, 120),
+          documentId: documentId ?? undefined,
         };
         setHistory((prev) => {
           const next = [entry, ...prev].slice(0, 20);
@@ -761,7 +1449,8 @@ export default function App() {
       if (err instanceof DOMException && err.name === 'AbortError') {
         notify('OCR dibatalkan');
       } else {
-        setErrorBanner(
+        // errorBanner only renders on the main screen, so use the toast here
+        notify(
           err instanceof Error
             ? `Gagal membaca teks: ${err.message}`
             : 'Gagal memproses OCR.',
@@ -785,11 +1474,8 @@ export default function App() {
           status: `Membaca halaman ${idx + 1} dari ${pages.length}...`,
           progress: Math.round((idx / pages.length) * 100),
         });
-        const croppedHighRes = renderDocumentCanvas(
-          target.image,
-          { ...target.options, filter: 'none' },
-          2400,
-        );
+        await prepareEraser(target.image, target.options);
+        const croppedHighRes = renderPageForOcr(target);
         const result = await runOcrOnCanvas(croppedHighRes, language, (p) => {
           const base = (idx / pages.length) * 100;
           const slice = p.progress / pages.length;
@@ -828,7 +1514,7 @@ export default function App() {
       if (err instanceof DOMException && err.name === 'AbortError') {
         notify('OCR dibatalkan');
       } else {
-        setErrorBanner(
+        notify(
           err instanceof Error ? `Gagal memproses OCR: ${err.message}` : 'Gagal memproses OCR.',
         );
       }
@@ -842,12 +1528,14 @@ export default function App() {
     await cancelActiveOcr();
     setIsScanning(false);
     setProgress(null);
+    notify('OCR dibatalkan');
   };
 
   const handleSelectHistory = (item: ScanHistoryItem) => {
     setHistoryOcrText(item.text);
     setHistoryOcrConfidence(item.confidence);
     setHistoryOcrTitle(item.fileName);
+    setHistoryOcrId(item.id);
     setIsOcrOpen(true);
   };
 
@@ -860,12 +1548,25 @@ export default function App() {
   };
 
   const handleClearHistory = () => {
+    const warning = driveBackup.state.connection
+      ? 'Hapus semua dokumen dan riwayat dari perangkat ini? Backup di Google Drive tidak ikut dihapus.'
+      : 'Hapus semua dokumen dan riwayat dari perangkat ini? Tidak bisa dikembalikan.';
+    if (!window.confirm(warning)) return;
+    if (documentId) cancelDocumentSave(documentId);
+    closeActiveDocument();
     setHistory([]);
     saveHistory([]);
-    notify('Semua riwayat dihapus');
+    setDocuments([]);
+    clearDocuments()
+      .then(() => notify('Semua dokumen dan riwayat dihapus'))
+      .catch((err) => {
+        console.error('[klikdo-library] Clear failed:', err);
+        notify('Dokumen gagal dihapus dari perangkat. Coba lagi.');
+        listDocuments().then(setDocuments).catch(() => undefined);
+      });
   };
 
-  const isViewingHistoryOcr = screen === 'main' && !activePage;
+  const isViewingHistoryOcr = screen !== 'studio' || !activePage;
   const ocrText = isViewingHistoryOcr ? historyOcrText : activePage?.ocrText ?? historyOcrText;
   const ocrConfidence = isViewingHistoryOcr
     ? historyOcrConfidence
@@ -879,7 +1580,63 @@ export default function App() {
       );
     } else {
       setHistoryOcrText(val);
+      setHistory((prev) => {
+        const next = prev.map((item) => (item.id === historyOcrId ? { ...item, text: val } : item));
+        saveHistory(next);
+        return next;
+      });
     }
+  };
+
+  const libraryCount =
+    documents.length +
+    history.filter((h) => !h.documentId || !documents.some((d) => d.id === h.documentId)).length;
+
+  const ocrPanel: OcrPanelProps = {
+    docTitle: ocrTitle,
+    text: ocrText,
+    structuredDoc: screen === 'studio' ? activePage?.structuredDoc : null,
+    confidence: ocrConfidence,
+    lowConfidenceCount: screen === 'studio' ? activePage?.lowConfidenceCount ?? 0 : 0,
+    language,
+    isScanning,
+    progress,
+    canScan: Boolean(activePage && screen === 'studio'),
+    totalPages: pages.length,
+    isPro: license.isPro,
+    onLanguageChange: setLanguage,
+    onStartScan: () => void handleStartOcr(),
+    onStartBatchScan: () => void handleStartBatchOcr(),
+    onCancelScan: () => void handleCancelOcr(),
+    onChangeText: handleOcrTextChange,
+    onCleanText: () => {
+      handleOcrTextChange(cleanOcrText(ocrText));
+      notify('Teks dirapikan');
+    },
+    onDocumentExported: handleDocumentExported,
+    onRequirePro: (reason) => openUpgradeModal(reason),
+    onClose: () => setIsOcrOpen(false),
+    onNotify: notify,
+  };
+
+  const helpMenu: Menu = {
+    label: 'Bantuan',
+    entries: [
+      { label: 'Panduan', onSelect: () => setLegalDoc('guide') },
+      {
+        label: 'Tanya lewat WhatsApp',
+        onSelect: () => sendToWindows({ type: 'openUrl', url: buildWhatsAppSupportUrl(deviceId) }),
+      },
+      null,
+      {
+        label: 'Tampilan gelap',
+        checked: theme === 'dark',
+        onSelect: () => setTheme((t) => (t === 'light' ? 'dark' : 'light')),
+      },
+      null,
+      { label: 'Syarat Layanan', onSelect: () => setLegalDoc('terms') },
+      { label: 'Kebijakan Privasi', onSelect: () => setLegalDoc('privacy') },
+    ],
   };
 
   const navItems: { id: MainTab; label: string; icon: typeof Home }[] = [
@@ -888,6 +1645,39 @@ export default function App() {
     { id: 'tools', label: 'Pintar', icon: Sparkles },
     { id: 'settings', label: 'Pengaturan', icon: Settings },
   ];
+
+  const settingsView = (
+    <SettingsView
+      theme={theme}
+      defaultFilter={defaultFilter}
+      defaultLanguage={language}
+      historyCount={libraryCount}
+      authUser={authUser}
+      authBusy={authBusy}
+      driveBackup={driveBackupReady || driveBackup.state.connection ? driveBackup : null}
+      license={license}
+      usage={usage}
+      deviceId={deviceId}
+      deviceInfo={deviceInfo}
+      notifEnabled={notifEnabled}
+      canInstallPwa={Boolean(installPromptEvent)}
+      onInstallPwa={() => void handleInstallPwa()}
+      onSignInGoogle={() => void handleSignInGoogle()}
+      onSignOut={() => void handleSignOutGoogle()}
+      onOpenAdminPortal={navigateToAdmin}
+      onOpenInvite={() => setIsInviteOpen(true)}
+      onOpenDeviceLink={() => setIsDeviceLinkOpen(true)}
+      onOpenLegalDoc={setLegalDoc}
+      onToggleNotifications={() => void handleToggleNotifications()}
+      onTestNotification={handleTestNotification}
+      onOpenUpgradeModal={() => openUpgradeModal()}
+      onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+      onDefaultFilterChange={setDefaultFilter}
+      onDefaultLanguageChange={setLanguage}
+      onClearHistory={handleClearHistory}
+      onNotify={notify}
+    />
+  );
 
   return (
     <div className="kd-app">
@@ -915,18 +1705,125 @@ export default function App() {
           if (e.target.files?.length) {
             const shouldAppend = pendingAppendModeRef.current;
             pendingAppendModeRef.current = false;
-            void handleAddFiles(e.target.files, undefined, false, false, shouldAppend);
+            void handleAddFiles(e.target.files, false, shouldAppend);
           }
           e.target.value = '';
         }}
       />
 
-      {screen === 'main' && (
+      {screen === 'main' && !welcomeDone && !proPromoOpen && (
+        <WelcomeView
+          authBusy={authBusy || (returnedFromGoogle && authLoading)}
+          isInvited={isInvited}
+          onSignInGoogle={() => void handleSignInGoogle()}
+          onContinueAsGuest={() => {
+            if (isProAdDue()) setProPromoOpen(true);
+            finishWelcome();
+          }}
+          onOpenLegal={setLegalDoc}
+          onOpenProPromo={() => setProPromoOpen(true)}
+        />
+      )}
+
+      {screen === 'main' && proPromoOpen && (
+        <ProPromoView
+          onFinish={() => setProPromoOpen(false)}
+          onOpenPlans={() => {
+            setProPromoOpen(false);
+            openUpgradeModal();
+          }}
+        />
+      )}
+
+      {desktop && isDesktop && screen === 'main' && welcomeDone && !proPromoOpen && (
+        <desktop.DesktopMain
+          tab={activeTab}
+          onTabChange={setActiveTab}
+          scanSource={scanSource}
+          license={license}
+          usage={usage}
+          documents={documents}
+          history={history}
+          openDocumentId={pages.length > 0 ? documentId : null}
+          openDocTitle={pages.length > 0 ? docTitle : null}
+          helpMenu={helpMenu}
+          error={errorBanner}
+          settings={settingsView}
+          onDismissError={() => setErrorBanner(null)}
+          onChooseScanSource={handleChooseScanSource}
+          onOpenCamera={(batch) => openCamera(batch)}
+          onOpenFiles={(files) => void handleOpenFiles(files, false)}
+          onScanned={handleMachineScan}
+          onScanningChange={setIsMachineScanning}
+          onOpenDocument={(id) => {
+            if (id === documentId && pages.length > 0) setScreen('studio');
+            else void handleOpenDocument(id);
+          }}
+          onSendDocument={(id) =>
+            void handleSendDocument(id === documentId && pages.length > 0 ? undefined : id)
+          }
+          onDeleteDocument={(id) => {
+            if (id === documentId && pages.length > 0) handleClearDocument();
+            else handleDeleteDocument(id);
+          }}
+          onSelectHistory={handleSelectHistory}
+          onDeleteHistory={handleDeleteHistory}
+          onOpenDeviceLink={() => setIsDeviceLinkOpen(true)}
+          onOpenInvite={() => setIsInviteOpen(true)}
+          onOpenUpgradeModal={() => openUpgradeModal()}
+          onOpenAdmin={authUser?.isAdmin ? navigateToAdmin : undefined}
+          onOpenPdfConverter={handleOpenPdfConverter}
+          onOpenSmartTool={handleOpenSmartTool}
+          onOpenIdCard={handleOpenIdCard}
+          onOpenQrScanner={() => void handleOpenQrTool('scan')}
+          onOpenQrMaker={() => void handleOpenQrTool('make')}
+          onNotify={notify}
+        />
+      )}
+
+      {desktop && isDesktop && screen === 'studio' && activePage && (
+        <desktop.DesktopEditor
+          docTitle={docTitle}
+          pages={pages}
+          activePage={activePage}
+          isPro={license.isPro}
+          ocr={ocrPanel}
+          pane={editorPane}
+          onPaneChange={setEditorPane}
+          helpMenu={helpMenu}
+          onBackHome={() => {
+            setActiveTab('home');
+            setScreen('main');
+          }}
+          onNewScan={() => {
+            setActiveTab('scan');
+            setScreen('main');
+          }}
+          onDocTitleChange={setDocTitle}
+          onSelectPage={setActivePageId}
+          onMovePage={handleMovePage}
+          onDeletePage={handleDeletePage}
+          onFilterChange={handleFilterChange}
+          onEraserModeChange={handleEraserModeChange}
+          onRequirePro={(reason) => openUpgradeModal(reason)}
+          onRotatePage={handleRotatePage}
+          onApplyCropQuad={handleApplyCropQuad}
+          onToggleTidy={handleToggleTidy}
+          onAnnotationsChange={handleAnnotationsChange}
+          onOpenCamera={() => openCamera(true, true)}
+          onOpenMachineScan={handleOpenMachineScan}
+          onAddFiles={(files) => void handleOpenFiles(files, true)}
+          onOpenFiles={(files) => void handleOpenFiles(files, false)}
+          onOpenShare={() => openShareSheet(pages)}
+        />
+      )}
+
+      {!isDesktop && screen === 'main' && welcomeDone && !proPromoOpen && (
         <div className="kd-shell">
           {/* Desktop Sidebar matching KlikDo Blue & White theme */}
           <aside className="kd-sidebar" aria-label="Navigasi utama">
             <div className="kd-sidebar-brand">
-              <BrandLogo size={40} />
+              <BrandLogo size={32} />
               <div>
                 <div className="kd-wordmark-text lg">
                   Klik<strong>Do</strong>
@@ -980,7 +1877,7 @@ export default function App() {
               {license.isPro ? <ShieldCheck size={18} /> : <Zap size={18} />}
               <div>
                 <strong>
-                  {license.isPro ? `KlikDo ${formatPlanLabel(license.plan)}` : 'Upgrade KlikDo Pro'}
+                  {license.isPro ? `KlikDo ${formatPlanLabel(license)}` : 'Upgrade KlikDo Pro'}
                 </strong>
                 <span>
                   {license.isPro
@@ -1003,27 +1900,43 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'home' && (
+            {(activeTab === 'home' || activeTab === 'scan') && (
               <HomeView
                 docTitle={docTitle}
                 pages={pages}
-                historyCount={history.length}
+                historyCount={libraryCount}
+                recentDocuments={
+                  pages.length > 0 ? documents.filter((d) => d.id !== documentId) : documents
+                }
                 license={license}
                 usage={usage}
                 onOpenCamera={(batch) => openCamera(batch, false)}
-                onAddFiles={(files) => void handleAddFiles(files, undefined, false, false, false)}
+                onAddFiles={(files) => void handleAddFiles(files, false, false)}
                 onOpenOcrFromHome={(files) => {
                   if (files && files.length > 0) {
-                    void handleAddFiles(files, undefined, true, false, false);
+                    void handleAddFiles(files, true, false);
                   } else {
                     setScreen('studio');
                     setIsOcrOpen(true);
                   }
                 }}
                 onOpenPdfConverter={handleOpenPdfConverter}
+                onOpenMachineScan={
+                  deviceInfo.os === 'Windows' ? handleOpenMachineScan : undefined
+                }
+                onOpenQrScanner={() => void handleOpenQrTool('scan')}
+                onOpenQrMaker={() => void handleOpenQrTool('make')}
                 onOpenFilesTab={() => setActiveTab('files')}
+                onOpenDocument={(id) => void handleOpenDocument(id)}
                 onOpenUpgradeModal={() => openUpgradeModal()}
                 onOpenSettingsTab={() => setActiveTab('settings')}
+                onOpenInvite={() => setIsInviteOpen(true)}
+                onOpenInfoBanner={(id) => {
+                  if (id === 'windows') window.open(WINDOWS_APP_URL, '_blank', 'noopener');
+                  else setIsInviteOpen(true);
+                }}
+                canInstallWindowsApp={deviceInfo.os === 'Windows' && !isWindowsApp()}
+                onOpenDeviceLink={() => setIsDeviceLinkOpen(true)}
                 onResumeDocument={() => setScreen('studio')}
               />
             )}
@@ -1032,9 +1945,14 @@ export default function App() {
               <FilesView
                 docTitle={docTitle}
                 pages={pages}
+                documents={documents}
+                activeDocumentId={documentId}
                 history={history}
                 onResumeDocument={() => setScreen('studio')}
                 onClearDocument={handleClearDocument}
+                onOpenDocument={(id) => void handleOpenDocument(id)}
+                onDeleteDocument={handleDeleteDocument}
+                onSendDocument={(id) => void handleSendDocument(id)}
                 onSelectHistory={handleSelectHistory}
                 onDeleteHistory={handleDeleteHistory}
                 onOpenCamera={() => openCamera(false)}
@@ -1047,40 +1965,15 @@ export default function App() {
                 usage={usage}
                 onOpenUpgradeModal={(reason) => openUpgradeModal(reason ?? null)}
                 onOpenPdfConverter={handleOpenPdfConverter}
+                onOpenQrScanner={() => void handleOpenQrTool('scan')}
+                onOpenQrMaker={() => void handleOpenQrTool('make')}
                 onOpenSmartTool={handleOpenSmartTool}
+                onOpenIdCard={handleOpenIdCard}
                 onOpenBatchCamera={() => openCamera(true)}
               />
             )}
 
-            {activeTab === 'settings' && (
-              <SettingsView
-                theme={theme}
-                defaultFilter={defaultFilter}
-                defaultLanguage={language}
-                historyCount={history.length}
-                authUser={authUser}
-                authBusy={authBusy}
-                license={license}
-                usage={usage}
-                deviceId={deviceId}
-                deviceInfo={deviceInfo}
-                notifEnabled={notifEnabled}
-                canInstallPwa={Boolean(installPromptEvent)}
-                onInstallPwa={() => void handleInstallPwa()}
-                onSignInGoogle={() => void handleSignInGoogle()}
-                onSignOut={() => void handleSignOutGoogle()}
-                onOpenAdminPortal={navigateToAdmin}
-                onOpenLegalDoc={setLegalDoc}
-                onToggleNotifications={() => void handleToggleNotifications()}
-                onTestNotification={handleTestNotification}
-                onOpenUpgradeModal={() => openUpgradeModal()}
-                onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-                onDefaultFilterChange={setDefaultFilter}
-                onDefaultLanguageChange={setLanguage}
-                onClearHistory={handleClearHistory}
-                onNotify={notify}
-              />
-            )}
+            {activeTab === 'settings' && settingsView}
           </main>
 
           {/* Mobile 4-Tab Bottom Navigation (Exact match to KlikDo mockup: Beranda | File | Pintar | Pengaturan) */}
@@ -1103,15 +1996,13 @@ export default function App() {
         </div>
       )}
 
-      {screen === 'studio' && activePage && (
+      {!isDesktop && screen === 'studio' && activePage && (
         <DocumentStudio
           docTitle={docTitle}
           pages={pages}
           activePage={activePage}
           isScanning={isScanning}
           isPro={license.isPro}
-          autoOpenCrop={autoOpenCrop}
-          onAutoOpenCropHandled={() => setAutoOpenCrop(false)}
           onBackHome={() => setScreen('main')}
           onDocTitleChange={setDocTitle}
           onSelectPage={setActivePageId}
@@ -1120,13 +2011,14 @@ export default function App() {
           onFilterChange={handleFilterChange}
           onEraserModeChange={handleEraserModeChange}
           onRequirePro={(reason) => openUpgradeModal(reason)}
-          onRotatePage={() => void handleRotatePage()}
+          onRotatePage={handleRotatePage}
           onApplyCropQuad={handleApplyCropQuad}
+          onToggleTidy={handleToggleTidy}
           onAnnotationsChange={handleAnnotationsChange}
           onOpenCamera={(batch) => openCamera(batch, true)}
-          onAddFiles={(files) => void handleAddFiles(files, undefined, false, false, true)}
+          onAddFiles={(files) => void handleAddFiles(files, false, true)}
           onOpenOcr={() => setIsOcrOpen(true)}
-          onOpenShare={() => setIsShareOpen(true)}
+          onOpenShare={() => openShareSheet(pages)}
         />
       )}
 
@@ -1144,15 +2036,21 @@ export default function App() {
       <CameraModal
         isOpen={isCameraOpen}
         initialBatchMode={cameraBatchMode}
-        onClose={() => setIsCameraOpen(false)}
-        onCaptureBatch={(files, mode) => {
+        onClose={closeCamera}
+        onShotAdded={handleShotAdded}
+        onShotRemoved={handleShotRemoved}
+        onCapturingChange={handleCapturingChange}
+        onCaptureBatch={(files) => {
+          cameraShotsRef.current.clear();
           const shouldAppend = pendingAppendModeRef.current;
           pendingAppendModeRef.current = false;
-          void handleAddFiles(files, mode, false, false, shouldAppend);
+          void handleAddFiles(files, false, shouldAppend);
         }}
         onCameraReady={prewarmDocumentDetector}
         onPickGallery={() => galleryInputRef.current?.click()}
       />
+
+      {scanJob && <ScanProgressOverlay job={scanJob} onHide={() => setScanJob(null)} />}
 
       <PdfConverterSheet
         isOpen={isPdfConverterOpen}
@@ -1167,33 +2065,18 @@ export default function App() {
         onNotify={notify}
       />
 
-      <OcrSheet
-        isOpen={isOcrOpen}
-        docTitle={ocrTitle}
-        text={ocrText}
-        structuredDoc={screen === 'studio' ? activePage?.structuredDoc : null}
-        confidence={ocrConfidence}
-        lowConfidenceCount={screen === 'studio' ? activePage?.lowConfidenceCount ?? 0 : 0}
-        language={language}
-        isScanning={isScanning}
-        progress={progress}
-        canScan={Boolean(activePage && screen === 'studio')}
-        totalPages={pages.length}
-        isPro={license.isPro}
-        onLanguageChange={setLanguage}
-        onStartScan={() => void handleStartOcr()}
-        onStartBatchScan={() => void handleStartBatchOcr()}
-        onCancelScan={() => void handleCancelOcr()}
-        onChangeText={handleOcrTextChange}
-        onCleanText={() => {
-          handleOcrTextChange(cleanOcrText(ocrText));
-          notify('Teks dirapikan');
-        }}
-        onDocumentExported={handleDocumentExported}
-        onRequirePro={(reason) => openUpgradeModal(reason)}
-        onClose={() => setIsOcrOpen(false)}
+      <IdCardSheet
+        isOpen={isIdCardOpen}
+        onClose={() => setIsIdCardOpen(false)}
         onNotify={notify}
       />
+
+      <Suspense fallback={null}>
+        {qrTool === 'scan' && <QrScannerView onClose={() => setQrTool(null)} onNotify={notify} />}
+        {qrTool === 'make' && <QrMakerSheet onClose={() => setQrTool(null)} onNotify={notify} />}
+      </Suspense>
+
+      <OcrSheet {...ocrPanel} isOpen={isOcrOpen} />
 
       <ShareSheet
         isOpen={isShareOpen}
@@ -1204,15 +2087,20 @@ export default function App() {
         usage={usage}
         onDocTitleChange={setDocTitle}
         onClose={() => setIsShareOpen(false)}
-        onOpenOcr={() => setIsOcrOpen(true)}
+        onOpenOcr={openOcr}
         onDocumentExported={handleDocumentExported}
         onRequirePro={(reason) => openUpgradeModal(reason)}
+        onOpenDeviceLink={() => {
+          setIsShareOpen(false);
+          setIsDeviceLinkOpen(true);
+        }}
         onNotify={notify}
       />
 
       <UpgradeProModal
         isOpen={upgradeModal.isOpen}
         reason={upgradeModal.reason}
+        initialTier={upgradeModal.tier}
         authUser={authUser}
         authBusy={authBusy}
         license={license}
@@ -1224,6 +2112,80 @@ export default function App() {
         }}
         onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
         onNotify={notify}
+      />
+
+      <InviteSheet
+        isOpen={isInviteOpen}
+        authUser={authUser}
+        authBusy={authBusy}
+        deviceId={deviceId}
+        onSignInGoogle={() => void handleSignInGoogle()}
+        onLicenseChanged={(next) => {
+          setLicense(next);
+          saveCachedLicense(next);
+        }}
+        onClose={() => setIsInviteOpen(false)}
+        onNotify={notify}
+      />
+
+      {isMachineScanOpen && (
+        <MachineScanSheet
+          openDocTitle={pages.length > 0 ? docTitle : null}
+          addByDefault={screen === 'studio'}
+          onScanned={handleMachineScan}
+          onClose={() => setIsMachineScanOpen(false)}
+          onNotify={notify}
+        />
+      )}
+
+      {openingFile && (
+        <div className="kw-opening" role="status">
+          <Loader2 size={18} className="kd-spin" />
+          <span>{openingFile}</span>
+        </div>
+      )}
+
+      {scannerFolder.waitingCount > 0 && !isMachineScanning && (
+        <div className="kd-scan-waiting" role="status">
+          <span>{scannerFolder.waitingCount} halaman baru dari folder scanner</span>
+          <div>
+            {screen === 'studio' && (
+              <button
+                type="button"
+                className="cs-btn cs-btn-secondary"
+                onClick={() => scannerFolder.openWaiting(true)}
+              >
+                Tambahkan ke Sini
+              </button>
+            )}
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary"
+              onClick={() => scannerFolder.openWaiting(false)}
+            >
+              Buka
+            </button>
+            <button
+              type="button"
+              className="cs-icon-btn"
+              onClick={scannerFolder.dismissWaiting}
+              aria-label="Abaikan"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
+      <DeviceLinkSheet
+        isOpen={isDeviceLinkOpen}
+        link={deviceLink}
+        authUser={authUser}
+        authBusy={authBusy}
+        documents={documents}
+        openDocumentId={pages.length > 0 ? documentId : null}
+        onSignInGoogle={() => void handleSignInGoogle()}
+        onClose={() => setIsDeviceLinkOpen(false)}
       />
 
       <LegalHelpModal kind={legalDoc} onClose={() => setLegalDoc(null)} />

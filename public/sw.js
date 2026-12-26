@@ -1,4 +1,4 @@
-const CACHE_NAME = 'klikdo-offline-v2';
+const CACHE_NAME = 'klikdo-offline-v3';
 const PRECACHE_URLS = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -33,18 +33,37 @@ self.addEventListener('fetch', (event) => {
 
   if (!isCacheable) return;
 
+  // The page itself comes from the network first, so an update never runs with old, deleted files
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)));
+          }
+          return res;
+        })
+        .catch(async () => (await caches.match('/')) || Response.error()),
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
         .then((res) => {
-          if (res && res.status === 200) {
+          // A missing file answered with the app page must not be stored as a script
+          const isHtml = (res.headers.get('content-type') || '').includes('text/html');
+          if (res.status === 200 && !isHtml) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
           }
           return res;
         })
-        .catch(() => cached);
+        .catch(() => cached || Response.error());
 
+      // Files in /assets/ never change under the same name
       return cached || networkFetch;
     }),
   );

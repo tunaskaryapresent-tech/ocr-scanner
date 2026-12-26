@@ -3,9 +3,10 @@ import { Check, Eye, Maximize2, Sparkles, X } from 'lucide-react';
 import { FULL_QUAD, type DocumentQuad, type ScannedPage } from '../types/ocr';
 import { detectDocumentQuadAsync, renderRotatedCanvas } from '../utils/documentScanner';
 import { warpPerspectiveCanvas } from '../engine/perspectiveCorrection';
+import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
 
 interface CropEditorOverlayProps {
-  page: ScannedPage;
+  page: Pick<ScannedPage, 'image' | 'options'>;
   onApply: (quad: DocumentQuad) => void;
   onCancel: () => void;
 }
@@ -95,7 +96,7 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
     const src = canvasRef.current;
     if (!src) return;
     try {
-      const warped = warpPerspectiveCanvas(src, quad);
+      const warped = applyScannerFilterToCanvas(warpPerspectiveCanvas(src, quad), page.options.filter);
       setLivePreviewUrl(warped.toDataURL('image/jpeg', 0.82));
     } catch {
       // ignore
@@ -110,7 +111,7 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
     }
     const src = canvasRef.current;
     if (!src) return;
-    const warped = warpPerspectiveCanvas(src, quad);
+    const warped = applyScannerFilterToCanvas(warpPerspectiveCanvas(src, quad), page.options.filter);
     setLivePreviewUrl(warped.toDataURL('image/jpeg', 0.84));
   };
 
@@ -206,7 +207,8 @@ export function CropEditorOverlay({ page, onApply, onCancel }: CropEditorOverlay
                 key={idx}
                 type="button"
                 className={`kd-crop-handle ${draggingIdx === idx ? 'dragging' : ''}`}
-                style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
+                // A straightened page can have corners outside the photo: keep their handles within reach
+                style={{ left: `${clamp01(pt.x) * 100}%`, top: `${clamp01(pt.y) * 100}%` }}
                 aria-label={`Sudut ${idx + 1}`}
                 onPointerDown={(e) => {
                   e.preventDefault();

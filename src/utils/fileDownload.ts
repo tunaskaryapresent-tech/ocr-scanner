@@ -1,3 +1,4 @@
+import { A4_WIDTH, CARD_HEIGHT, CARD_WIDTH, cardPosition } from '../engine/idCardSheet';
 import { isNotificationsEnabled } from './deviceNotifier';
 
 declare global {
@@ -11,11 +12,29 @@ declare global {
         notifyFile: boolean,
       ) => void;
       showNotification?: (title: string, body: string) => void;
-      scanDocument?: () => void;
-      scanDocumentWithLimit?: (pageLimit: number) => void;
       getDeviceModel?: () => string;
+      shareBase64File?: (base64: string, fileName: string, mimeType: string) => void;
+      /** Opens WhatsApp or WhatsApp Business. False if neither is installed: the share sheet opens. */
+      shareToWhatsApp?: (base64: string, fileName: string, mimeType: string) => boolean;
+      printBase64Pdf?: (base64: string, title: string) => void;
+      /** Login link the app was started with, returned once */
+      consumeAuthCallback?: () => string;
     };
   }
+}
+
+/** Characters such as "/" break saving on Android and get replaced at random by browsers. */
+function toSafeFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[.\s]+/, '') || 'KlikDo';
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
 }
 
 /**
@@ -24,7 +43,8 @@ declare global {
  *   and posts a clickable notification that directly opens the saved file.
  * - On Web / PWA: triggers standard browser download.
  */
-export function saveDownloadedBlob(blob: Blob, filename: string): void {
+export function saveDownloadedBlob(blob: Blob, rawName: string): void {
+  const filename = toSafeFileName(rawName);
   const bridge = typeof window !== 'undefined' ? window.KlikDoAndroid : undefined;
   if (bridge?.saveBase64FileWithNotif || bridge?.saveBase64File) {
     const reader = new FileReader();
@@ -49,7 +69,7 @@ export function saveDownloadedBlob(blob: Blob, filename: string): void {
   a.href = url;
   a.download = filename;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /**
@@ -58,9 +78,17 @@ export function saveDownloadedBlob(blob: Blob, filename: string): void {
  */
 export async function shareFileBlob(
   blob: Blob,
-  filename: string,
+  rawName: string,
   title = 'Dokumen KlikDo',
+  message = `${title} — dipindai dengan KlikDo`,
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const filename = toSafeFileName(rawName);
+  // Android WebView has no Web Share, so the APK opens the system share sheet itself
+  const bridge = window.KlikDoAndroid;
+  if (bridge?.shareBase64File) {
+    bridge.shareBase64File(await blobToBase64(blob), filename, blob.type || 'application/pdf');
+    return 'shared';
+  }
   try {
     const file = new File([blob], filename, { type: blob.type || 'application/pdf' });
     const nav = navigator as Navigator & {
@@ -69,7 +97,7 @@ export async function shareFileBlob(
     if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare({ files: [file] }))) {
       await nav.share({
         title,
-        text: `${title} — dipindai dengan KlikDo`,
+        text: message,
         files: [file],
       });
       return 'shared';
@@ -86,11 +114,87 @@ export async function shareFileBlob(
 }
 
 /**
+ * Sends a file to WhatsApp with as few steps as the device allows.
+ * - APK: opens WhatsApp on its chat list, with the file attached.
+ * - Phone browser: opens the share sheet. A website cannot choose the app itself.
+ * - Computer: downloads the file, because WhatsApp Web takes files only from the user.
+ */
+export async function sendFileToWhatsApp(
+  blob: Blob,
+  rawName: string,
+): Promise<'sent' | 'no-whatsapp' | 'downloaded' | 'cancelled' | 'tap-again'> {
+  const filename = toSafeFileName(rawName);
+  const type = blob.type || 'application/pdf';
+  const bridge = window.KlikDoAndroid;
+  if (bridge?.shareToWhatsApp) {
+    return bridge.shareToWhatsApp(await blobToBase64(blob), filename, type) ? 'sent' : 'no-whatsapp';
+  }
+  if (bridge?.shareBase64File) {
+    bridge.shareBase64File(await blobToBase64(blob), filename, type);
+    return 'sent';
+  }
+
+  // Only the file: with a text next to it, some phones send the text and drop the file
+  const data: ShareData = { files: [new File([blob], filename, { type })] };
+  const isPhone = window.matchMedia('(pointer: coarse)').matches;
+  if (isPhone && navigator.canShare?.(data)) {
+    try {
+      await navigator.share(data);
+      return 'sent';
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : '';
+      if (name === 'AbortError') return 'cancelled';
+      // Making a long PDF outlasts the tap that browsers ask for before they open the share sheet
+      if (name === 'NotAllowedError' && !navigator.userActivation?.isActive) return 'tap-again';
+    }
+  }
+
+  saveDownloadedBlob(blob, filename);
+  return 'downloaded';
+}
+
+/** Prints through Android itself: window.print() does nothing inside the APK. False on the web. */
+export async function printPdfInApp(blob: Blob, title: string): Promise<boolean> {
+  const bridge = window.KlikDoAndroid;
+  if (!bridge?.printBase64Pdf) return false;
+  bridge.printBase64Pdf(await blobToBase64(blob), title);
+  return true;
+}
+
+/**
  * Opens the native Print dialog (HP Wi-Fi/Bluetooth printer or Save as PDF) cleanly via a hidden iframe.
  */
 export function printImageDataUrls(dataUrls: string[], title = 'Dokumen KlikDo'): void {
   if (dataUrls.length === 0) return;
+  printHtml(
+    title,
+    `@page { margin: 8mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #fff; }
+    .p { page-break-after: always; display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; }
+    .p:last-child { page-break-after: auto; }
+    img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }`,
+    dataUrls.map((url) => `<div class="p"><img src="${url}" /></div>`).join(''),
+  );
+}
 
+/** Prints cards on one A4 page. Sizes are in millimetres, so that they come out at their real size. */
+export function printCardSheet(cards: string[], title: string): void {
+  const images = cards.map((url, index) => {
+    const { left, top } = cardPosition(index);
+    return `<img src="${url}" style="left:${left}mm;top:${top}mm" />`;
+  });
+  printHtml(
+    title,
+    `@page { size: A4 portrait; margin: 0; }
+    * { margin: 0; padding: 0; }
+    body { background: #fff; position: relative; width: ${A4_WIDTH}mm; }
+    img { position: absolute; width: ${CARD_WIDTH}mm; height: ${CARD_HEIGHT}mm; }`,
+    images.join(''),
+  );
+}
+
+function printHtml(title: string, css: string, body: string): void {
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -107,34 +211,21 @@ export function printImageDataUrls(dataUrls: string[], title = 'Dokumen KlikDo')
   }
 
   const safeTitle = title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const pagesHtml = dataUrls
-    .map(
-      (url) =>
-        `<div class="p"><img src="${url}" /></div>`,
-    )
-    .join('');
 
   doc.open();
-  doc.write(`<!doctype html><html><head><title>${safeTitle}</title><style>
-    @page { margin: 8mm; }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { background: #fff; }
-    .p { page-break-after: always; display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; }
-    .p:last-child { page-break-after: auto; }
-    img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
-  </style></head><body>${pagesHtml}</body></html>`);
+  doc.write(
+    `<!doctype html><html><head><title>${safeTitle}</title><style>${css}</style></head><body>${body}</body></html>`,
+  );
   doc.close();
 
-  const trigger = () => {
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } finally {
-      window.setTimeout(() => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 2000);
-    }
-  };
+  const remove = () => iframe.remove();
+  // Phones return from print() at once, so the pages must stay until printing has ended
+  iframe.contentWindow?.addEventListener('afterprint', () => window.setTimeout(remove, 1000));
+  window.setTimeout(remove, 10 * 60_000);
 
-  window.setTimeout(trigger, 350);
+  // Printing before every page is decoded gives blank sheets
+  void Promise.all([...doc.images].map((img) => img.decode().catch(() => undefined))).then(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+  });
 }

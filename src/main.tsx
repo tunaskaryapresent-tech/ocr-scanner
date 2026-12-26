@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { LegalPage, legalKindFromPath } from './components/LegalPage';
 import './index.css';
 
 if (
@@ -15,8 +16,20 @@ if (
   });
 }
 
+// After an update, an open tab may ask for files that no longer exist. Load the new version once;
+// open documents are saved on the device first.
+window.addEventListener('vite:preloadError', () => {
+  const key = 'klikdo_reloaded_at';
+  const last = Number(sessionStorage.getItem(key) || 0);
+  if (!navigator.onLine || Date.now() - last < 60_000) return;
+  sessionStorage.setItem(key, String(Date.now()));
+  window.location.reload();
+});
+
+const legalKind = legalKindFromPath(window.location.pathname);
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {legalKind ? <LegalPage kind={legalKind} /> : <App />}
   </StrictMode>,
 );

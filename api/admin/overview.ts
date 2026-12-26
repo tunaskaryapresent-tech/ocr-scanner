@@ -1,6 +1,7 @@
 import {
   computeEffectivePlan,
   isMidtransProduction,
+  jakartaDay,
   jsonResponse,
   optionsResponse,
   verifyAuthenticatedProfile,
@@ -30,14 +31,14 @@ export async function GET(req: Request): Promise<Response> {
           .from('profiles')
           .select('*')
           .order('created_at', { ascending: false })
-          .limit(500),
+          .limit(1000),
         auth.supabase
           .from('transactions')
           .select(
             'id, order_id, user_id, user_email, plan, amount, status, payment_type, midtrans_transaction_id, paid_at, expires_at, created_at',
           )
           .order('created_at', { ascending: false })
-          .limit(200),
+          .limit(1000),
       ]);
 
     if (profErr) {
@@ -53,17 +54,14 @@ export async function GET(req: Request): Promise<Response> {
     const txList = (transactions || []) as TransactionRow[];
 
     const now = Date.now();
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const todayMs = startOfToday.getTime();
-    const sevenDaysAgoMs = todayMs - 6 * 86400000;
-
-    const nowDate = new Date();
-    const monthPrefix = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
+    const today = jakartaDay(now);
+    const sevenDaysAgo = jakartaDay(now - 6 * 86400000);
+    const monthPrefix = today.slice(0, 7);
 
     let activeProUsers = 0;
     let monthlyProUsers = 0;
     let yearlyProUsers = 0;
+    let windowsProUsers = 0;
     let newUsersToday = 0;
     let newUsers7d = 0;
     let totalExports = 0;
@@ -74,10 +72,11 @@ export async function GET(req: Request): Promise<Response> {
         activeProUsers++;
         if (eff.plan === 'monthly') monthlyProUsers++;
         if (eff.plan === 'yearly') yearlyProUsers++;
+        if (eff.windowsExpiresAtMs) windowsProUsers++;
       }
-      const createdMs = Date.parse(u.created_at);
-      if (createdMs >= todayMs) newUsersToday++;
-      if (createdMs >= sevenDaysAgoMs) newUsers7d++;
+      const createdDay = jakartaDay(u.created_at);
+      if (createdDay === today) newUsersToday++;
+      if (createdDay >= sevenDaysAgo) newUsers7d++;
       totalExports += u.monthly_exports || 0;
     }
 
@@ -90,7 +89,7 @@ export async function GET(req: Request): Promise<Response> {
       if (t.status === 'paid') {
         paidTransactionsCount++;
         totalRevenue += t.amount || 0;
-        const paidKey = (t.paid_at || t.created_at || '').slice(0, 7);
+        const paidKey = jakartaDay(t.paid_at || t.created_at).slice(0, 7);
         if (paidKey === monthPrefix) {
           revenueThisMonth += t.amount || 0;
         }
@@ -102,21 +101,25 @@ export async function GET(req: Request): Promise<Response> {
     // Build 7-day trend series for visual admin chart
     const dailyStats: { date: string; label: string; users: number; revenue: number }[] = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(todayMs - i * 86400000);
-      const iso = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+      const day = now - i * 86400000;
+      const iso = jakartaDay(day);
+      const label = new Date(day).toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        timeZone: 'Asia/Jakarta',
+      });
       dailyStats.push({ date: iso, label, users: 0, revenue: 0 });
     }
     const dayMap = new Map(dailyStats.map((d) => [d.date, d]));
 
     for (const u of userList) {
-      const key = (u.created_at || '').slice(0, 10);
+      const key = jakartaDay(u.created_at);
       const bucket = dayMap.get(key);
       if (bucket) bucket.users++;
     }
     for (const t of txList) {
       if (t.status === 'paid') {
-        const key = (t.paid_at || t.created_at || '').slice(0, 10);
+        const key = jakartaDay(t.paid_at || t.created_at);
         const bucket = dayMap.get(key);
         if (bucket) bucket.revenue += t.amount || 0;
       }
@@ -131,6 +134,7 @@ export async function GET(req: Request): Promise<Response> {
         freeUsers: Math.max(0, userList.length - activeProUsers),
         monthlyProUsers,
         yearlyProUsers,
+        windowsProUsers,
         newUsersToday,
         newUsers7d,
         totalExports,
@@ -151,6 +155,7 @@ export async function GET(req: Request): Promise<Response> {
           plan: eff.plan,
           isPro: eff.isPro,
           proExpiresAt: eff.expiresAtMs,
+          windowsExpiresAt: eff.windowsExpiresAtMs,
           monthlyExports: u.monthly_exports || 0,
           deviceInfo: u.device_info,
           lastSeenAt: u.last_seen_at,

@@ -1,19 +1,20 @@
 import {
-  FULL_QUAD,
   type DocumentQuad,
   type FilterMode,
   type PreprocessOptions,
 } from '../types/ocr';
 import {
   autoCropDocumentCanvas,
-  detectDocumentCorners,
   detectDocumentCornersAsync,
-  detectDocumentCornersFromRgba,
+  downloadNeuralDocumentDetector,
   prewarmNeuralDocumentDetector,
 } from '../engine/autoCrop';
 import { renderRotatedCanvas } from '../engine/perspectiveCorrection';
 import { applyHandwritingEraserToCanvas } from '../engine/handwritingEraser';
-import { applyScannerFilterToCanvas } from '../engine/scannerFilters';
+import { computeHandwritingMap, type HandwritingMap } from '../engine/handwritingMap';
+import { estimatePaperSurface } from '../engine/paperSurface';
+import { applyScannerFilterToCanvas, bestFilterFor } from '../engine/scannerFilters';
+import { downloadTidyModels, isTidied, renderTidyPage, tidyKey } from '../engine/tidyPage';
 
 export { renderRotatedCanvas };
 
@@ -21,17 +22,18 @@ export function prewarmDocumentDetector(): void {
   void prewarmNeuralDocumentDetector();
 }
 
+/** Fetches the files auto crop and the cleaning of pages need, without starting them */
+export function downloadDocumentDetector(): void {
+  downloadNeuralDocumentDetector()
+    .then(downloadTidyModels)
+    .catch(() => undefined);
+}
+
 export async function detectDocumentQuadAsync(
   img: HTMLImageElement,
   rotation: 0 | 90 | 180 | 270 = 0,
-): Promise<{ quad: DocumentQuad; detected: boolean; confidence: number; method: string }> {
-  const res = await detectDocumentCornersAsync(img, rotation);
-  return {
-    quad: res.quad,
-    detected: res.detected,
-    confidence: res.confidence,
-    method: res.method,
-  };
+): Promise<{ quad: DocumentQuad; detected: boolean; confidence: number }> {
+  return detectDocumentCornersAsync(img, rotation);
 }
 
 export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
@@ -44,34 +46,12 @@ export function loadImageFromSource(src: string): Promise<HTMLImageElement> {
   });
 }
 
-export function detectDocumentQuad(
-  img: HTMLImageElement,
-  rotation: 0 | 90 | 180 | 270 = 0,
-): { quad: DocumentQuad; detected: boolean } {
-  const res = detectDocumentCorners(img, rotation);
-  return { quad: res.quad, detected: res.detected };
-}
+type PageShape = Pick<PreprocessOptions, 'rotation' | 'quad' | 'mesh' | 'cover' | 'untidied'>;
 
-export function detectDocumentQuadFromVideo(
-  video: HTMLVideoElement,
-  scratchCanvas: HTMLCanvasElement,
-): { quad: DocumentQuad; detected: boolean } {
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
-  if (!vw || !vh) return { quad: FULL_QUAD, detected: false };
-
-  const scale = Math.min(1, 240 / Math.max(vw, vh));
-  const w = Math.max(40, Math.round(vw * scale));
-  const h = Math.max(40, Math.round(vh * scale));
-  scratchCanvas.width = w;
-  scratchCanvas.height = h;
-  const ctx = scratchCanvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return { quad: FULL_QUAD, detected: false };
-
-  ctx.drawImage(video, 0, 0, w, h);
-  const rgba = ctx.getImageData(0, 0, w, h).data;
-  const res = detectDocumentCornersFromRgba(rgba, w, h);
-  return { quad: res.quad, detected: res.detected };
+/** The page cut out of the photo, flattened and cleaned when needed */
+function cropPage(img: HTMLImageElement, options: PageShape, maxDimension: number): HTMLCanvasElement {
+  if (isTidied(options)) return renderTidyPage(img, options, maxDimension);
+  return autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension).canvas;
 }
 
 /**
@@ -79,11 +59,95 @@ export function detectDocumentQuadFromVideo(
  */
 export function renderWarpedDocumentCanvas(
   img: HTMLImageElement,
-  options: Pick<PreprocessOptions, 'rotation' | 'quad'>,
+  options: PageShape,
   maxDimension = 1080,
 ): HTMLCanvasElement {
-  const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
-  return canvas;
+  return cropPage(img, options, maxDimension);
+}
+
+type EraserState = 'pending' | 'ready' | 'failed';
+
+interface EraserEntry {
+  key: string;
+  state: EraserState;
+  map: HandwritingMap | null;
+  done: Promise<void>;
+}
+
+/** Where the handwriting is on each photo, for the crop and rotation it has now */
+const eraserEntries = new WeakMap<HTMLImageElement, EraserEntry>();
+
+function pageShapeKey(options: PageShape): string {
+  const { rotation, quad } = options;
+  const corners = quad ? quad.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join('|') : 'full';
+  return `${rotation}:${corners}:${tidyKey(options)}`;
+}
+
+function eraserEntry(img: HTMLImageElement, options: PageShape): EraserEntry | null {
+  const entry = eraserEntries.get(img);
+  return entry?.key === pageShapeKey(options) ? entry : null;
+}
+
+/** The page is drawn with its handwriting until this is no longer 'pending' */
+export function eraserStateOf(img: HTMLImageElement, options: PreprocessOptions): EraserState | 'off' {
+  if ((options.eraserMode ?? 'off') === 'off') return 'off';
+  return eraserEntry(img, options)?.state ?? 'pending';
+}
+
+/**
+ * Looks for the handwriting on a page if its eraser is on. Await this before drawing a page that is saved,
+ * shared or read. Without the network (first use while offline) the page falls back to the simpler eraser.
+ */
+export function prepareEraser(img: HTMLImageElement, options: PreprocessOptions): Promise<void> {
+  if ((options.eraserMode ?? 'off') === 'off') return Promise.resolve();
+  const known = eraserEntry(img, options);
+  if (known && known.state !== 'failed') return known.done;
+  const entry: EraserEntry = {
+    key: pageShapeKey(options),
+    state: known?.state ?? 'pending',
+    map: null,
+    done: Promise.resolve(),
+  };
+  entry.done = computeHandwritingMap(renderWarpedDocumentCanvas(img, options, 1800)).then(
+    (map) => {
+      entry.map = map;
+      entry.state = 'ready';
+    },
+    () => {
+      entry.state = 'failed';
+    },
+  );
+  eraserEntries.set(img, entry);
+  return entry.done;
+}
+
+/** Takes the handwriting off a cropped page, as far as prepareEraser has found it */
+export function erasePageHandwriting(
+  canvas: HTMLCanvasElement,
+  img: HTMLImageElement,
+  options: PreprocessOptions,
+): void {
+  const state = eraserStateOf(img, options);
+  if (state === 'off' || state === 'pending') return;
+  applyHandwritingEraserToCanvas(canvas, options.eraserMode ?? 'off', eraserEntry(img, options)?.map ?? null);
+}
+
+/** Below this size text is too small to tell from paper grain, so small pictures are filtered larger first */
+const MIN_FILTER_SIZE = 480;
+/** Thin strokes need more detail than that to be erased cleanly */
+const MIN_ERASER_SIZE = 1000;
+
+function shrinkCanvas(source: HTMLCanvasElement, maxSize: number): HTMLCanvasElement {
+  const scale = Math.min(1, maxSize / Math.max(source.width, source.height));
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(source.width * scale));
+  out.height = Math.max(1, Math.round(source.height * scale));
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return source;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, out.width, out.height);
+  return out;
 }
 
 /**
@@ -94,11 +158,28 @@ export function renderDocumentCanvas(
   options: PreprocessOptions,
   maxDimension = 2400,
 ): HTMLCanvasElement {
-  const { canvas } = autoCropDocumentCanvas(img, options.rotation, options.quad, maxDimension);
-  if (options.eraserMode && options.eraserMode !== 'off') {
-    applyHandwritingEraserToCanvas(canvas, options.eraserMode);
+  const erasing = !['off', 'pending'].includes(eraserStateOf(img, options));
+  const minSize = erasing ? MIN_ERASER_SIZE : options.filter !== 'none' ? MIN_FILTER_SIZE : 0;
+  if (maxDimension < minSize) {
+    return shrinkCanvas(renderDocumentCanvas(img, options, minSize), maxDimension);
   }
+  const canvas = cropPage(img, options, maxDimension);
+  // An uncropped page still carries the rotation used to draw it, which would misplace annotations
+  canvas.getContext('2d')?.resetTransform();
+  erasePageHandwriting(canvas, img, options);
   return applyScannerFilterToCanvas(canvas, options.filter);
+}
+
+/** Picks the filter that suits the cropped page best */
+export function chooseBestFilter(
+  img: HTMLImageElement,
+  options: PageShape,
+): FilterMode {
+  const page = renderWarpedDocumentCanvas(img, options, MIN_FILTER_SIZE);
+  const ctx = page.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return 'ai_clean';
+  const { data, width, height } = ctx.getImageData(0, 0, page.width, page.height);
+  return bestFilterFor(estimatePaperSurface(data, width, height), width, height);
 }
 
 export function createThumbnailDataUrl(sourceCanvas: HTMLCanvasElement, maxSize = 140): string {
@@ -115,40 +196,65 @@ export function createThumbnailDataUrl(sourceCanvas: HTMLCanvasElement, maxSize 
 }
 
 /**
- * Generates real miniature preview thumbnails for all 6 professional scanner filters.
+ * Draws a small preview of every filter. Each one is reported as soon as it is ready, with a pause in
+ * between so that the screen keeps responding on slow phones. Stops once isCancelled returns true.
  */
-export function generateFilterPreviews(
+export async function generateFilterPreviews(
   img: HTMLImageElement,
   options: PreprocessOptions,
-): Record<FilterMode, string> {
+  onReady: (mode: FilterMode, dataUrl: string) => void,
+  isCancelled: () => boolean,
+): Promise<void> {
   const modes: FilterMode[] = ['ai_clean', 'magic', 'color', 'grayscale', 'bw', 'none'];
-  const result = {} as Record<FilterMode, string>;
 
-  // Warp perspective ONCE at 140px and clone for each filter (ultra-fast on mobile Android!)
-  const { canvas: baseWarped } = autoCropDocumentCanvas(img, options.rotation, options.quad, 140);
+  // The perspective is corrected once, then every filter works on a copy
+  const baseWarped = cropPage(img, options, MIN_FILTER_SIZE);
+  const base = baseWarped
+    .getContext('2d', { willReadFrequently: true })
+    ?.getImageData(0, 0, baseWarped.width, baseWarped.height);
+  const surface = base && estimatePaperSurface(base.data, base.width, base.height);
 
   for (const mode of modes) {
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    if (isCancelled()) return;
     try {
       const clone = document.createElement('canvas');
       clone.width = baseWarped.width;
       clone.height = baseWarped.height;
       const cCtx = clone.getContext('2d', { willReadFrequently: true });
-      if (!cCtx) {
-        result[mode] = '';
-        continue;
-      }
+      if (!cCtx) continue;
       cCtx.drawImage(baseWarped, 0, 0);
-      applyScannerFilterToCanvas(clone, mode);
-      result[mode] = clone.toDataURL('image/jpeg', 0.8);
+      applyScannerFilterToCanvas(clone, mode, surface);
+      onReady(mode, shrinkCanvas(clone, 220).toDataURL('image/jpeg', 0.82));
     } catch {
-      result[mode] = '';
+      // A missing preview does not stop the filter itself from working
     }
   }
-  return result;
 }
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+/** Transparent PNG/WebP areas would turn black in JPG and PDF files, so they get a white background. */
+export async function flattenTransparentImage(file: File): Promise<Blob> {
+  if (!/^image\/(png|webp|gif|avif)$/.test(file.type)) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImageFromSource(url);
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+    const flat = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    return flat ?? file;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

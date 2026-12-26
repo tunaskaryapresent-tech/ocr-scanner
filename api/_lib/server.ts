@@ -1,25 +1,49 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { REFERRAL_RULES } from './referral.js';
 
-export type ServerPlanType = 'monthly' | 'yearly';
+export type ServerPlanType = 'monthly' | 'yearly' | 'windows_monthly' | 'windows_yearly';
 
 export const PLAN_CATALOG: Record<
   ServerPlanType,
-  { price: number; days: number; itemId: string; label: string }
+  { price: number; days: number; itemId: string; label: string; orderCode: string }
 > = {
   monthly: {
     price: 9900,
     days: 30,
     itemId: 'klikdo-pro-monthly',
     label: 'KlikDo Pro Bulanan (30 Hari)',
+    orderCode: 'M',
   },
   yearly: {
     price: 99000,
     days: 365,
     itemId: 'klikdo-pro-yearly',
     label: 'KlikDo Pro Tahunan (365 Hari)',
+    orderCode: 'Y',
+  },
+  windows_monthly: {
+    price: 15000,
+    days: 30,
+    itemId: 'klikdo-pro-windows-monthly',
+    label: 'KlikDo Pro Windows Bulanan (30 Hari)',
+    orderCode: 'WM',
+  },
+  windows_yearly: {
+    price: 150000,
+    days: 365,
+    itemId: 'klikdo-pro-windows-yearly',
+    label: 'KlikDo Pro Windows Tahunan (365 Hari)',
+    orderCode: 'WY',
   },
 };
+
+/** Computers per account that may scan from a machine */
+export const MAX_WINDOWS_DEVICES = 2;
+
+export function isServerPlan(value: unknown): value is ServerPlanType {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PLAN_CATALOG, value);
+}
 
 export interface ProfileRow {
   id: string;
@@ -29,6 +53,7 @@ export interface ProfileRow {
   role: 'user' | 'admin';
   plan: 'free' | 'monthly' | 'yearly';
   pro_expires_at: string | null;
+  windows_expires_at: string | null;
   monthly_exports: number;
   export_month: string | null;
   device_info: string | null;
@@ -63,6 +88,14 @@ export const CORS_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
 };
 
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Calendar day "YYYY-MM-DD" in Jakarta; the server itself runs on UTC. */
+export function jakartaDay(time: number | string): string {
+  const ms = typeof time === 'number' ? time : Date.parse(time);
+  return Number.isFinite(ms) ? new Date(ms + WIB_OFFSET_MS).toISOString().slice(0, 10) : '';
+}
+
 export function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -95,6 +128,13 @@ export function getSupabaseAdmin(): SupabaseClient {
   });
 }
 
+/** The Google login client that Supabase also uses. Google Drive backup stays off until both are set. */
+export function getGoogleOAuthClient(): { id: string; secret: string } | null {
+  const id = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const secret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  return id && secret ? { id, secret } : null;
+}
+
 export function getAdminEmailSet(): Set<string> {
   const raw = process.env.ADMIN_EMAILS || '';
   return new Set(
@@ -113,6 +153,10 @@ export function getMidtransBaseUrl(): string {
   return isMidtransProduction()
     ? 'https://api.midtrans.com'
     : 'https://api.sandbox.midtrans.com';
+}
+
+export function isMidtransConfigured(): boolean {
+  return Boolean((process.env.MIDTRANS_SERVER_KEY || '').trim());
 }
 
 export function getMidtransServerKey(): string {
@@ -155,14 +199,33 @@ export function computeEffectivePlan(profile: ProfileRow): {
   isPro: boolean;
   plan: 'free' | 'monthly' | 'yearly';
   expiresAtMs: number | null;
+  windowsExpiresAtMs: number | null;
 } {
   if (profile.plan === 'monthly' || profile.plan === 'yearly') {
     const expMs = profile.pro_expires_at ? Date.parse(profile.pro_expires_at) : NaN;
     if (Number.isFinite(expMs) && expMs > Date.now()) {
-      return { isPro: true, plan: profile.plan, expiresAtMs: expMs };
+      const windowsMs = profile.windows_expires_at ? Date.parse(profile.windows_expires_at) : NaN;
+      return {
+        isPro: true,
+        plan: profile.plan,
+        expiresAtMs: expMs,
+        windowsExpiresAtMs: windowsMs > Date.now() ? windowsMs : null,
+      };
     }
   }
-  return { isPro: false, plan: 'free', expiresAtMs: null };
+  return { isPro: false, plan: 'free', expiresAtMs: null, windowsExpiresAtMs: null };
+}
+
+/** What the app may unlock. Admins can always scan from a machine, to test and help users. */
+export function buildLicense(profile: ProfileRow, isAdmin: boolean) {
+  const effective = computeEffectivePlan(profile);
+  return {
+    isPro: effective.isPro,
+    plan: effective.plan,
+    expiresAt: effective.expiresAtMs,
+    machineScan: isAdmin || effective.windowsExpiresAtMs !== null,
+    windowsExpiresAt: effective.windowsExpiresAtMs,
+  };
 }
 
 export async function verifyAuthenticatedProfile(
@@ -282,15 +345,24 @@ export async function activateUserProPlan(
 
   const days = customDays && customDays > 0 ? customDays : PLAN_CATALOG[plan].days;
   const now = Date.now();
-  const existingExp = current?.pro_expires_at ? Date.parse(current.pro_expires_at) : 0;
-  const baseMs = Number.isFinite(existingExp) && existingExp > now ? existingExp : now;
-  const nextExpiresIso = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+  const extend = (current: string | null | undefined) => {
+    const existingExp = current ? Date.parse(current) : 0;
+    const baseMs = Number.isFinite(existingExp) && existingExp > now ? existingExp : now;
+    return new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+  };
+  // Same rules as settle_paid_transaction in supabase/schema.sql
+  const isWindows = plan === 'windows_monthly' || plan === 'windows_yearly';
+  const isYearly =
+    plan === 'yearly' ||
+    plan === 'windows_yearly' ||
+    (isWindows && current && computeEffectivePlan(current).plan === 'yearly');
 
   const { data: updated, error } = await supabase
     .from('profiles')
     .update({
-      plan,
-      pro_expires_at: nextExpiresIso,
+      plan: isYearly ? 'yearly' : 'monthly',
+      pro_expires_at: extend(current?.pro_expires_at),
+      ...(isWindows ? { windows_expires_at: extend(current?.windows_expires_at) } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq('id', userId)
@@ -315,4 +387,151 @@ export function mapMidtransStatus(
   if (s === 'cancel') return 'cancelled';
   if (s === 'deny' || s === 'failure') return 'failed';
   return 'pending';
+}
+
+export interface MidtransPaymentDetails {
+  paymentType?: string | null;
+  transactionId?: string | null;
+  rawPayload?: unknown;
+}
+
+/**
+ * Marks an order as paid and grants its Pro period in ONE database transaction
+ * (see settle_paid_transaction in supabase/schema.sql). Either both happen or neither,
+ * and repeating the call for an already paid order never adds the period twice. The commission of
+ * the affiliate who invited the payer is recorded in the same step.
+ * Throws when it fails; the order then stays unpaid in our database, so it can be retried.
+ */
+export async function settlePaidTransaction(
+  supabase: SupabaseClient,
+  tx: Pick<TransactionRow, 'order_id' | 'plan'>,
+  details: MidtransPaymentDetails = {},
+): Promise<ProfileRow> {
+  const { data, error } = await supabase
+    .rpc('settle_paid_transaction', {
+      p_order_id: tx.order_id,
+      p_days: PLAN_CATALOG[tx.plan].days,
+      p_payment_type: details.paymentType || null,
+      p_midtrans_transaction_id: details.transactionId || null,
+      p_raw_payload: details.rawPayload ?? null,
+      // Sandbox payments bring in no money, so they earn no commission either
+      p_commission_percent: isMidtransProduction() ? REFERRAL_RULES.commissionPercent : 0,
+      p_commission_first_only: REFERRAL_RULES.commissionFirstPaymentOnly,
+    })
+    .single<ProfileRow>();
+
+  if (error || !data) {
+    throw new Error(
+      `Gagal mengaktifkan Pro untuk order ${tx.order_id}: ${error?.message || 'profil tidak ditemukan'}`,
+    );
+  }
+  return data;
+}
+
+interface MidtransStatusResponse {
+  transaction_status?: string;
+  fraud_status?: string;
+  transaction_id?: string;
+  payment_type?: string;
+}
+
+/**
+ * Asks Midtrans for the current state of a pending order and applies it.
+ * `profile` is set only when the order turned out to be paid.
+ */
+export async function reconcilePendingTransaction(
+  supabase: SupabaseClient,
+  tx: TransactionRow,
+): Promise<{ status: TransactionRow['status']; profile: ProfileRow | null }> {
+  const res = await fetch(
+    `${getMidtransBaseUrl()}/v2/${encodeURIComponent(tx.order_id)}/status`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        Authorization: getMidtransAuthHeader(),
+      },
+      signal: AbortSignal.timeout(5000),
+    },
+  );
+  if (!res.ok) return { status: tx.status, profile: null };
+
+  const mt = (await res.json()) as MidtransStatusResponse;
+  const mapped = mapMidtransStatus(mt.transaction_status, mt.fraud_status);
+
+  if (mapped === 'paid') {
+    const profile = await settlePaidTransaction(supabase, tx, {
+      paymentType: mt.payment_type,
+      transactionId: mt.transaction_id,
+      rawPayload: mt,
+    });
+    return { status: 'paid', profile };
+  }
+
+  if (mapped !== 'pending') {
+    const { error } = await supabase
+      .from('transactions')
+      .update({
+        status: mapped,
+        midtrans_transaction_id: mt.transaction_id || tx.midtrans_transaction_id,
+        raw_payload: mt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', tx.id)
+      .eq('status', 'pending');
+    if (error) throw new Error(error.message);
+  }
+  return { status: mapped, profile: null };
+}
+
+/**
+ * Safety net for payers whose webhook never got through and who closed the QRIS screen:
+ * re-checks their recent pending orders. Never throws, so it cannot block loading the account.
+ */
+export async function recoverPendingPayments(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<ProfileRow | null> {
+  if (!(process.env.MIDTRANS_SERVER_KEY || '').trim()) return null;
+
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const { data: pending, error } = await supabase
+    .from('transactions')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('status', 'pending')
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(5)
+    .returns<TransactionRow[]>();
+  if (error) {
+    console.error('[klikdo-billing] Failed to load pending orders:', error);
+    return null;
+  }
+
+  const results = await Promise.allSettled(
+    (pending || []).map((tx) => reconcilePendingTransaction(supabase, tx)),
+  );
+  let recovered = false;
+  for (const r of results) {
+    if (r.status === 'rejected') {
+      console.error('[klikdo-billing] Failed to recover pending order:', r.reason);
+    } else if (r.value.profile) {
+      recovered = true;
+    }
+  }
+  return recovered ? fetchProfile(supabase, userId) : null;
+}
+
+export async function fetchProfile(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<ProfileRow | null> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle<ProfileRow>();
+  if (error) throw new Error(error.message);
+  return data;
 }

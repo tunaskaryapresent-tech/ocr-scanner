@@ -6,12 +6,67 @@ import {
   Image as ImageIcon,
   Check,
   Trash2,
+  Flashlight,
+  FlashlightOff,
   Focus,
   Zap,
 } from 'lucide-react';
 import { analyzeVideoFrameFocusAndMotion } from '../engine/cameraFocusAnalyzer';
 
-export type CameraCaptureMode = 'document' | 'batch';
+const IS_ANDROID = /android/i.test(navigator.userAgent);
+/** Android gives photos as small as the preview unless asked. Pages are processed at up to 2600 px. */
+const PHOTO_SIZE = { width: 3264, height: 2448 };
+/** Some phones never answer a photo request; the preview frame is used then */
+const PHOTO_TIMEOUT_MS = 6000;
+
+interface PhotoRange {
+  min: number;
+  max: number;
+}
+
+interface PhotoCapabilities {
+  imageWidth?: PhotoRange;
+  imageHeight?: PhotoRange;
+}
+
+interface PhotoTaker {
+  takePhoto: (settings?: { imageWidth: number; imageHeight: number }) => Promise<Blob>;
+  getPhotoCapabilities: () => Promise<PhotoCapabilities>;
+}
+
+function photoTakerFor(track: MediaStreamTrack): PhotoTaker | null {
+  const Ctor = (window as unknown as { ImageCapture?: new (t: MediaStreamTrack) => PhotoTaker })
+    .ImageCapture;
+  try {
+    return Ctor ? new Ctor(track) : null;
+  } catch {
+    return null;
+  }
+}
+
+function photoSettingsFrom({ imageWidth, imageHeight }: PhotoCapabilities) {
+  if (!IS_ANDROID || !imageWidth?.max || !imageHeight?.max) return undefined;
+  const within = (size: number, range: PhotoRange) =>
+    Math.max(range.min, Math.min(range.max, size));
+  return {
+    imageWidth: within(PHOTO_SIZE.width, imageWidth),
+    imageHeight: within(PHOTO_SIZE.height, imageHeight),
+  };
+}
+
+export const NO_CAMERA_ACCESS_TEXT =
+  'Browser ini tidak mendukung akses kamera atau halaman belum menggunakan HTTPS.';
+
+export function cameraErrorText(err: unknown): string {
+  if (!(err instanceof Error && err.name === 'NotAllowedError')) {
+    return 'Tidak dapat membuka kamera. Pastikan kamera tidak sedang digunakan aplikasi lain.';
+  }
+  return window.KlikDoAndroid
+    ? 'Izin kamera ditolak. Buka Pengaturan HP > Aplikasi > KlikDo > Izin, lalu izinkan Kamera.'
+    : 'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser Anda.';
+}
+
+type CameraCaptureMode = 'document' | 'batch';
 
 interface CapturedShot {
   id: string;
@@ -23,9 +78,15 @@ interface CameraModalProps {
   isOpen: boolean;
   initialBatchMode?: boolean;
   onClose: () => void;
-  onCaptureBatch: (files: File[], mode: CameraCaptureMode) => void;
+  onCaptureBatch: (files: File[]) => void;
+  /** Called for every page of a batch as it is added, so it can be cropped while the user keeps shooting */
+  onShotAdded?: (file: File) => void;
+  onShotRemoved?: (file: File) => void;
+  onCapturingChange?: (capturing: boolean) => void;
   onCameraReady?: () => void;
   onPickGallery?: () => void;
+  /** Card mode: the sides still to photograph. The camera asks for them in turn and closes after the last one */
+  cardSides?: string[];
 }
 
 export function CameraModal({
@@ -33,7 +94,11 @@ export function CameraModal({
   initialBatchMode = false,
   onClose,
   onCaptureBatch,
+  onShotAdded,
+  onShotRemoved,
+  onCapturingChange,
   onCameraReady,
+  cardSides,
 }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -44,6 +109,9 @@ export function CameraModal({
   const waitPageTurnRef = useRef(false);
   const cooldownUntilRef = useRef(0);
   const capturingRef = useRef(false);
+  const isOpenRef = useRef(isOpen);
+  const photoTakerRef = useRef<PhotoTaker | null>(null);
+  const photoSettingsRef = useRef<ReturnType<typeof photoSettingsFrom>>(undefined);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [captureMode, setCaptureMode] = useState<CameraCaptureMode>(
@@ -54,6 +122,11 @@ export function CameraModal({
   const [flashActive, setFlashActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
+  /** Null when this camera has no light */
+  const [isTorchOn, setIsTorchOn] = useState<boolean | null>(null);
+  /** Counts restarts of the camera */
+  const [startCount, setStartCount] = useState(0);
   const [autoShutter, setAutoShutter] = useState(false);
   const [autoHint, setAutoHint] = useState<{
     state: 'idle' | 'blurry' | 'moving' | 'locking' | 'waiting_turn';
@@ -63,7 +136,10 @@ export function CameraModal({
 
   const isBatch = captureMode === 'batch';
 
+  useEffect(() => onCapturingChange?.(isCapturing), [isCapturing, onCapturingChange]);
+
   useEffect(() => {
+    isOpenRef.current = isOpen;
     if (isOpen) {
       setCaptureMode(initialBatchMode ? 'batch' : 'document');
       setShowQueue(false);
@@ -85,10 +161,13 @@ export function CameraModal({
     let cancelled = false;
     setError(null);
     setIsReady(false);
+    setIsTorchOn(null);
+    photoTakerRef.current = null;
+    photoSettingsRef.current = undefined;
 
     async function startCamera() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('Browser ini tidak mendukung akses kamera atau halaman belum menggunakan HTTPS.');
+        setError(NO_CAMERA_ACCESS_TEXT);
         return;
       }
 
@@ -117,6 +196,19 @@ export function CameraModal({
         }
 
         streamRef.current = stream;
+        const track = stream.getVideoTracks()[0];
+        const photoTaker = photoTakerFor(track);
+        photoTakerRef.current = photoTaker;
+        photoTaker
+          ?.getPhotoCapabilities()
+          .then((caps) => {
+            if (cancelled) return;
+            photoSettingsRef.current = photoSettingsFrom(caps);
+            const { torch } = track.getCapabilities() as MediaTrackCapabilities & { torch?: boolean };
+            setIsTorchOn(torch ? false : null);
+          })
+          .catch(() => undefined);
+
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(() => {});
@@ -130,11 +222,7 @@ export function CameraModal({
         }
       } catch (err) {
         if (cancelled) return;
-        const msg =
-          err instanceof Error && err.name === 'NotAllowedError'
-            ? 'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser Anda.'
-            : 'Tidak dapat membuka kamera. Pastikan kamera tidak sedang digunakan aplikasi lain.';
-        setError(msg);
+        setError(cameraErrorText(err));
       }
     }
 
@@ -147,24 +235,53 @@ export function CameraModal({
         streamRef.current = null;
       }
     };
-  }, [isOpen, facingMode]);
+  }, [isOpen, facingMode, startCount]);
+
+  // Android ends the camera while the app is in the background, for example during the gallery picker
+  useEffect(() => {
+    if (!isOpen) return;
+    const onVisible = () => {
+      const track = streamRef.current?.getVideoTracks()[0];
+      if (document.visibilityState === 'visible' && track?.readyState === 'ended') {
+        setStartCount((n) => n + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [isOpen]);
+
+  const handleToggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: !isTorchOn } as MediaTrackConstraintSet],
+      });
+      setIsTorchOn(!isTorchOn);
+    } catch {
+      setIsTorchOn(null);
+    }
+  };
 
   const handleCapture = useCallback(async () => {
     const video = videoRef.current;
     if (!video || !isReady || video.videoWidth === 0 || capturingRef.current) return;
     capturingRef.current = true;
+    setIsCapturing(true);
 
     setFlashActive(true);
     window.setTimeout(() => setFlashActive(false), 140);
 
     const finalizeBlob = (blob: Blob | null) => {
       capturingRef.current = false;
-      if (!blob) return;
+      setIsCapturing(false);
+      // The camera was closed while the phone was still saving the photo
+      if (!blob || !isOpenRef.current) return;
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       const file = new File([blob], `KlikDo_${Date.now()}_${stamp}.jpg`, { type: 'image/jpeg' });
 
       if (!isBatch) {
-        onCaptureBatch([file], 'document');
+        onCaptureBatch([file]);
         onClose();
       } else {
         const thumbUrl = URL.createObjectURL(blob);
@@ -176,18 +293,17 @@ export function CameraModal({
             thumbUrl,
           },
         ]);
+        onShotAdded?.(file);
       }
     };
 
-    // Try full-resolution native sensor capture via ImageCapture if supported (crisper on Android Chrome!)
-    const track = streamRef.current?.getVideoTracks()?.[0];
-    const ImageCaptureCtor = (window as unknown as {
-      ImageCapture?: new (t: MediaStreamTrack) => { takePhoto: () => Promise<Blob> };
-    }).ImageCapture;
-    if (track && ImageCaptureCtor) {
+    // A photo from the camera sensor is much sharper than a frame of the preview
+    if (photoTakerRef.current) {
       try {
-        const ic = new ImageCaptureCtor(track);
-        const photoBlob = await ic.takePhoto();
+        const photoBlob = await Promise.race([
+          photoTakerRef.current.takePhoto(photoSettingsRef.current),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), PHOTO_TIMEOUT_MS)),
+        ]);
         if (photoBlob && photoBlob.size > 1024) {
           finalizeBlob(photoBlob);
           return;
@@ -203,12 +319,13 @@ export function CameraModal({
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       capturingRef.current = false;
+      setIsCapturing(false);
       return;
     }
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob(finalizeBlob, 'image/jpeg', 0.94);
-  }, [isBatch, isReady, onCaptureBatch, onClose]);
+  }, [isBatch, isReady, onCaptureBatch, onClose, onShotAdded]);
 
   // Smart Auto-Shutter + Anti-Blur (Laplacian Focus & Motion Stability Engine)
   useEffect(() => {
@@ -243,7 +360,7 @@ export function CameraModal({
         } else {
           setAutoHint({
             state: 'waiting_turn',
-            text: 'Ganti ke halaman berikutnya...',
+            text: cardSides ? 'Balik kartu ke sisi berikutnya...' : 'Ganti ke halaman berikutnya...',
             progress: 0,
           });
           return;
@@ -289,11 +406,28 @@ export function CameraModal({
     }, 175);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, isReady, autoShutter, error, showQueue, isBatch, handleCapture]);
+  }, [isOpen, isReady, autoShutter, error, showQueue, isBatch, cardSides, handleCapture]);
+
+  const handleFinishBatch = () => {
+    if (shots.length === 0) return;
+    const files = shots.map((s) => s.file);
+    shots.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
+    setShots([]);
+    onCaptureBatch(files);
+    onClose();
+  };
+
+  const hasAllCardSides = isOpen && cardSides !== undefined && shots.length >= cardSides.length;
+  useEffect(() => {
+    if (hasAllCardSides) handleFinishBatch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasAllCardSides]);
 
   if (!isOpen) return null;
 
   const handleRemoveShot = (id: string) => {
+    const removed = shots.find((s) => s.id === id);
+    if (removed) onShotRemoved?.(removed.file);
     setShots((prev) => {
       const target = prev.find((s) => s.id === id);
       if (target) URL.revokeObjectURL(target.thumbUrl);
@@ -315,21 +449,14 @@ export function CameraModal({
         thumbUrl: URL.createObjectURL(file),
       }));
       setShots((prev) => [...prev, ...added]);
+      picked.forEach((file) => onShotAdded?.(file));
     } else {
-      onCaptureBatch(picked, picked.length > 1 ? 'batch' : 'document');
+      onCaptureBatch(picked);
       onClose();
     }
   };
 
-  const handleFinishBatch = () => {
-    if (shots.length === 0) return;
-    const files = shots.map((s) => s.file);
-    shots.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
-    setShots([]);
-    onCaptureBatch(files, 'batch');
-    onClose();
-  };
-
+  const cardSide = cardSides?.[shots.length];
   const latestShot = shots[shots.length - 1] || null;
 
   return (
@@ -367,21 +494,35 @@ export function CameraModal({
               ? isBatch
                 ? `Auto-Jepret ON (${shots.length})`
                 : 'Auto-Jepret ON'
-              : isBatch
+              : isBatch && !cardSides
                 ? `Banyak Hal (${shots.length}) • Auto`
                 : 'Auto-Jepret'}
           </span>
         </button>
 
-        <button
-          type="button"
-          className="kd-cam-circle-btn"
-          onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
-          disabled={Boolean(error)}
-          aria-label="Ganti kamera"
-        >
-          <RefreshCw size={18} />
-        </button>
+        <div className="kd-cam-top-right">
+          {isTorchOn !== null && (
+            <button
+              type="button"
+              className={`kd-cam-circle-btn ${isTorchOn ? 'active' : ''}`}
+              onClick={() => void handleToggleTorch()}
+              disabled={isCapturing}
+              aria-label="Lampu"
+              aria-pressed={isTorchOn}
+            >
+              {isTorchOn ? <Flashlight size={18} /> : <FlashlightOff size={18} />}
+            </button>
+          )}
+          <button
+            type="button"
+            className="kd-cam-circle-btn"
+            onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
+            disabled={Boolean(error)}
+            aria-label="Ganti kamera"
+          >
+            <RefreshCw size={18} />
+          </button>
+        </div>
       </div>
 
       {/* Calm, Distraction-Free Camera Viewport (Auto-Crop runs automatically AFTER capture) */}
@@ -393,6 +534,14 @@ export function CameraModal({
             <button
               type="button"
               className="kd-btn kd-btn-primary"
+              onClick={() => setStartCount((n) => n + 1)}
+            >
+              <RefreshCw size={16} />
+              <span>Coba Lagi</span>
+            </button>
+            <button
+              type="button"
+              className="cs-btn cs-btn-secondary"
               onClick={() => galleryInputRef.current?.click()}
             >
               <ImageIcon size={16} />
@@ -410,7 +559,14 @@ export function CameraModal({
               className="kd-cam-video"
             />
 
-            <div className="kd-cam-frame" aria-hidden="true">
+            {cardSide && isReady && !showQueue && (
+              <div className="kd-cam-card-hint" role="status">
+                {shots.length > 0 ? 'Balik kartu, foto sisi ' : 'Foto sisi '}
+                <strong>{cardSide}</strong>
+              </div>
+            )}
+
+            <div className={`kd-cam-frame ${cardSides ? 'idcard' : ''}`} aria-hidden="true">
               <span className="kd-corner tl" />
               <span className="kd-corner tr" />
               <span className="kd-corner bl" />
@@ -516,7 +672,12 @@ export function CameraModal({
 
           <div className="kd-cam-right-tools">
             {isBatch && shots.length > 0 ? (
-              <button type="button" className="kd-batch-done-btn" onClick={handleFinishBatch}>
+              <button
+                type="button"
+                className="kd-batch-done-btn"
+                onClick={handleFinishBatch}
+                disabled={isCapturing}
+              >
                 <Check size={16} />
                 <span>Selesai ({shots.length})</span>
               </button>
@@ -527,26 +688,28 @@ export function CameraModal({
         </div>
 
         {/* Simplified 2-Mode Switcher: Satu Halaman | Banyak Halaman */}
-        <div className="kd-cam-modes" role="tablist" aria-label="Mode pindai">
-          {(
-            [
-              ['document', 'Satu Halaman'],
-              ['batch', 'Banyak Halaman'],
-            ] as [CameraCaptureMode, string][]
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              role="tab"
-              aria-selected={captureMode === mode}
-              className={`kd-cam-mode-btn ${captureMode === mode ? 'active' : ''}`}
-              disabled={shots.length > 0 && mode !== 'batch'}
-              onClick={() => setCaptureMode(mode)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {!cardSides && (
+          <div className="kd-cam-modes" role="tablist" aria-label="Mode pindai">
+            {(
+              [
+                ['document', 'Satu Halaman'],
+                ['batch', 'Banyak Halaman'],
+              ] as [CameraCaptureMode, string][]
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                role="tab"
+                aria-selected={captureMode === mode}
+                className={`kd-cam-mode-btn ${captureMode === mode ? 'active' : ''}`}
+                disabled={shots.length > 0 && mode !== 'batch'}
+                onClick={() => setCaptureMode(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

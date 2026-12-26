@@ -1,18 +1,10 @@
-import { FULL_QUAD, type DocumentQuad } from '../types/ocr';
-import { isValidDocumentQuad, orderCornersClockwise, quadArea } from './documentCornerDetection';
+import type { DocumentQuad, Point2D } from '../types/ocr';
 
-export interface NeuralDetectResult {
-  quad: DocumentQuad;
-  detected: boolean;
-  confidence: number;
-  method: 'neural' | 'neural-shadow' | 'wasm-canny' | 'none';
-}
-
-interface ScanicCorners {
-  topLeft: { x: number; y: number };
-  topRight: { x: number; y: number };
-  bottomRight: { x: number; y: number };
-  bottomLeft: { x: number; y: number };
+export interface NeuralGuess {
+  /** Rough corners in 0..1 coordinates of the photo, accurate to a few percent */
+  quads: DocumentQuad[];
+  /** Probability that there is a document in the photo */
+  score: number;
 }
 
 function getMlAssetBaseUrl(): string {
@@ -22,91 +14,118 @@ function getMlAssetBaseUrl(): string {
   return '/ml-scanner/';
 }
 
-let prewarmPromise: Promise<void> | null = null;
+interface DetectorFiles {
+  scanic: typeof import('scanic');
+  modelBytes: Uint8Array;
+  wasmUrl: string;
+  runtimeUrl: string;
+}
+
+const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+/** Downloads a file completely, trying again when the connection drops or stalls */
+export async function downloadMlFile(name: string): Promise<ArrayBuffer> {
+  for (let attempt = 1; ; attempt++) {
+    const stalled = new AbortController();
+    let timer = 0;
+    // Slow is fine, as long as something keeps coming in
+    const alive = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => stalled.abort(), 30000);
+    };
+    try {
+      alive();
+      const res = await fetch(`${getMlAssetBaseUrl()}${name}`, { signal: stalled.signal });
+      if (!res.ok || !res.body) throw new Error(`${name}: HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const chunks: BlobPart[] = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        alive();
+      }
+      return await new Blob(chunks).arrayBuffer();
+    } catch (err) {
+      if (attempt >= 4 || !navigator.onLine) throw err;
+      await wait(500 * 2 ** attempt);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+let filesPromise: Promise<DetectorFiles> | null = null;
 
 /**
- * Lazily pre-warms the DocCornerNet SimCC neural network (1.88 MB .ort + 1.49 MB custom WASM)
- * in the background so auto-crop runs in ~30ms the instant a photo is captured or imported!
+ * Downloads the network and its runtime (3.4 MB). They are handed over from memory, because the runtime stays
+ * broken until the page is reloaded once it fails to download a file by itself.
  */
+export function downloadNeuralDocumentDetector(): Promise<DetectorFiles> {
+  filesPromise ??= Promise.all([
+    import('scanic'),
+    downloadMlFile('doccornernet_lean.ort'),
+    downloadMlFile('ort-wasm-simd-threaded.wasm'),
+    downloadMlFile('ort-wasm-simd-threaded.mjs'),
+  ])
+    .then(([scanic, model, wasm, runtime]) => ({
+      scanic,
+      modelBytes: new Uint8Array(model),
+      wasmUrl: URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })),
+      runtimeUrl: URL.createObjectURL(new Blob([runtime], { type: 'text/javascript' })),
+    }))
+    .catch((err) => {
+      // The next photo tries again
+      filesPromise = null;
+      throw err;
+    });
+  return filesPromise;
+}
+
+async function runNetwork(canvas: HTMLCanvasElement) {
+  const { scanic, modelBytes, wasmUrl, runtimeUrl } = await downloadNeuralDocumentDetector();
+  return scanic.scanDocument(canvas, {
+    mode: 'detect',
+    detector: 'ml',
+    ml: {
+      modelBytes,
+      // Passed on as is to ONNX Runtime, which also takes one address per file
+      wasmPaths: { wasm: wasmUrl, mjs: runtimeUrl } as unknown as string,
+      numThreads: 1,
+      minScore: 0,
+    },
+  });
+}
+
+let prewarmPromise: Promise<void> | null = null;
+
+/** Starts the network in the background, so that the first photo does not have to wait for it */
 export function prewarmNeuralDocumentDetector(): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
-  if (!prewarmPromise) {
-    prewarmPromise = (async () => {
-      try {
-        const { scanDocument } = await import('scanic');
-        // Tiny 64x64 warmup canvas initializes the ONNX Runtime WASM session once
-        const tiny = document.createElement('canvas');
-        tiny.width = 64;
-        tiny.height = 64;
-        const ctx = tiny.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, 64, 64);
-        }
-        await scanDocument(tiny, {
-          mode: 'detect',
-          detector: 'ml',
-          ml: {
-            assetBaseUrl: getMlAssetBaseUrl(),
-            numThreads: 1,
-            minScore: 0.45,
-          },
-        });
-      } catch {
-        // Silently allow fallback if WASM/ML fails to prewarm
-        prewarmPromise = null;
+  prewarmPromise ??= (async () => {
+    try {
+      const tiny = document.createElement('canvas');
+      tiny.width = 64;
+      tiny.height = 64;
+      const ctx = tiny.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, 64, 64);
       }
-    })();
-  }
+      await runNetwork(tiny);
+    } catch {
+      prewarmPromise = null;
+    }
+  })();
   return prewarmPromise;
 }
 
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
+/** How long a photo waits for the network. After that its edges are searched without it. */
+const NETWORK_WAIT_MS = 10000;
 
-function normalizeAndValidateCorners(
-  corners: ScanicCorners | null | undefined,
-  w: number,
-  h: number,
-): DocumentQuad | null {
-  if (!corners || w <= 0 || h <= 0) return null;
-  const rawPts = [
-    corners.topLeft,
-    corners.topRight,
-    corners.bottomRight,
-    corners.bottomLeft,
-  ];
-  if (rawPts.some((p) => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
-    return null;
-  }
-
-  const normalized = rawPts.map((p) => ({
-    x: clamp01(p.x / w),
-    y: clamp01(p.y / h),
-  }));
-
-  const ordered = orderCornersClockwise(normalized);
-  const area = quadArea(ordered);
-  if (area < 0.045 || area > 0.992) return null;
-  if (!isValidDocumentQuad(ordered)) return null;
-
-  // If the detected quad spans virtually the entire frame with flat margins, treat as full frame cleanly
-  const isNearFull =
-    ordered[0].x <= 0.012 &&
-    ordered[0].y <= 0.012 &&
-    ordered[1].x >= 0.988 &&
-    ordered[1].y <= 0.012 &&
-    ordered[2].x >= 0.988 &&
-    ordered[2].y >= 0.988 &&
-    ordered[3].x <= 0.012 &&
-    ordered[3].y >= 0.988;
-
-  if (isNearFull) {
-    return FULL_QUAD;
-  }
-
-  return ordered;
+async function isNetworkReady(): Promise<boolean> {
+  const giveUp = wait(NETWORK_WAIT_MS).then(() => false);
+  return Promise.race([prewarmNeuralDocumentDetector().then(() => prewarmPromise !== null), giveUp]);
 }
 
 /**
@@ -135,363 +154,135 @@ function buildShadowLiftedCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   return out;
 }
 
-/**
- * Fast separable grayscale morphological closing (max -> min) to erase dark interior text & tables
- * while preserving razor-sharp outer paper boundaries for CamScanner-grade sub-pixel line snapping!
- */
-function buildTextErasedLuminance(src: HTMLCanvasElement, maxDim = 320): {
-  lum: Float32Array;
-  w: number;
-  h: number;
-} {
-  const scale = Math.min(1, maxDim / Math.max(src.width, src.height));
-  const w = Math.max(40, Math.round(src.width * scale));
-  const h = Math.max(40, Math.round(src.height * scale));
-  const tmp = document.createElement('canvas');
-  tmp.width = w;
-  tmp.height = h;
-  const ctx = tmp.getContext('2d', { willReadFrequently: true });
-  const total = w * h;
-  const lum = new Float32Array(total);
-  if (!ctx) return { lum, w, h };
+interface Region {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
 
-  ctx.drawImage(src, 0, 0, w, h);
-  const d = ctx.getImageData(0, 0, w, h).data;
-  for (let p = 0; p < total; p++) {
-    const i = p * 4;
-    lum[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-  }
+const WHOLE_PHOTO: Region = { x0: 0, y0: 0, x1: 1, y1: 1 };
 
-  // Separable 7x7 max-filter (dilate bright paper over dark ink strokes)
-  const rad = 3;
-  const dilatedH = new Float32Array(total);
-  const dilated = new Float32Array(total);
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      let mx = 0;
-      const x0 = Math.max(0, x - rad);
-      const x1 = Math.min(w - 1, x + rad);
-      for (let k = x0; k <= x1; k++) {
-        const v = lum[row + k];
-        if (v > mx) mx = v;
-      }
-      dilatedH[row + x] = mx;
-    }
-  }
-  for (let x = 0; x < w; x++) {
-    for (let y = 0; y < h; y++) {
-      let mx = 0;
-      const y0 = Math.max(0, y - rad);
-      const y1 = Math.min(h - 1, y + rad);
-      for (let k = y0; k <= y1; k++) {
-        const v = dilatedH[k * w + x];
-        if (v > mx) mx = v;
-      }
-      dilated[y * w + x] = mx;
-    }
-  }
+/** Box around the corners, widened by `margin` of its size and kept inside the photo */
+export function regionAround(points: Point2D[], margin: number): Region {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+  const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+  const mx = (x1 - x0) * margin;
+  const my = (y1 - y0) * margin;
+  return {
+    x0: Math.max(0, x0 - mx),
+    y0: Math.max(0, y0 - my),
+    x1: Math.min(1, x1 + mx),
+    y1: Math.min(1, y1 + my),
+  };
+}
 
-  // Separable 7x7 min-filter (erode back to exact paper edge position!)
-  const erodedH = new Float32Array(total);
-  const closed = new Float32Array(total);
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      let mn = 255;
-      const x0 = Math.max(0, x - rad);
-      const x1 = Math.min(w - 1, x + rad);
-      for (let k = x0; k <= x1; k++) {
-        const v = dilated[row + k];
-        if (v < mn) mn = v;
-      }
-      erodedH[row + x] = mn;
-    }
-  }
-  for (let x = 0; x < w; x++) {
-    for (let y = 0; y < h; y++) {
-      let mn = 255;
-      const y0 = Math.max(0, y - rad);
-      const y1 = Math.min(h - 1, y + rad);
-      for (let k = y0; k <= y1; k++) {
-        const v = erodedH[k * w + x];
-        if (v < mn) mn = v;
-      }
-      closed[y * w + x] = mn;
-    }
-  }
+/** Copies part of the photo to a canvas whose long side is `size` */
+export function cutRegion(source: HTMLCanvasElement, region: Region, size: number): HTMLCanvasElement {
+  const sw = (region.x1 - region.x0) * source.width;
+  const sh = (region.y1 - region.y0) * source.height;
+  const scale = size / Math.max(sw, sh, 1);
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(sw * scale));
+  out.height = Math.max(1, Math.round(sh * scale));
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Browser tidak mendukung Canvas 2D.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(
+    source,
+    region.x0 * source.width,
+    region.y0 * source.height,
+    sw,
+    sh,
+    0,
+    0,
+    out.width,
+    out.height,
+  );
+  return out;
+}
 
-  return { lum: closed, w, h };
+async function askNetwork(
+  canvas: HTMLCanvasElement,
+  region: Region,
+): Promise<{ quad: DocumentQuad; score: number } | null> {
+  const res = await runNetwork(canvas);
+  const c = res.corners;
+  if (!c) return null;
+  const quad = [c.topLeft, c.topRight, c.bottomRight, c.bottomLeft].map((p) => ({
+    x: region.x0 + (p.x / canvas.width) * (region.x1 - region.x0),
+    y: region.y0 + (p.y / canvas.height) * (region.y1 - region.y0),
+  })) as DocumentQuad;
+  if (quad.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
+  return { quad, score: res.score ?? 0 };
 }
 
 /**
- * CamScanner Sub-Pixel Edge-Normal Corridor Refinement:
- * Takes the coarse neural quad (±2-3% accuracy at 224x224) and snaps each of the 4 sides onto
- * the exact sub-pixel paper-to-desk luminance boundary inside a tight ±3.2% perpendicular corridor,
- * using median-inlier line fitting so fingers, shadows, or desk clutter NEVER hijack the corners!
+ * Parts of the photo to look at when nothing was found in the whole. A sheet held up to a webcam is small in a
+ * wide, busy picture, and a wide picture is also squeezed when it is made square for the network.
  */
-function refineNeuralQuadToPaperEdges(
-  quad: DocumentQuad,
-  sourceCanvas: HTMLCanvasElement,
-): DocumentQuad {
-  if (quad === FULL_QUAD) return quad;
-
-  const { lum, w, h } = buildTextErasedLuminance(sourceCanvas, 320);
-  const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25;
-  const cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25;
-
-  const sampleLum = (nx: number, ny: number): number => {
-    const px = Math.max(0, Math.min(w - 1, nx * (w - 1)));
-    const py = Math.max(0, Math.min(h - 1, ny * (h - 1)));
-    const x0 = px | 0;
-    const y0 = py | 0;
-    const x1 = Math.min(w - 1, x0 + 1);
-    const y1 = Math.min(h - 1, y0 + 1);
-    const fx = px - x0;
-    const fy = py - y0;
-    const v00 = lum[y0 * w + x0];
-    const v10 = lum[y0 * w + x1];
-    const v01 = lum[y1 * w + x0];
-    const v11 = lum[y1 * w + x1];
-    return (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
-  };
-
-  type LineEq = { nx: number; ny: number; d: number };
-  const refinedLines: LineEq[] = [];
-
-  for (let s = 0; s < 4; s++) {
-    const a = quad[s];
-    const b = quad[(s + 1) % 4];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const len = Math.hypot(dx, dy) || 1;
-    // Outward normal pointing away from document center
-    let nx = -dy / len;
-    let ny = dx / len;
-    if (nx * ((a.x + b.x) * 0.5 - cx) + ny * ((a.y + b.y) * 0.5 - cy) < 0) {
-      nx = -nx;
-      ny = -ny;
-    }
-    const baseLine: LineEq = { nx, ny, d: -(nx * a.x + ny * a.y) };
-
-    // Skip refinement for sides practically touching the image frame border
-    const midX = (a.x + b.x) * 0.5;
-    const midY = (a.y + b.y) * 0.5;
-    if (midX < 0.015 || midX > 0.985 || midY < 0.015 || midY > 0.985) {
-      refinedLines.push(baseLine);
-      continue;
-    }
-
-    // Collect strongest directional edge-normal peak at 22 samples along middle 76% of the side
-    const samples: { t: number; shift: number; strength: number; sign: number }[] = [];
-    const maxStep = 14; // 14 * 0.0022 = ±3.08% corridor
-    const stepSize = 0.0022;
-    const probeDelta = 0.0045;
-
-    for (let k = 0; k < 22; k++) {
-      const t = 0.12 + (k / 21) * 0.76;
-      const bx = a.x + dx * t;
-      const by = a.y + dy * t;
-      let bestAbs = 0;
-      let bestShift = 0;
-      let bestSign = 0;
-
-      for (let st = -maxStep; st <= maxStep; st++) {
-        const sh = st * stepSize;
-        const px = bx + nx * sh;
-        const py = by + ny * sh;
-        if (px < 0.005 || px > 0.995 || py < 0.005 || py > 0.995) continue;
-        // Directional derivative across boundary: inside paper minus outside desk
-        const insideLum = sampleLum(px - nx * probeDelta, py - ny * probeDelta);
-        const outsideLum = sampleLum(px + nx * probeDelta, py + ny * probeDelta);
-        const diff = insideLum - outsideLum;
-        const absDiff = Math.abs(diff) * (1 - Math.abs(st) * 0.012);
-        if (absDiff > bestAbs) {
-          bestAbs = absDiff;
-          bestShift = sh;
-          bestSign = diff >= 0 ? 1 : -1;
-        }
-      }
-
-      if (bestAbs >= 14) {
-        samples.push({ t, shift: bestShift, strength: bestAbs, sign: bestSign });
-      }
-    }
-
-    if (samples.length < 11) {
-      refinedLines.push(baseLine);
-      continue;
-    }
-
-    // Require dominant polarity consistency (paper consistently brighter or darker than desk!)
-    const posCount = samples.filter((p) => p.sign > 0).length;
-    const domSign = posCount >= samples.length * 0.5 ? 1 : -1;
-    const coherent = samples.filter((p) => p.sign === domSign);
-    if (coherent.length < 10) {
-      refinedLines.push(baseLine);
-      continue;
-    }
-
-    // Median shift + inlier filtering (±0.0075 tolerance) to discard finger/clutter outliers
-    const sortedShifts = coherent.map((p) => p.shift).sort((u, v) => u - v);
-    const medShift = sortedShifts[Math.floor(sortedShifts.length / 2)];
-    const inliers = coherent.filter((p) => Math.abs(p.shift - medShift) <= 0.008);
-    if (inliers.length < 9) {
-      refinedLines.push(baseLine);
-      continue;
-    }
-
-    // Weighted linear fit of shift(t) = slope * (t - tMean) + intercept for exact tilt correction!
-    let wSum = 0;
-    let tMean = 0;
-    let sMean = 0;
-    for (const p of inliers) {
-      wSum += p.strength;
-      tMean += p.t * p.strength;
-      sMean += p.shift * p.strength;
-    }
-    tMean /= wSum;
-    sMean /= wSum;
-
-    let num = 0;
-    let den = 0;
-    for (const p of inliers) {
-      const dt = p.t - tMean;
-      num += p.strength * dt * (p.shift - sMean);
-      den += p.strength * dt * dt;
-    }
-    const slope = den > 1e-6 ? Math.max(-0.04, Math.min(0.04, num / den)) : 0;
-
-    // Two endpoints of the refined line at t=0 and t=1
-    const s0 = sMean + slope * (0 - tMean);
-    const s1 = sMean + slope * (1 - tMean);
-    const p0x = a.x + nx * s0;
-    const p0y = a.y + ny * s0;
-    const p1x = b.x + nx * s1;
-    const p1y = b.y + ny * s1;
-
-    const rdx = p1x - p0x;
-    const rdy = p1y - p0y;
-    const rLen = Math.hypot(rdx, rdy) || 1;
-    const rnx = -rdy / rLen;
-    const rny = rdx / rLen;
-    refinedLines.push({ nx: rnx, ny: rny, d: -(rnx * p0x + rny * p0y) });
+function closerLooks(aspect: number): Region[] {
+  const middle = { x0: 0.15, y0: 0.15, x1: 0.85, y1: 0.85 };
+  if (aspect > 1.15) {
+    const span = 1 / aspect;
+    return [0, (1 - span) / 2, 1 - span]
+      .map((x0): Region => ({ x0, y0: 0, x1: x0 + span, y1: 1 }))
+      .concat(middle);
   }
-
-  const intersect = (l1: LineEq, l2: LineEq) => {
-    const det = l1.nx * l2.ny - l2.nx * l1.ny;
-    if (Math.abs(det) < 1e-6) return null;
-    const x = (l1.ny * l2.d - l2.ny * l1.d) / det;
-    const y = (l2.nx * l1.d - l1.nx * l2.d) / det;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    return { x: clamp01(x), y: clamp01(y) };
-  };
-
-  const c0 = intersect(refinedLines[3], refinedLines[0]);
-  const c1 = intersect(refinedLines[0], refinedLines[1]);
-  const c2 = intersect(refinedLines[1], refinedLines[2]);
-  const c3 = intersect(refinedLines[2], refinedLines[3]);
-  if (!c0 || !c1 || !c2 || !c3) return quad;
-
-  const candidate = orderCornersClockwise([c0, c1, c2, c3]);
-  if (!isValidDocumentQuad(candidate)) return quad;
-
-  // Reject if any single corner jumped wildly (>4.8%) from the neural network's global prediction
-  for (let i = 0; i < 4; i++) {
-    if (Math.hypot(candidate[i].x - quad[i].x, candidate[i].y - quad[i].y) > 0.048) {
-      return quad;
-    }
+  if (aspect < 0.87) {
+    return [0, (1 - aspect) / 2, 1 - aspect]
+      .map((y0): Region => ({ x0: 0, y0, x1: 1, y1: y0 + aspect }))
+      .concat(middle);
   }
-
-  return candidate;
+  return [
+    middle,
+    { x0: 0, y0: 0, x1: 0.7, y1: 0.7 },
+    { x0: 0.3, y0: 0, x1: 1, y1: 0.7 },
+    { x0: 0, y0: 0.3, x1: 0.7, y1: 1 },
+    { x0: 0.3, y0: 0.3, x1: 1, y1: 1 },
+  ];
 }
 
-/**
- * CamScanner-Grade 3-Pass Neural Document Corner Detector:
- * 1. DocCornerNet SimCC Deep Neural Network (trained on cluttered desks, white-on-white,
- *    hands/fingers, close-up shots, skew & colored cards) — ~30ms warm inference!
- * 2. Automatic Gamma Shadow-Lifted Neural Retry when heavy shadows obscure paper corners.
- * 3. Scanic Rust/WASM Classical Canny Contour backup if neural confidence is low.
- */
-export async function detectDocumentCornersNeural(
-  sourceCanvas: HTMLCanvasElement,
-): Promise<NeuralDetectResult> {
-  const w = sourceCanvas.width;
-  const h = sourceCanvas.height;
-  if (w < 40 || h < 40) {
-    return { quad: FULL_QUAD, detected: false, confidence: 0, method: 'none' };
-  }
+export const PRESENT = 0.5;
+const POSSIBLE = 0.02;
 
+/**
+ * Asks DocCornerNet whether there is a document and roughly where. The network sees the photo at 224x224,
+ * so it is asked again on the part around its first answer, where the sheet is larger.
+ * Returns null when there is no document in the photo, and 'unavailable' when the network could not be used.
+ */
+export async function locateDocumentNeural(
+  source: HTMLCanvasElement,
+): Promise<NeuralGuess | null | 'unavailable'> {
   try {
-    const { scanDocument } = await import('scanic');
-    const mlOpts = {
-      assetBaseUrl: getMlAssetBaseUrl(),
-      numThreads: 1,
-      modelFetchTimeoutMs: 15000,
-    };
-
-    // Pass 1: Primary DocCornerNet SimCC Neural Inference on raw document canvas
-    const pass1 = await scanDocument(sourceCanvas, {
-      mode: 'detect',
-      detector: 'ml',
-      ml: { ...mlOpts, minScore: 0.45 },
-    });
-
-    if (pass1.success && pass1.corners) {
-      const quad = normalizeAndValidateCorners(pass1.corners, w, h);
-      if (quad) {
-        const refined = refineNeuralQuadToPaperEdges(quad, sourceCanvas);
-        return {
-          quad: refined,
-          detected: refined !== FULL_QUAD,
-          confidence: Math.round((pass1.score ?? 0.9) * 100) / 100,
-          method: 'neural',
-        };
+    if (!(await isNetworkReady())) return 'unavailable';
+    let first = await askNetwork(cutRegion(source, WHOLE_PHOTO, 640), WHOLE_PHOTO);
+    if (!first || first.score < PRESENT) {
+      const lifted = await askNetwork(
+        buildShadowLiftedCanvas(cutRegion(source, WHOLE_PHOTO, 640)),
+        WHOLE_PHOTO,
+      );
+      if (lifted && lifted.score > (first?.score ?? 0)) first = lifted;
+    }
+    if (!first || first.score < PRESENT) {
+      for (const region of closerLooks(source.width / source.height)) {
+        const part = await askNetwork(cutRegion(source, region, 640), region);
+        if (part && part.score > (first?.score ?? 0)) first = part;
       }
     }
+    if (!first || first.score < POSSIBLE) return null;
 
-    // Pass 2: Shadow-lifted Neural Retry (handles heavy diagonal shadows & dim indoor shots)
-    const liftedCanvas = buildShadowLiftedCanvas(sourceCanvas);
-    const pass2 = await scanDocument(liftedCanvas, {
-      mode: 'detect',
-      detector: 'ml',
-      ml: { ...mlOpts, minScore: 0.36 },
-    });
-
-    if (pass2.success && pass2.corners) {
-      const quad = normalizeAndValidateCorners(pass2.corners, w, h);
-      if (quad) {
-        const refined = refineNeuralQuadToPaperEdges(quad, liftedCanvas);
-        return {
-          quad: refined,
-          detected: refined !== FULL_QUAD,
-          confidence: Math.round((pass2.score ?? 0.8) * 100) / 100,
-          method: 'neural-shadow',
-        };
-      }
+    const quads = [first.quad];
+    for (const margin of [0.15, 0.3]) {
+      const region = regionAround(first.quad, margin);
+      const closer = await askNetwork(cutRegion(source, region, 640), region);
+      if (closer && closer.score > PRESENT) quads.push(closer.quad);
     }
-
-    // Pass 3: Scanic Rust/WASM Classical Canny Contour detector on shadow-lifted canvas
-    const pass3 = await scanDocument(liftedCanvas, {
-      mode: 'detect',
-      detector: 'classical',
-      minDetectionConfidence: 0.52,
-    });
-
-    if (pass3.success && pass3.isValid && pass3.corners) {
-      const quad = normalizeAndValidateCorners(pass3.corners, w, h);
-      if (quad) {
-        return {
-          quad,
-          detected: quad !== FULL_QUAD,
-          confidence: Math.round((pass3.confidence ?? 0.72) * 100) / 100,
-          method: 'wasm-canny',
-        };
-      }
-    }
+    return { quads, score: first.score };
   } catch {
-    // Allow graceful fallback to pure-TS classical CV detector
+    return 'unavailable';
   }
-
-  return { quad: FULL_QUAD, detected: false, confidence: 0, method: 'none' };
 }

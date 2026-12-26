@@ -10,13 +10,21 @@ import {
   ScanText,
 } from 'lucide-react';
 import type { ScanHistoryItem, ScannedPage } from '../types/ocr';
+import type { DocumentSummary } from '../utils/documentLibrary';
+import { WhatsAppIcon } from './WhatsAppSendButton';
 
 interface FilesViewProps {
   docTitle: string;
   pages: ScannedPage[];
+  documents: DocumentSummary[];
+  activeDocumentId: string | null;
   history: ScanHistoryItem[];
   onResumeDocument: () => void;
   onClearDocument: () => void;
+  onOpenDocument: (id: string) => void;
+  onDeleteDocument: (id: string) => void;
+  /** Opens the send options of a document; without an id, of the open one */
+  onSendDocument: (id?: string) => void;
   onSelectHistory: (item: ScanHistoryItem) => void;
   onDeleteHistory: (id: string) => void;
   onOpenCamera: () => void;
@@ -27,9 +35,14 @@ type FileFilter = 'all' | 'pdf' | 'image' | 'ocr';
 export function FilesView({
   docTitle,
   pages,
+  documents,
+  activeDocumentId,
   history,
   onResumeDocument,
   onClearDocument,
+  onOpenDocument,
+  onDeleteDocument,
+  onSendDocument,
   onSelectHistory,
   onDeleteHistory,
   onOpenCamera,
@@ -39,7 +52,19 @@ export function FilesView({
   const [query, setQuery] = useState('');
 
   const q = query.trim().toLowerCase();
+  const documentIds = new Set(documents.map((doc) => doc.id));
+  const filteredDocuments = documents.filter((doc) => {
+    if (doc.id === activeDocumentId && pages.length > 0) return false;
+    if (q && !doc.title.toLowerCase().includes(q) && !doc.text.toLowerCase().includes(q)) {
+      return false;
+    }
+    // Every scan can be saved as PDF or JPG, so it belongs to both tabs
+    if (filter === 'ocr') return doc.text.length > 0;
+    return true;
+  });
   const filteredHistory = history.filter((item) => {
+    // The saved document already holds this OCR text
+    if (item.documentId && documentIds.has(item.documentId)) return false;
     const matchesQuery =
       !q || item.fileName.toLowerCase().includes(q) || item.text.toLowerCase().includes(q);
     if (!matchesQuery) return false;
@@ -52,8 +77,11 @@ export function FilesView({
   const activeHasOcr = pages.some((p) => p.ocrText.trim().length > 0);
   const showActiveDoc =
     pages.length > 0 &&
-    (!q || docTitle.toLowerCase().includes(q)) &&
-    (filter === 'all' || filter === 'pdf' || (filter === 'ocr' && activeHasOcr));
+    (!q ||
+      docTitle.toLowerCase().includes(q) ||
+      pages.some((p) => p.ocrText.toLowerCase().includes(q))) &&
+    (filter !== 'ocr' || activeHasOcr);
+  const isLibraryEmpty = pages.length === 0 && documents.length === 0 && history.length === 0;
 
   return (
     <div className="kd-files-view">
@@ -64,7 +92,11 @@ export function FilesView({
           <button
             type="button"
             className="kd-plain-icon-btn"
-            onClick={() => setShowSearch((v) => !v)}
+            onClick={() => {
+              // Closing the search also clears it, so no hidden filter stays active
+              setQuery('');
+              setShowSearch((v) => !v);
+            }}
             aria-label="Cari dokumen"
           >
             {showSearch ? <X size={21} /> : <Search size={21} />}
@@ -125,15 +157,71 @@ export function FilesView({
             </button>
             <button
               type="button"
+              className="kd-row-del kd-row-send"
+              onClick={() => onSendDocument()}
+              aria-label={`Kirim ${docTitle} ke WhatsApp`}
+              title="Kirim ke WhatsApp"
+            >
+              <WhatsAppIcon />
+            </button>
+            <button
+              type="button"
               className="kd-row-del"
               onClick={onClearDocument}
-              aria-label="Hapus sesi dokumen aktif"
+              aria-label="Hapus dokumen aktif"
               title="Hapus"
             >
               <Trash2 size={16} />
             </button>
           </div>
         )}
+
+        {filteredDocuments.map((doc) => (
+          <div key={doc.id} className="kd-file-row">
+            <button
+              type="button"
+              className="kd-file-row-main"
+              onClick={() => onOpenDocument(doc.id)}
+            >
+              {doc.thumbnail ? (
+                <img src={doc.thumbnail} alt="" className="kd-file-thumb-img" />
+              ) : (
+                <span className="kd-file-badge badge-pdf-red">
+                  <FileText size={20} />
+                </span>
+              )}
+              <div className="kd-file-meta">
+                <strong>{doc.title}.pdf</strong>
+                <span>
+                  {doc.pageCount} Halaman •{' '}
+                  {new Date(doc.updatedAt).toLocaleDateString('id-ID', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </span>
+              </div>
+            </button>
+            <button
+              type="button"
+              className="kd-row-del kd-row-send"
+              onClick={() => onSendDocument(doc.id)}
+              aria-label={`Kirim ${doc.title} ke WhatsApp`}
+              title="Kirim ke WhatsApp"
+            >
+              <WhatsAppIcon />
+            </button>
+            <button
+              type="button"
+              className="kd-row-del"
+              onClick={() => onDeleteDocument(doc.id)}
+              aria-label={`Hapus dokumen ${doc.title}`}
+              title="Hapus"
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        ))}
 
         {filteredHistory.map((item) => {
           const isImg = /\.(jpg|jpeg|png|webp)$/i.test(item.fileName);
@@ -176,11 +264,15 @@ export function FilesView({
           );
         })}
 
-        {!showActiveDoc && filteredHistory.length === 0 && (
+        {!showActiveDoc && filteredDocuments.length === 0 && filteredHistory.length === 0 && (
           <div className="kd-empty-files">
             <FolderOpen size={34} />
-            <h3>Belum ada dokumen tersimpan</h3>
-            <p>Ketuk tombol + biru di pojok kanan bawah untuk mulai memindai dokumen Anda.</p>
+            <h3>{isLibraryEmpty ? 'Belum ada dokumen tersimpan' : 'Tidak ada dokumen yang cocok'}</h3>
+            <p>
+              {isLibraryEmpty
+                ? 'Ketuk tombol + biru di pojok kanan bawah untuk mulai memindai dokumen Anda.'
+                : 'Coba kata kunci lain atau buka tab Semua.'}
+            </p>
           </div>
         )}
       </div>

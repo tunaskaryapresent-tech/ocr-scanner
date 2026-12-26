@@ -9,8 +9,10 @@ import {
   CreditCard,
   Crown,
   FileCheck2,
+  Gift,
   Loader2,
   LogOut,
+  Printer,
   RefreshCw,
   Search,
   Settings2,
@@ -31,10 +33,13 @@ import {
 import {
   PAYMENT_CONFIG,
   formatIndonesianDate,
+  formatOrderLabel,
   formatPlanLabel,
   formatRupiah,
+  type OrderPlanType,
 } from '../utils/licenseManager';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
+import { AdminAffiliatePanel } from './AdminAffiliatePanel';
 import { BrandLogo } from './BrandLogo';
 import { GoogleLogoSvg } from './UpgradeProModal';
 
@@ -47,7 +52,7 @@ interface AdminPortalViewProps {
   onNotify: (msg: string) => void;
 }
 
-type AdminTab = 'overview' | 'users' | 'transactions' | 'system';
+type AdminTab = 'overview' | 'users' | 'transactions' | 'affiliate' | 'system';
 type UserFilter = 'all' | 'pro' | 'free' | 'admin';
 type TxFilter = 'all' | 'paid' | 'pending' | 'other';
 
@@ -138,7 +143,7 @@ export function AdminPortalView({
     user: AdminUserItem,
     payload: {
       action: 'set_plan' | 'set_role';
-      plan?: 'free' | 'monthly' | 'yearly';
+      plan?: 'free' | OrderPlanType;
       role?: 'user' | 'admin';
     },
   ) => {
@@ -316,6 +321,7 @@ export function AdminPortalView({
             ['overview', 'Ringkasan', BarChart3],
             ['users', `Pengguna (${data?.stats.totalUsers ?? 0})`, Users],
             ['transactions', `Transaksi (${data?.transactions.length ?? 0})`, CreditCard],
+            ['affiliate', 'Affiliate', Gift],
             ['system', 'Midtrans & Sistem', Settings2],
           ] as [AdminTab, string, typeof BarChart3][]
         ).map(([id, label, Icon]) => (
@@ -367,7 +373,8 @@ export function AdminPortalView({
                     </div>
                     <strong>{data.stats.activeProUsers.toLocaleString('id-ID')}</strong>
                     <small>
-                      Bulanan: {data.stats.monthlyProUsers} • Tahunan: {data.stats.yearlyProUsers} ({proRate}%)
+                      Bulanan: {data.stats.monthlyProUsers} • Tahunan: {data.stats.yearlyProUsers} • Windows:{' '}
+                      {data.stats.windowsProUsers} ({proRate}%)
                     </small>
                   </div>
 
@@ -474,7 +481,7 @@ export function AdminPortalView({
                           <div>
                             <strong>{t.userEmail}</strong>
                             <span>
-                              {t.orderId} • {t.plan === 'yearly' ? 'Tahunan' : 'Bulanan'} •{' '}
+                              {t.orderId} • {formatOrderLabel(t.plan)} •{' '}
                               {formatShortDateTime(t.paidAt || t.createdAt)}
                             </span>
                           </div>
@@ -563,7 +570,7 @@ export function AdminPortalView({
                           </div>
 
                           <span className={`kd-plan-status-pill ${u.isPro ? 'pro' : 'free'}`}>
-                            {u.isPro ? formatPlanLabel(u.plan) : 'Gratis'}
+                            {u.isPro ? formatPlanLabel(u) : 'Gratis'}
                           </span>
                         </div>
 
@@ -577,6 +584,11 @@ export function AdminPortalView({
                           {u.isPro && u.proExpiresAt && (
                             <span>
                               <ShieldCheck size={12} /> Aktif s/d: {formatIndonesianDate(u.proExpiresAt)}
+                            </span>
+                          )}
+                          {u.windowsExpiresAt && (
+                            <span>
+                              <Printer size={12} /> Scan mesin s/d: {formatIndonesianDate(u.windowsExpiresAt)}
                             </span>
                           )}
                           {u.deviceInfo && <span>Perangkat: {u.deviceInfo}</span>}
@@ -602,6 +614,16 @@ export function AdminPortalView({
                             }
                           >
                             +365h Tahunan
+                          </button>
+                          <button
+                            type="button"
+                            className="kd-admin-act-btn pro"
+                            disabled={busyUserId === u.id}
+                            onClick={() =>
+                              void handleUserAction(u, { action: 'set_plan', plan: 'windows_monthly' })
+                            }
+                          >
+                            +30h Windows
                           </button>
                           {u.isPro && (
                             <button
@@ -682,7 +704,7 @@ export function AdminPortalView({
                             <strong>{t.userEmail}</strong>
                             <span>
                               {t.orderId} • QRIS •{' '}
-                              {t.plan === 'yearly' ? 'Pro Tahunan (365h)' : 'Pro Bulanan (30h)'} •{' '}
+                              {formatOrderLabel(t.plan)} •{' '}
                               {formatShortDateTime(t.paidAt || t.createdAt)}
                             </span>
                           </div>
@@ -703,6 +725,8 @@ export function AdminPortalView({
                 </div>
               </div>
             )}
+
+            {tab === 'affiliate' && <AdminAffiliatePanel onNotify={onNotify} />}
 
             {tab === 'system' && (
               <div className="kd-admin-section">
@@ -739,7 +763,9 @@ export function AdminPortalView({
                         <strong>Tarif KlikDo Pro Aktif</strong>
                         <span>
                           Bulanan {formatRupiah(PAYMENT_CONFIG.monthlyPrice)} (30 hari) • Tahunan{' '}
-                          {formatRupiah(PAYMENT_CONFIG.yearlyPrice)} (365 hari)
+                          {formatRupiah(PAYMENT_CONFIG.yearlyPrice)} (365 hari) • Pro Windows{' '}
+                          {formatRupiah(PAYMENT_CONFIG.windowsMonthlyPrice)} /{' '}
+                          {formatRupiah(PAYMENT_CONFIG.windowsYearlyPrice)}
                         </span>
                       </div>
                     </div>

@@ -1,6 +1,9 @@
-import { loadImageFromSource, renderDocumentCanvas } from './documentScanner';
+import type { PDFPageProxy } from 'pdfjs-dist';
+import { FULL_QUAD } from '../types/ocr';
+import { flattenTransparentImage, loadImageFromSource, renderDocumentCanvas } from './documentScanner';
 import { saveDownloadedBlob } from './fileDownload';
 import { encryptPdfBytes } from './pdfEncryptor';
+import { loadEditablePdf, openPdfForReading } from './pdfFile';
 
 function triggerDownload(blob: Blob, filename: string): void {
   saveDownloadedBlob(blob, filename);
@@ -35,6 +38,7 @@ export function parsePageRangeExpression(expr: string, totalPages: number): numb
   const result: number[] = [];
   const seen = new Set<number>();
   const tokens = expr
+    .replace(/\s*[-\u2013]\s*/g, '-')
     .split(/[,;\s]+/)
     .map((t) => t.trim())
     .filter(Boolean);
@@ -42,9 +46,13 @@ export function parsePageRangeExpression(expr: string, totalPages: number): numb
   for (const token of tokens) {
     if (token.includes('-')) {
       const [aRaw, bRaw] = token.split('-');
-      const a = Math.max(1, Math.min(totalPages, parseInt(aRaw, 10)));
-      const b = Math.max(1, Math.min(totalPages, parseInt(bRaw, 10)));
-      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      const from = parseInt(aRaw, 10);
+      const to = parseInt(bRaw, 10);
+      if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
+      // "7-9" of a 5-page file selects nothing, not page 5
+      if (Math.min(from, to) > totalPages || Math.max(from, to) < 1) continue;
+      const a = Math.max(1, Math.min(totalPages, from));
+      const b = Math.max(1, Math.min(totalPages, to));
       const step = a <= b ? 1 : -1;
       for (let p = a; step > 0 ? p <= b : p >= b; p += step) {
         const idx = p - 1;
@@ -85,8 +93,7 @@ export async function mergePdfFiles(
   merged.setCreator('KlikDo');
 
   for (const file of files) {
-    const bytes = await file.arrayBuffer();
-    const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const src = await loadEditablePdf(file);
     const copied = await merged.copyPages(src, src.getPageIndices());
     copied.forEach((p) => merged.addPage(p));
   }
@@ -107,8 +114,7 @@ export async function splitPdfPages(
   outputName: string,
 ): Promise<{ byteLength: number; pageCount: number }> {
   const { PDFDocument } = await import('pdf-lib');
-  const bytes = await file.arrayBuffer();
-  const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const src = await loadEditablePdf(file);
   const total = src.getPageCount();
   const indices = parsePageRangeExpression(rangeExpr, total);
 
@@ -137,11 +143,13 @@ export async function organizePdfPages(
   options: { rotateDeg: 0 | 90 | 180 | 270; removeExpr: string; outputName: string },
 ): Promise<{ byteLength: number; pageCount: number }> {
   const { PDFDocument, degrees } = await import('pdf-lib');
-  const bytes = await file.arrayBuffer();
-  const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const src = await loadEditablePdf(file);
   const total = src.getPageCount();
 
   const removeSet = new Set(parsePageRangeExpression(options.removeExpr, total));
+  if (options.removeExpr.trim() && removeSet.size === 0) {
+    throw new Error(`Halaman yang dihapus tidak ada. Dokumen memiliki ${total} halaman (contoh: 2, 4).`);
+  }
   const keepIndices = src.getPageIndices().filter((i) => !removeSet.has(i));
   if (keepIndices.length === 0) {
     throw new Error('Minimal 1 halaman harus tersisa pada dokumen PDF.');
@@ -170,26 +178,40 @@ export async function organizePdfPages(
 
 export type CompressPreset = 'light' | 'medium' | 'high' | 'target200' | 'target500' | 'target1000';
 
+const TARGET_BYTES: Partial<Record<CompressPreset, number>> = {
+  target200: 198 * 1024,
+  target500: 495 * 1024,
+  target1000: 990 * 1024,
+};
+
+/** Rewrites the PDF without touching its content; null when the file cannot be rewritten. */
+async function repackPdf(file: File): Promise<Uint8Array | null> {
+  try {
+    const doc = await loadEditablePdf(file);
+    return await doc.save({ useObjectStreams: true });
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Compresses any uploaded PDF by re-rendering pages cleanly at controlled DPI & JPEG quality.
- * Supports target file-size caps (<200KB, <500KB, <1MB) ideal for CPNS, PPPK & job portals!
+ * Compresses a PDF by re-rendering pages at a controlled DPI & JPEG quality, for file-size caps
+ * such as <200KB on CPNS, PPPK & job portals. Text PDFs are often smaller than their pictures, so
+ * the original content is kept whenever that gives the smaller file or already meets the cap.
  */
 export async function compressPdfFile(
   file: File,
   level: CompressPreset,
   onProgress: (pct: number) => void,
   outputName?: string,
-): Promise<{ originalBytes: number; compressedBytes: number; pageCount: number }> {
-  const [{ PDFDocument }, pdfjsLib, workerMod] = await Promise.all([
-    import('pdf-lib'),
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ]);
-
-  pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
-
-  const buf = await file.arrayBuffer();
-  const srcPdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+): Promise<{
+  originalBytes: number;
+  compressedBytes: number;
+  pageCount: number;
+  reachedTarget: boolean;
+}> {
+  const { PDFDocument } = await import('pdf-lib');
+  const srcPdf = await openPdfForReading(file);
   const total = srcPdf.numPages;
 
   const renderWithSettings = async (
@@ -209,7 +231,7 @@ export async function compressPdfFile(
       canvas.width = Math.max(1, Math.round(vp.width));
       canvas.height = Math.max(1, Math.round(vp.height));
       const ctx = canvas.getContext('2d');
-      if (!ctx) continue;
+      if (!ctx) throw new Error('Perangkat tidak dapat menggambar halaman PDF.');
 
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -230,24 +252,25 @@ export async function compressPdfFile(
     return outPdf.save({ useObjectStreams: true });
   };
 
-  let outBytes: Uint8Array;
-  const targetMap: Record<string, number> = {
-    target200: 198 * 1024,
-    target500: 495 * 1024,
-    target1000: 990 * 1024,
-  };
+  const original = new Uint8Array(await file.arrayBuffer());
+  const repacked = await repackPdf(file);
+  const smaller = (a: Uint8Array, b: Uint8Array) => (b.byteLength < a.byteLength ? b : a);
+  let outBytes = repacked ? smaller(original, repacked) : original;
 
-  if (level in targetMap) {
-    const limitBytes = targetMap[level];
+  const limit = TARGET_BYTES[level];
+  if (limit) {
     const attempts: [number, number][] = [
       [1.3, 0.65],
       [1.05, 0.48],
       [0.85, 0.36],
       [0.7, 0.26],
+      [0.58, 0.18],
+      [0.46, 0.12],
     ];
-    outBytes = await renderWithSettings(attempts[0][0], attempts[0][1], 5, 22);
-    for (let a = 1; a < attempts.length && outBytes.byteLength > limitBytes; a++) {
-      outBytes = await renderWithSettings(attempts[a][0], attempts[a][1], 5 + a * 22, 22);
+    const span = 90 / attempts.length;
+    for (let a = 0; a < attempts.length && outBytes.byteLength > limit; a++) {
+      const attempt = await renderWithSettings(...attempts[a], 5 + a * span, span);
+      outBytes = smaller(outBytes, attempt);
     }
   } else {
     const preset =
@@ -256,16 +279,21 @@ export async function compressPdfFile(
         : level === 'medium'
           ? { scale: 1.45, quality: 0.7 }
           : { scale: 1.85, quality: 0.85 };
-    outBytes = await renderWithSettings(preset.scale, preset.quality, 5, 90);
+    outBytes = smaller(outBytes, await renderWithSettings(preset.scale, preset.quality, 5, 90));
   }
 
   onProgress(98);
   const customBase = (outputName || '').trim().replace(/\.pdf$/i, '');
   const safeName = `${customBase || `${file.name.replace(/\.pdf$/i, '')}_kompres`}.pdf`;
-  triggerDownload(new Blob([outBytes.buffer as ArrayBuffer], { type: 'application/pdf' }), safeName);
+  triggerDownload(new Blob([outBytes as BlobPart], { type: 'application/pdf' }), safeName);
   onProgress(100);
 
-  return { originalBytes: file.size, compressedBytes: outBytes.byteLength, pageCount: total };
+  return {
+    originalBytes: file.size,
+    compressedBytes: outBytes.byteLength,
+    pageCount: total,
+    reachedTarget: !limit || outBytes.byteLength <= limit,
+  };
 }
 
 /**
@@ -276,6 +304,7 @@ export async function protectPdfWithPassword(
   password: string,
   outputName?: string,
 ): Promise<number> {
+  await loadEditablePdf(file);
   const buf = new Uint8Array(await file.arrayBuffer());
   const encrypted = await encryptPdfBytes(buf, password);
   const customBase = (outputName || '').trim().replace(/\.pdf$/i, '');
@@ -287,6 +316,68 @@ export async function protectPdfWithPassword(
   return encrypted.byteLength;
 }
 
+async function renderPageToJpeg(page: PDFPageProxy, scale: number): Promise<Uint8Array> {
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Perangkat tidak dapat menggambar halaman PDF.');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+  return canvasToJpegBytes(canvas, 0.92);
+}
+
+/** 300 dpi, the usual setting of a scanner */
+const SCAN_SCALE = 300 / 72;
+const MAX_SCAN_SIDE = 3600;
+
+/** Turns a scanned PDF back into page pictures, so that it can be edited like any other scan */
+export async function pdfToPageImages(
+  file: File,
+  onPage?: (page: number, total: number) => void,
+): Promise<File[]> {
+  const pdf = await openPdfForReading(file);
+  const baseName = file.name.replace(/\.pdf$/i, '');
+  const images: File[] = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    onPage?.(i, pdf.numPages);
+    const page = await pdf.getPage(i);
+    const { width, height } = page.getViewport({ scale: 1 });
+    const jpeg = await renderPageToJpeg(page, Math.min(SCAN_SCALE, MAX_SCAN_SIDE / Math.max(width, height)));
+    images.push(new File([jpeg.buffer as ArrayBuffer], `${baseName}_${i}.jpg`, { type: 'image/jpeg' }));
+  }
+  return images;
+}
+
+/** Replaces every PDF among the files by pictures of its pages. One unreadable PDF does not stop the others. */
+export async function expandPdfFiles(
+  files: File[],
+  onFailed: (file: File) => void,
+  onPage?: (file: File, page: number, total: number) => void,
+): Promise<File[]> {
+  const pages: File[] = [];
+  for (const file of files) {
+    if (!isPdf(file)) {
+      pages.push(file);
+      continue;
+    }
+    try {
+      pages.push(...(await pdfToPageImages(file, (page, total) => onPage?.(file, page, total))));
+    } catch (err) {
+      console.error('[klikdo-pdf] PDF failed:', err);
+      onFailed(file);
+    }
+  }
+  return pages;
+}
+
+export function isPdf(file: File): boolean {
+  return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+}
+
 /**
  * Renders every page of a PDF file to high-clarity JPG images and downloads them.
  */
@@ -295,32 +386,13 @@ export async function convertPdfToJpgImages(
   onProgress: (pct: number) => void,
   outputName?: string,
 ): Promise<number> {
-  const [pdfjsLib, workerMod] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ]);
-  pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
-
-  const buf = await file.arrayBuffer();
-  const srcPdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+  const srcPdf = await openPdfForReading(file);
   const total = srcPdf.numPages;
   const baseName = (outputName || '').trim().replace(/\.(pdf|jpg|jpeg)$/i, '') || file.name.replace(/\.pdf$/i, '');
 
   for (let i = 1; i <= total; i++) {
     onProgress(Math.round(((i - 1) / total) * 95) + 3);
-    const page = await srcPdf.getPage(i);
-    const vp = page.getViewport({ scale: 2.0 });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(vp.width);
-    canvas.height = Math.round(vp.height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) continue;
-
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
-
-    const jpgBytes = await canvasToJpegBytes(canvas, 0.92);
+    const jpgBytes = await renderPageToJpeg(await srcPdf.getPage(i), 2.0);
     const suffix = total > 1 ? `_hal-${i}` : '';
     triggerDownload(
       new Blob([jpgBytes.buffer as ArrayBuffer], { type: 'image/jpeg' }),
@@ -351,7 +423,7 @@ export async function convertImagesToPdf(
 
   for (let idx = 0; idx < files.length; idx++) {
     onProgress(Math.round((idx / files.length) * 90) + 5);
-    const url = URL.createObjectURL(files[idx]);
+    const url = URL.createObjectURL(await flattenTransparentImage(files[idx]));
     try {
       const img = await loadImageFromSource(url);
       const canvas = renderDocumentCanvas(
@@ -361,7 +433,7 @@ export async function convertImagesToPdf(
           contrast: 0,
           sharpness: 30,
           rotation: 0,
-          quad: null,
+          quad: FULL_QUAD,
         },
         1900,
       );
@@ -441,9 +513,8 @@ export async function addWatermarkToPdf(
   watermarkText: string,
   options: { opacity?: number; color?: WatermarkColor; position?: WatermarkPosition; outputName?: string } = {},
 ): Promise<void> {
-  const { PDFDocument, StandardFonts, degrees, rgb } = await import('pdf-lib');
-  const buf = await file.arrayBuffer();
-  const pdfDoc = await PDFDocument.load(buf, { ignoreEncryption: true });
+  const { StandardFonts, degrees, rgb } = await import('pdf-lib');
+  const pdfDoc = await loadEditablePdf(file);
   const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const safeText = sanitizeWinAnsi(watermarkText.trim() || 'DOKUMEN VERIFIKASI');
   const opacity = options.opacity ?? 0.24;
@@ -456,45 +527,58 @@ export async function addWatermarkToPdf(
         : rgb(0.1, 0.35, 0.85);
 
   for (const page of pdfDoc.getPages()) {
-    const { width, height } = page.getSize();
-    if (position === 'footer') {
-      const size = 10;
-      const textW = font.widthOfTextAtSize(safeText, size);
+    const box = page.getCropBox();
+    const turn = ((page.getRotation().angle % 360) + 360) % 360;
+    const isSideways = turn === 90 || turn === 270;
+    // Page size as the reader sees it
+    const width = isSideways ? box.height : box.width;
+    const height = isSideways ? box.width : box.height;
+
+    /** Draws the text centered on a point of the visible page, whatever the page rotation is */
+    const drawCentered = (
+      centerX: number,
+      centerY: number,
+      maxSize: number,
+      angle: number,
+      textOpacity: number,
+    ) => {
+      const rad = (angle * Math.PI) / 180;
+      const unitWidth = font.widthOfTextAtSize(safeText, 1);
+      // Long text shrinks, so it never runs off the page
+      const size = Math.min(
+        maxSize,
+        (width * 0.9) / (unitWidth * Math.cos(rad) + Math.sin(rad)),
+      );
+      const half = (unitWidth * size) / 2;
+      const vx = centerX - half * Math.cos(rad) + size * 0.35 * Math.sin(rad);
+      const vy = centerY - half * Math.sin(rad) - size * 0.35 * Math.cos(rad);
+      const [x, y] =
+        turn === 90
+          ? [box.width - vy, vx]
+          : turn === 180
+            ? [box.width - vx, box.height - vy]
+            : turn === 270
+              ? [vy, box.height - vx]
+              : [vx, vy];
       page.drawText(safeText, {
-        x: Math.max(20, (width - textW) * 0.5),
-        y: 18,
+        x: box.x + x,
+        y: box.y + y,
         size,
         font,
         color,
-        opacity: Math.min(0.9, opacity + 0.35),
+        opacity: textOpacity,
+        rotate: degrees(angle + turn),
       });
+    };
+
+    if (position === 'footer') {
+      drawCentered(width / 2, 22, 10, 0, Math.min(0.9, opacity + 0.35));
     } else if (position === 'center') {
-      const fontSize = Math.max(18, Math.min(38, Math.round(width / 16)));
-      const textW = font.widthOfTextAtSize(safeText, fontSize);
-      page.drawText(safeText, {
-        x: Math.max(24, (width - textW * 0.82) * 0.5),
-        y: height * 0.46,
-        size: fontSize,
-        font,
-        color,
-        opacity,
-        rotate: degrees(32),
-      });
+      const size = Math.max(18, Math.min(38, Math.round(width / 16)));
+      drawCentered(width / 2, height / 2, size, 32, opacity);
     } else {
-      const fontSize = Math.max(16, Math.min(34, Math.round(width / 18)));
-      const textW = font.widthOfTextAtSize(safeText, fontSize);
-      const yPositions = [height * 0.22, height * 0.5, height * 0.78];
-      for (const yPos of yPositions) {
-        page.drawText(safeText, {
-          x: Math.max(24, (width - textW * 0.78) * 0.5),
-          y: yPos,
-          size: fontSize,
-          font,
-          color,
-          opacity,
-          rotate: degrees(32),
-        });
-      }
+      const size = Math.max(16, Math.min(34, Math.round(width / 18)));
+      for (const y of [0.22, 0.5, 0.78]) drawCentered(width / 2, height * y, size, 32, opacity);
     }
   }
 

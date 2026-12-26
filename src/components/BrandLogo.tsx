@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 interface BrandLogoProps {
   size?: number;
   variant?: 'card' | 'ghost';
@@ -7,6 +9,9 @@ interface BrandLogoProps {
  * Official KlikDo Typography Wordmark Logo (bold "KlikDo" lettering inside modern rounded emblem).
  */
 export function BrandLogo({ size = 44, variant = 'card' }: BrandLogoProps) {
+  // Unique per logo: a shared id resolves to the first logo on the page, which is hidden on phones
+  const gradientId = `kdLogoGrad${useId().replace(/:/g, '')}`;
+
   if (variant === 'ghost') {
     return (
       <svg
@@ -71,13 +76,13 @@ export function BrandLogo({ size = 44, variant = 'card' }: BrandLogoProps) {
       className="kd-logo-svg"
     >
       <defs>
-        <linearGradient id="kdLogoGrad" x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+        <linearGradient id={gradientId} x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#3B96FF" />
           <stop offset="55%" stopColor="#1967FF" />
           <stop offset="100%" stopColor="#0E44D9" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" rx="16" fill="url(#kdLogoGrad)" />
+      <rect width="64" height="64" rx="16" fill={`url(#${gradientId})`} />
       <rect
         x="1.5"
         y="1.5"

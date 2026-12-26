@@ -77,7 +77,14 @@ jobs:
             if (!xml.includes("android.permission.CAMERA")) {
               xml = xml.replace(
                 "<application",
-                "    <uses-permission android:name=\"android.permission.CAMERA\" />\n    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n    <uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />\n\n    <application"
+                "    <uses-permission android:name=\"android.permission.CAMERA\" />\n    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n    <uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\" android:maxSdkVersion=\"28\" />\n    <uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />\n\n    <application"
+              );
+            }
+            // Since Android 11 an app sees another app only if it is listed here
+            if (!xml.includes("com.whatsapp")) {
+              xml = xml.replace(
+                "<application",
+                "    <queries>\n        <package android:name=\"com.whatsapp\" />\n        <package android:name=\"com.whatsapp.w4b\" />\n    </queries>\n\n    <application"
               );
             }
             if (!xml.includes("com.klikdo.scanner")) {
@@ -103,13 +110,6 @@ jobs:
             const fs = require("fs");
             const p = process.argv[1];
             let g = fs.readFileSync(p, "utf8");
-            if (!g.includes("play-services-mlkit-document-scanner")) {
-              g = g.replace(
-                "dependencies {",
-                "dependencies {\n    implementation \"com.google.android.gms:play-services-mlkit-document-scanner:16.0.0\""
-              );
-              fs.writeFileSync(p, g);
-            }
             if (!g.includes("com.google.mlkit:text-recognition")) {
               g = g.replace(
                 "dependencies {",
@@ -129,17 +129,11 @@ jobs:
           package com.klikdo.scanner;
 
           import android.Manifest;
-          import androidx.activity.result.ActivityResultLauncher;
-          import androidx.activity.result.IntentSenderRequest;
-          import androidx.activity.result.contract.ActivityResultContracts;
-          import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions;
-          import com.google.mlkit.vision.documentscanner.GmsDocumentScanning;
-          import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult;
-          import java.io.ByteArrayOutputStream;
-          import java.io.InputStream;
+          import androidx.activity.OnBackPressedCallback;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
           import android.app.PendingIntent;
+          import android.content.ClipData;
           import android.content.ContentValues;
           import android.content.Intent;
           import android.content.pm.PackageManager;
@@ -149,7 +143,14 @@ jobs:
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.CancellationSignal;
           import android.os.Environment;
+          import android.os.ParcelFileDescriptor;
+          import android.print.PageRange;
+          import android.print.PrintAttributes;
+          import android.print.PrintDocumentAdapter;
+          import android.print.PrintDocumentInfo;
+          import android.print.PrintManager;
           import android.provider.MediaStore;
           import android.util.Base64;
           import android.webkit.JavascriptInterface;
@@ -179,21 +180,12 @@ jobs:
               private static final int PERM_REQ_CODE = 1001;
               private static final String NOTIF_CHANNEL_ID = "klikdo_alerts";
               private TextRecognizer mlKitRecognizer;
-              private ActivityResultLauncher<IntentSenderRequest> scanLauncher;
+              private String pendingAuthUrl = "";
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   mlKitRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-                  scanLauncher = registerForActivityResult(
-                          new ActivityResultContracts.StartIntentSenderForResult(),
-                          res -> {
-                              GmsDocumentScanningResult scan =
-                                      GmsDocumentScanningResult.fromActivityResultIntent(res.getData());
-                              if (res.getResultCode() != RESULT_OK || scan == null || scan.getPages() == null) return;
-                              new Thread(() -> sendPages(scan.getPages())).start();
-                          });
-
                   List<String> needed = new ArrayList<>();
                   if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                           != PackageManager.PERMISSION_GRANTED) {
@@ -203,6 +195,12 @@ jobs:
                           ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                                   != PackageManager.PERMISSION_GRANTED) {
                       needed.add(Manifest.permission.POST_NOTIFICATIONS);
+                  }
+                  // Android 9 and older need this to save into Downloads
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                          ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                                  != PackageManager.PERMISSION_GRANTED) {
+                      needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
                   }
                   if (!needed.isEmpty()) {
                       ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), PERM_REQ_CODE);
@@ -222,7 +220,17 @@ jobs:
                   // and Gallery / File Picker (<input type="file">) work seamlessly on Android!
                   WebView webView = getBridge().getWebView();
                   webView.addJavascriptInterface(new KlikDoFileBridge(), "KlikDoAndroid");
-                  dispatchAuthIntent(getIntent());
+                  // The page is not loaded yet, so it asks for this link itself when it is ready
+                  if (savedInstanceState == null) pendingAuthUrl = authUrlFrom(getIntent());
+
+                  // Back closes the open sheet or screen first, and never throws away the app
+                  getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                          if (webView.canGoBack()) webView.goBack();
+                          else moveTaskToBack(true);
+                      }
+                  });
               }
 
               @Override
@@ -232,13 +240,51 @@ jobs:
                   dispatchAuthIntent(intent);
               }
 
+              private String authUrlFrom(Intent intent) {
+                  Uri data = intent != null ? intent.getData() : null;
+                  return data != null && "com.klikdo.scanner".equals(data.getScheme()) ? data.toString() : "";
+              }
+
               private void dispatchAuthIntent(Intent intent) {
-                  if (intent == null) return;
-                  Uri data = intent.getData();
-                  if (data != null && "com.klikdo.scanner".equals(data.getScheme())) {
-                      String escaped = JSONObject.quote(data.toString());
-                      emit("window.dispatchEvent(new CustomEvent('klikdo-auth-callback', { detail: " + escaped + " }))");
+                  String url = authUrlFrom(intent);
+                  if (!url.isEmpty()) {
+                      emit("window.dispatchEvent(new CustomEvent('klikdo-auth-callback', { detail: "
+                              + JSONObject.quote(url) + " }))");
                   }
+              }
+
+              private void showError(String message) {
+                  runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
+              }
+
+              /** Hands a finished PDF to Android's print screen. */
+              private PrintDocumentAdapter pdfPrintAdapter(byte[] pdf, String title) {
+                  return new PrintDocumentAdapter() {
+                      @Override
+                      public void onLayout(PrintAttributes oldAttributes, PrintAttributes newAttributes,
+                              CancellationSignal signal, LayoutResultCallback callback, Bundle extras) {
+                          if (signal.isCanceled()) {
+                              callback.onLayoutCancelled();
+                              return;
+                          }
+                          callback.onLayoutFinished(
+                                  new PrintDocumentInfo.Builder(title + ".pdf")
+                                          .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                                          .build(),
+                                  oldAttributes == null);
+                      }
+
+                      @Override
+                      public void onWrite(PageRange[] pages, ParcelFileDescriptor destination,
+                              CancellationSignal signal, WriteResultCallback callback) {
+                          try (OutputStream out = new FileOutputStream(destination.getFileDescriptor())) {
+                              out.write(pdf);
+                              callback.onWriteFinished(new PageRange[] { PageRange.ALL_PAGES });
+                          } catch (Exception e) {
+                              callback.onWriteFailed(e.getMessage());
+                          }
+                      }
+                  };
               }
 
               private int pendingIntentFlags() {
@@ -312,24 +358,6 @@ jobs:
                   runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
               }
 
-              private void sendPages(List<GmsDocumentScanningResult.Page> pages) {
-                  try {
-                      emit("window.__klikdoPages=[]");
-                      for (GmsDocumentScanningResult.Page page : pages) {
-                          try (InputStream in = getContentResolver().openInputStream(page.getImageUri());
-                               ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                              byte[] buf = new byte[16384];
-                              int n;
-                              while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                              emit("window.__klikdoPages.push('" + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP) + "')");
-                          }
-                      }
-                      emit("window.dispatchEvent(new Event('klikdo-scan'))");
-                  } catch (Exception e) {
-                      emit("window.dispatchEvent(new Event('klikdo-scan-failed'))");
-                  }
-              }
-
               @Override
               public void onDestroy() {
                   if (mlKitRecognizer != null) {
@@ -353,26 +381,95 @@ jobs:
                   }
 
                   @JavascriptInterface
-                  public void scanDocument() {
-                      scanDocumentWithLimit(1);
+                  public synchronized String consumeAuthCallback() {
+                      String url = pendingAuthUrl;
+                      pendingAuthUrl = "";
+                      return url;
+                  }
+
+                  /** Stores the file where other apps may read it, and prepares sending it. */
+                  private Intent buildSendIntent(String base64, String fileName, String mimeType) throws Exception {
+                      File dir = new File(getCacheDir(), "shared");
+                      if (!dir.exists()) dir.mkdirs();
+                      File[] old = dir.listFiles();
+                      // Keeps the last day: the receiving app may still be reading a file shared just now
+                      if (old != null) {
+                          for (File f : old) {
+                              if (System.currentTimeMillis() - f.lastModified() > 86400000L) f.delete();
+                          }
+                      }
+                      File file = new File(dir, fileName);
+                      try (FileOutputStream out = new FileOutputStream(file)) {
+                          out.write(Base64.decode(base64, Base64.DEFAULT));
+                      }
+                      Uri uri = FileProvider.getUriForFile(
+                              MainActivity.this, getPackageName() + ".fileprovider", file);
+                      Intent send = new Intent(Intent.ACTION_SEND);
+                      send.setType(resolveMimeType(fileName, mimeType));
+                      send.putExtra(Intent.EXTRA_STREAM, uri);
+                      send.setClipData(ClipData.newRawUri(fileName, uri));
+                      send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      return send;
+                  }
+
+                  private void startShare(Intent intent) {
+                      runOnUiThread(() -> {
+                          try {
+                              startActivity(intent);
+                          } catch (Exception e) {
+                              showError("Gagal membagikan file: " + e.getMessage());
+                          }
+                      });
                   }
 
                   @JavascriptInterface
-                  public void scanDocumentWithLimit(int pageLimit) {
-                      final int clamped = Math.max(1, Math.min(20, pageLimit));
+                  public void shareBase64File(String base64, String fileName, String mimeType) {
+                      try {
+                          Intent send = buildSendIntent(base64, fileName, mimeType);
+                          startShare(Intent.createChooser(send, "Bagikan dokumen"));
+                      } catch (Exception e) {
+                          showError("Gagal membagikan file: " + e.getMessage());
+                      }
+                  }
+
+                  /** Opens WhatsApp with the file. False if it is not installed: all apps are offered then. */
+                  @JavascriptInterface
+                  public boolean shareToWhatsApp(String base64, String fileName, String mimeType) {
+                      try {
+                          Intent send = buildSendIntent(base64, fileName, mimeType);
+                          List<Intent> installed = new ArrayList<>();
+                          for (String app : new String[] {"com.whatsapp", "com.whatsapp.w4b"}) {
+                              Intent target = new Intent(send).setPackage(app);
+                              if (target.resolveActivity(getPackageManager()) != null) installed.add(target);
+                          }
+                          if (installed.isEmpty()) {
+                              startShare(Intent.createChooser(send, "Bagikan dokumen"));
+                              return false;
+                          }
+                          if (installed.size() == 1) {
+                              startShare(installed.get(0));
+                              return true;
+                          }
+                          // Both WhatsApp and WhatsApp Business: the user picks one
+                          Intent chooser = Intent.createChooser(installed.get(0), "Kirim lewat");
+                          chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] {installed.get(1)});
+                          startShare(chooser);
+                      } catch (Exception e) {
+                          showError("Gagal membagikan file: " + e.getMessage());
+                      }
+                      return true;
+                  }
+
+                  @JavascriptInterface
+                  public void printBase64Pdf(String base64, String title) {
+                      byte[] pdf = Base64.decode(base64, Base64.DEFAULT);
                       runOnUiThread(() -> {
-                          GmsDocumentScannerOptions options = new GmsDocumentScannerOptions.Builder()
-                                  .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-                                  .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-                                  .setGalleryImportAllowed(true)
-                                  .setPageLimit(clamped)
-                                  .build();
-                          GmsDocumentScanning.getClient(options)
-                                  .getStartScanIntent(MainActivity.this)
-                                  .addOnSuccessListener(sender ->
-                                          scanLauncher.launch(new IntentSenderRequest.Builder(sender).build()))
-                                  .addOnFailureListener(e ->
-                                          emit("window.dispatchEvent(new Event('klikdo-scan-failed'))"));
+                          try {
+                              PrintManager manager = (PrintManager) getSystemService(PRINT_SERVICE);
+                              manager.print(title, pdfPrintAdapter(pdf, title), null);
+                          } catch (Exception e) {
+                              showError("Gagal mencetak: " + e.getMessage());
+                          }
                       });
                   }
 

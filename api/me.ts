@@ -1,7 +1,10 @@
 import {
-  computeEffectivePlan,
+  buildLicense,
+  getGoogleOAuthClient,
+  jakartaDay,
   jsonResponse,
   optionsResponse,
+  recoverPendingPayments,
   verifyAuthenticatedProfile,
 } from './_lib/server.js';
 
@@ -16,7 +19,10 @@ export async function GET(req: Request): Promise<Response> {
     const auth = await verifyAuthenticatedProfile(req, deviceHint);
     if (auth instanceof Response) return auth;
 
-    const effective = computeEffectivePlan(auth.profile);
+    const recovered = await recoverPendingPayments(auth.supabase, auth.profile.id).catch((err) => {
+      console.error('[api/me] Payment recovery error:', err);
+      return null;
+    });
     return jsonResponse({
       user: {
         id: auth.profile.id,
@@ -26,15 +32,12 @@ export async function GET(req: Request): Promise<Response> {
         role: auth.isAdmin ? 'admin' : auth.profile.role,
         isAdmin: auth.isAdmin,
       },
-      license: {
-        isPro: effective.isPro,
-        plan: effective.plan,
-        expiresAt: effective.expiresAtMs,
-      },
+      license: buildLicense(recovered || auth.profile, auth.isAdmin),
       usage: {
         monthlyExports: auth.profile.monthly_exports || 0,
         exportMonth: auth.profile.export_month,
       },
+      driveBackupReady: getGoogleOAuthClient() !== null,
     });
   } catch (err) {
     console.error('[api/me] GET error:', err);
@@ -54,7 +57,7 @@ export async function POST(req: Request): Promise<Response> {
 
     if (body.action === 'track_export') {
       const now = new Date();
-      const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const monthKey = jakartaDay(now.getTime()).slice(0, 7);
       const sameMonth = auth.profile.export_month === monthKey;
       const nextCount = (sameMonth ? auth.profile.monthly_exports : 0) + 1;
 

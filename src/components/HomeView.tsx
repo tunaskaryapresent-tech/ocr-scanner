@@ -3,31 +3,54 @@ import type { DragEvent } from 'react';
 import {
   ChevronRight,
   FileSpreadsheet,
+  FileText,
+  Gift,
   History,
   Image as ImageIcon,
   Layers,
   Menu,
+  Printer,
+  QrCode,
+  ScanQrCode,
   ShieldCheck,
   Type,
   Zap,
+  MonitorSmartphone,
 } from 'lucide-react';
 import type { ScannedPage } from '../types/ocr';
+import type { DocumentSummary } from '../utils/documentLibrary';
 import type { LicenseStatus, MonthlyUsage } from '../utils/licenseManager';
+import type { InfoBannerId } from '../utils/banners';
+import { COMMISSION_PERCENT } from '../utils/referral';
 import { BrandLogo } from './BrandLogo';
+import { InfoBanner } from './InfoBanner';
+
+const RECENT_COUNT = 3;
 
 interface HomeViewProps {
   docTitle: string;
   pages: ScannedPage[];
   historyCount: number;
+  /** Saved documents, newest first, without the open one */
+  recentDocuments: DocumentSummary[];
   license: LicenseStatus;
   usage: MonthlyUsage;
   onOpenCamera: (batchMode: boolean) => void;
   onAddFiles: (files: FileList | File[]) => void;
   onOpenOcrFromHome: (files?: FileList | File[]) => void;
   onOpenPdfConverter: () => void;
+  /** Missing on phones, which cannot reach a scanner */
+  onOpenMachineScan?: () => void;
+  onOpenQrScanner: () => void;
+  onOpenQrMaker: () => void;
   onOpenFilesTab: () => void;
+  onOpenDocument: (id: string) => void;
   onOpenUpgradeModal: () => void;
   onOpenSettingsTab: () => void;
+  onOpenInvite: () => void;
+  onOpenInfoBanner: (id: InfoBannerId) => void;
+  canInstallWindowsApp: boolean;
+  onOpenDeviceLink: () => void;
   onResumeDocument: () => void;
 }
 
@@ -35,15 +58,24 @@ export function HomeView({
   docTitle,
   pages,
   historyCount,
+  recentDocuments,
   license,
   usage,
   onOpenCamera,
   onAddFiles,
   onOpenOcrFromHome,
   onOpenPdfConverter,
+  onOpenMachineScan,
+  onOpenQrScanner,
+  onOpenQrMaker,
   onOpenFilesTab,
+  onOpenDocument,
   onOpenUpgradeModal,
   onOpenSettingsTab,
+  onOpenInvite,
+  onOpenInfoBanner,
+  canInstallWindowsApp,
+  onOpenDeviceLink,
   onResumeDocument,
 }: HomeViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -51,6 +83,17 @@ export function HomeView({
   const [isDragging, setIsDragging] = useState(false);
 
   const isPro = license.isPro;
+
+  const quotaChip = (
+    <button
+      type="button"
+      className={`kd-quota-chip ${isPro ? 'pro' : usage.isExceeded ? 'warn' : ''}`}
+      onClick={onOpenUpgradeModal}
+    >
+      {isPro ? <ShieldCheck size={13} /> : null}
+      <span>{isPro ? 'Pro Aktif' : `Gratis ${usage.count}/${usage.limit}`}</span>
+    </button>
+  );
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -95,7 +138,7 @@ export function HomeView({
         }}
       />
 
-      {/* Clean Mobile Header — Modern KlikDo Logo + Sleek Status Pill (No Crown!) */}
+      {/* Clean mobile header: menu, quota and plan pill, no logo */}
       <div className="kd-mobile-top">
         <button
           type="button"
@@ -106,35 +149,25 @@ export function HomeView({
           <Menu size={23} />
         </button>
 
-        <div className="kd-wordmark-mini">
-          <BrandLogo size={32} />
+        <div className="kd-mobile-top-plan">
+          {quotaChip}
+          {!isPro && (
+            <button type="button" className="kd-header-plan-pill" onClick={onOpenUpgradeModal}>
+              <Zap size={13} />
+              <span>Pro</span>
+            </button>
+          )}
         </div>
-
-        <button
-          type="button"
-          className={`kd-header-plan-pill ${isPro ? 'pro' : ''}`}
-          onClick={onOpenUpgradeModal}
-        >
-          {isPro ? <ShieldCheck size={13} /> : <Zap size={13} />}
-          <span>{isPro ? 'PRO' : 'Pro'}</span>
-        </button>
       </div>
 
-      {/* Greeting + Clean Quota Counter */}
+      {/* Greeting, with the quota beside it where the mobile header is hidden */}
       <div className="kd-greeting-row">
         <div className="kd-greeting">
           <h2>Halo!</h2>
           <p>Siap memindai dokumen hari ini?</p>
         </div>
 
-        <button
-          type="button"
-          className={`kd-quota-chip ${isPro ? 'pro' : usage.isExceeded ? 'warn' : ''}`}
-          onClick={onOpenUpgradeModal}
-        >
-          {isPro ? <ShieldCheck size={13} /> : null}
-          <span>{isPro ? 'Pro Aktif' : `Gratis ${usage.count}/${usage.limit}`}</span>
-        </button>
+        {quotaChip}
       </div>
 
       {/* Signature Vivid Royal-Blue Hero Scan Card */}
@@ -146,7 +179,7 @@ export function HomeView({
           tabIndex={0}
           onKeyDown={(e) => e.key === 'Enter' && onOpenCamera(false)}
         >
-          <BrandLogo size={72} variant="ghost" />
+          <BrandLogo size={50} variant="ghost" />
         </div>
 
         <button
@@ -192,7 +225,24 @@ export function HomeView({
         </button>
       )}
 
-      {/* 2x2 Feature Tile Grid */}
+      <InfoBanner canInstallWindowsApp={canInstallWindowsApp} onOpen={onOpenInfoBanner} />
+
+      {onOpenMachineScan && (
+        <button type="button" className="kd-invite-bar" onClick={onOpenMachineScan}>
+          <span className="kd-f-icon icon-blue">
+            <Printer size={19} />
+          </span>
+          <div>
+            <strong>
+              Scan dari Mesin{!license.machineScan && <em className="kd-pro-pill">PRO WINDOWS</em>}
+            </strong>
+            <span>Fujitsu, Epson, Canon, HP, Brother, dan lainnya</span>
+          </div>
+          <ChevronRight size={18} />
+        </button>
+      )}
+
+      {/* Feature Tile Grid */}
       <section className="kd-feature-grid" aria-label="Fitur utama KlikDo">
         <button
           type="button"
@@ -203,7 +253,7 @@ export function HomeView({
           }}
         >
           <span className="kd-f-icon icon-blue">
-            <Type size={21} />
+            <Type size={19} />
           </span>
           <div className="kd-f-text">
             <strong>OCR</strong>
@@ -214,7 +264,7 @@ export function HomeView({
         <button type="button" className="kd-feature-card" onClick={onOpenPdfConverter}>
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-red">
-            <FileSpreadsheet size={21} />
+            <FileSpreadsheet size={19} />
           </span>
           <div className="kd-f-text">
             <strong>PDF Office</strong>
@@ -228,7 +278,7 @@ export function HomeView({
           onClick={() => fileInputRef.current?.click()}
         >
           <span className="kd-f-icon icon-purple">
-            <ImageIcon size={21} />
+            <ImageIcon size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Galeri</strong>
@@ -238,14 +288,96 @@ export function HomeView({
 
         <button type="button" className="kd-feature-card" onClick={onOpenFilesTab}>
           <span className="kd-f-icon icon-mint">
-            <History size={21} />
+            <History size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Riwayat</strong>
             <span>{historyCount > 0 ? `${historyCount} Dokumen` : 'Dokumen'}</span>
           </div>
         </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenQrScanner}>
+          <span className="kd-f-icon icon-blue">
+            <ScanQrCode size={19} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Pindai QR</strong>
+            <span>Kamera & Galeri</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenQrMaker}>
+          <span className="kd-f-icon icon-teal">
+            <QrCode size={19} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Buat QR</strong>
+            <span>Tautan & WiFi</span>
+          </div>
+        </button>
       </section>
+
+      {recentDocuments.length > 0 && (
+        <section className="kd-home-recent" aria-label="Dokumen terakhir">
+          <div className="kd-home-section-head">
+            <h3>Dokumen terakhir</h3>
+            <button type="button" onClick={onOpenFilesTab}>
+              Lihat semua
+            </button>
+          </div>
+          {recentDocuments.slice(0, RECENT_COUNT).map((doc) => (
+            <button
+              key={doc.id}
+              type="button"
+              className="kd-home-doc"
+              onClick={() => onOpenDocument(doc.id)}
+            >
+              {doc.thumbnail ? (
+                <img src={doc.thumbnail} alt="" className="kd-file-thumb-img" />
+              ) : (
+                <span className="kd-file-badge badge-pdf-red">
+                  <FileText size={20} />
+                </span>
+              )}
+              <span className="kd-file-meta">
+                <strong>{doc.title}</strong>
+                <span>
+                  {doc.pageCount} Halaman •{' '}
+                  {new Date(doc.updatedAt).toLocaleDateString('id-ID', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </span>
+              </span>
+              <ChevronRight size={18} />
+            </button>
+          ))}
+        </section>
+      )}
+
+      <div className="kd-home-links">
+        <button type="button" className="kd-invite-bar" onClick={onOpenDeviceLink}>
+          <span className="kd-f-icon icon-teal">
+            <MonitorSmartphone size={19} />
+          </span>
+          <div>
+            <strong>Kirim ke Perangkat</strong>
+            <span>Kirim file antara HP dan komputer dengan akun yang sama</span>
+          </div>
+          <ChevronRight size={18} />
+        </button>
+        <button type="button" className="kd-invite-bar" onClick={onOpenInvite}>
+          <span className="kd-f-icon icon-blue">
+            <Gift size={19} />
+          </span>
+          <div>
+            <strong>Affiliate KlikDo</strong>
+            <span>Ajak teman, dapat komisi {COMMISSION_PERCENT}% dari langganannya</span>
+          </div>
+          <ChevronRight size={18} />
+        </button>
+      </div>
 
       {isDragging && (
         <div className="kd-drop-overlay" aria-hidden="true">
