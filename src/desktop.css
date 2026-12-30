@@ -555,6 +555,11 @@
   font-style: normal;
 }
 
+.kw-table .kw-col-folder {
+  width: 150px;
+  overflow-wrap: anywhere;
+}
+
 .kw-table .kw-col-pages {
   width: 84px;
   text-align: right;
@@ -571,7 +576,7 @@
 }
 
 .kw-table .kw-col-actions {
-  width: 92px;
+  width: 122px;
   white-space: nowrap;
   text-align: right;
 }
@@ -621,6 +626,10 @@
   padding: 0.15rem;
   border: none;
   background: transparent;
+}
+
+.kw-folders:not(:empty) {
+  margin-bottom: 0.9rem;
 }
 
 /* Scan screen */

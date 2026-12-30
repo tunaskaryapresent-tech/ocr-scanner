@@ -142,13 +142,18 @@ async function findLines(canvas: HTMLCanvasElement): Promise<FoundPage> {
 }
 
 /** Reads strips on all workers, longest first so that they finish together. */
-async function readStrips(strips: Strip[], onRead?: (share: number) => void): Promise<StripText[]> {
+async function readStrips(
+  strips: Strip[],
+  onRead?: (share: number) => void,
+  isStopped?: () => boolean,
+): Promise<StripText[]> {
   const results: StripText[] = new Array(strips.length);
   const queue = strips.map((_, i) => i).sort((a, b) => strips[b].width - strips[a].width);
   let done = 0;
   await Promise.all(
     getPool().map(async (worker) => {
       for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+        if (isStopped?.()) throw new DOMException('Scan dibatalkan', 'AbortError');
         results[i] = await worker.ask<StripText>({ type: 'read', strip: strips[i] });
         onRead?.(++done / strips.length);
       }
@@ -192,6 +197,63 @@ async function findTurn(lines: FoundLine[], timeLimit: number): Promise<QuarterT
  */
 const repairWord = (text: string) => text.replace(/^JI(?=\.|$)/, 'Jl').replace(/^×$/, 'x');
 
+/** Finds the lines of a page and turns it upright. */
+async function findUprightLines(source: HTMLCanvasElement, timeLimit: number, onFound?: () => void) {
+  const page = await findLines(source);
+  onFound?.();
+  // The network is loaded first, so that loading does not count as reading
+  await Promise.all(getPool().map((worker) => worker.ask({ type: 'load', model: 'reader' })));
+  const angle = await findTurn(page.lines, timeLimit);
+  if (angle === 0) return { canvas: source, page, angle };
+  const canvas = rotateCanvasByQuarterTurns(source, angle);
+  return { canvas, page: await findLines(canvas), angle };
+}
+
+function stopWhenIdle(): void {
+  window.clearTimeout(idleTimer);
+  idleTimer = window.setTimeout(stopTextReader, IDLE_MS);
+}
+
+/** Lines read to tell what a page is: titles and fields stand at the top, totals at the bottom */
+const PREVIEW_TOP = 28;
+const PREVIEW_BOTTOM = 8;
+
+/**
+ * Reads only the top and the bottom of a page, which is much quicker than all of it. Every piece of text
+ * is one item, as when a row has a label on the left and its value further to the right.
+ */
+export async function readPreview(
+  source: HTMLCanvasElement,
+  timeLimit: number,
+  isStopped: () => boolean,
+): Promise<LayoutWord[]> {
+  try {
+    const { page } = await findUprightLines(source, timeLimit);
+    const byHeight = page.lines
+      .filter(({ line }) => !line.isVertical)
+      .sort((a, b) => a.line.curve[0] - b.line.curve[0]);
+    const wanted = byHeight.filter(
+      (_, i) => i < PREVIEW_TOP || i >= byHeight.length - PREVIEW_BOTTOM,
+    );
+    const texts = await readStrips(wanted.map((l) => l.strip), undefined, isStopped);
+    return wanted.flatMap(({ line, strip }, i) => {
+      if (texts[i].score < MIN_LINE_SCORE) return [];
+      const words = placeWords(line, strip, texts[i], page.scaleX, page.scaleY);
+      if (words.length === 0) return [];
+      return {
+        text: words.map((w) => repairWord(w.text)).join(' '),
+        x0: Math.min(...words.map((w) => w.x0)),
+        y0: Math.min(...words.map((w) => w.y0)),
+        x1: Math.max(...words.map((w) => w.x1)),
+        y1: Math.max(...words.map((w) => w.y1)),
+        confidence: Math.round(texts[i].score * 100),
+      };
+    });
+  } finally {
+    stopWhenIdle();
+  }
+}
+
 /**
  * Reads all text on a page with PP-OCRv6 on the device. One small network finds the lines, each line is
  * pulled straight along its own curve, and a second network reads the lines, several at a time.
@@ -203,16 +265,7 @@ export async function readPage(
   timeLimit = Infinity,
 ): Promise<PageReading> {
   try {
-    let canvas = source;
-    let page = await findLines(canvas);
-    onProgress(0.2);
-    // The network is loaded first, so that loading does not count as reading
-    await Promise.all(getPool().map((worker) => worker.ask({ type: 'load', model: 'reader' })));
-    const angle = await findTurn(page.lines, timeLimit);
-    if (angle !== 0) {
-      canvas = rotateCanvasByQuarterTurns(source, angle);
-      page = await findLines(canvas);
-    }
+    const { canvas, page, angle } = await findUprightLines(source, timeLimit, () => onProgress(0.2));
     const texts = await readStrips(
       page.lines.map((l) => l.strip),
       (share) => onProgress(0.25 + share * 0.75),
@@ -240,7 +293,6 @@ export async function readPage(
       ),
     };
   } finally {
-    window.clearTimeout(idleTimer);
-    idleTimer = window.setTimeout(stopTextReader, IDLE_MS);
+    stopWhenIdle();
   }
 }

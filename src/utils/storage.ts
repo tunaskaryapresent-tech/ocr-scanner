@@ -11,6 +11,7 @@ const HISTORY_KEY = 'scanringan_ocr_history_v1';
 const FILTER_KEY = 'klikdo_default_filter_v2';
 const LANGUAGE_KEY = 'klikdo_ocr_language_v1';
 const THEME_KEY = 'scanringan_ocr_theme_v1';
+const AUTO_FILING_OFF_KEY = 'klikdo_auto_filing_off_v1';
 const WELCOME_KEY = 'klikdo_welcome_done_v1';
 export const MAX_HISTORY_ITEMS = 20;
 
@@ -98,3 +99,7 @@ function loadFlag(key: string): boolean {
 
 export const loadWelcomeDone = () => loadFlag(WELCOME_KEY);
 export const saveWelcomeDone = () => saveOption(WELCOME_KEY, '1');
+
+/** Names and folders given automatically; on unless the user turns it off */
+export const loadAutoFiling = () => !loadFlag(AUTO_FILING_OFF_KEY);
+export const saveAutoFiling = (isOn: boolean) => saveOption(AUTO_FILING_OFF_KEY, isOn ? '0' : '1');
