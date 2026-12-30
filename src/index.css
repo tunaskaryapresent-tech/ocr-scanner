@@ -3354,14 +3354,6 @@ body:has(.kd-ocr-sheet) .kd-toast {
   }
 }
 
-.kd-layout-detected-pill {
-  padding: 0.48rem 0.78rem;
-  border-radius: 11px;
-  background: var(--kd-blue-soft);
-  color: var(--kd-blue);
-  font-size: 0.77rem;
-  font-weight: 700;
-}
 
 .kd-tool-body {
   display: flex;
