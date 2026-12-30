@@ -35,6 +35,8 @@ export const PAYMENT_CONFIG = {
   windowsMaxComputers: 2,
   appBaseUrl: 'https://ocr-scanner-rho.vercel.app',
   apkReleaseUrl: 'https://github.com/tunaskaryapresent-tech/ocr-scanner/releases/latest',
+  apkDownloadUrl:
+    'https://github.com/tunaskaryapresent-tech/ocr-scanner/releases/download/latest-apk/KlikDo.apk',
 } as const;
 
 const STORAGE_DEVICE_ID = 'klikdo_device_id_v1';
