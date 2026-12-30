@@ -228,6 +228,8 @@ export default function App() {
   } | null>(null);
 
   const [isScanning, setIsScanning] = useState(false);
+  const [ocrImages, setOcrImages] = useState<Record<string, string>>({});
+  const [readingPageId, setReadingPageId] = useState<string | null>(null);
   const [progress, setProgress] = useState<OcrProgress | null>(null);
   const [historyOcrText, setHistoryOcrText] = useState('');
   const [historyOcrConfidence, setHistoryOcrConfidence] = useState<number | null>(null);
@@ -1406,6 +1408,12 @@ export default function App() {
     }
   };
 
+  /** Shows the page while it is read, and next to the result for checking */
+  const showOcrPage = (id: string, canvas: HTMLCanvasElement) => {
+    const url = createThumbnailDataUrl(canvas, 1400);
+    setOcrImages((prev) => ({ ...prev, [id]: url }));
+  };
+
   const handleStartOcr = async () => {
     if (!activePage || isScanning) return;
     const targetId = activePage.id;
@@ -1416,6 +1424,7 @@ export default function App() {
       // Feed the high-res cropped document (un-binarized) directly into our dedicated 8-stage OCR pipeline
       await prepareEraser(activePage.image, activePage.options);
       const croppedHighRes = await renderPageForOcr(activePage);
+      showOcrPage(targetId, croppedHighRes);
       const result = await runOcrOnCanvas(croppedHighRes, language, (p) => setProgress(p));
 
       setPages((prev) =>
@@ -1490,6 +1499,8 @@ export default function App() {
         });
         await prepareEraser(target.image, target.options);
         const croppedHighRes = await renderPageForOcr(target);
+        showOcrPage(target.id, croppedHighRes);
+        setReadingPageId(target.id);
         const result = await runOcrOnCanvas(croppedHighRes, language, (p) => {
           const base = (idx / pages.length) * 100;
           const slice = p.progress / pages.length;
@@ -1535,6 +1546,7 @@ export default function App() {
     } finally {
       setIsScanning(false);
       setProgress(null);
+      setReadingPageId(null);
     }
   };
 
@@ -1615,6 +1627,11 @@ export default function App() {
     language,
     isScanning,
     progress,
+    pageImage:
+      screen === 'studio'
+        ? ocrImages[(isScanning && readingPageId) || activePage?.id || ''] ||
+          (activePage?.ocrText ? undefined : activePage?.thumbnailUrl)
+        : undefined,
     canScan: Boolean(activePage && screen === 'studio'),
     totalPages: pages.length,
     isPro: license.isPro,

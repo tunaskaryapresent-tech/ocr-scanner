@@ -130,8 +130,10 @@ function isStraightStroke(seg: Segment): boolean {
     total += n;
   }
   const covered = total / Math.max(1, seg.end - seg.start);
+  // The two halves of a double rule can lie so close that they form one stroke
+  const isSolid = seg.runs.every(([, start, end]) => end - start > (seg.end - seg.start) * 0.95);
   return (
-    deviation / total <= seg.thickness * 0.5 + 1.2 && covered >= Math.min(3, seg.thickness) * 0.8
+    (deviation / total <= seg.thickness * 0.5 + 1.2 || (isSolid && seg.runs.length <= 16)) && covered >= Math.min(3, seg.thickness) * 0.8
   );
 }
 
@@ -591,6 +593,26 @@ function isFreeStanding(seg: Segment, dark: Uint8Array, width: number, height: n
   return sides[0] >= 0.7 && sides[1] >= 0.9;
 }
 
+/** The two halves of a double rule: close together along their whole length, with paper around the pair. */
+function isHalfOfDouble(seg: Segment, all: Segment[], dark: Uint8Array, width: number, height: number): boolean {
+  const at = (s: Segment) => s.sumV / s.weight;
+  const length = seg.end - seg.start;
+  const other = all.find(
+    (s) =>
+      s !== seg &&
+      Math.abs(at(s) - at(seg)) <= 12 &&
+      Math.min(s.end, seg.end) - Math.max(s.start, seg.start) > Math.max(length, s.end - s.start) * 0.95,
+  );
+  if (!other || length < width * 0.2) return false;
+  const distance = Math.abs(at(other) - at(seg));
+  return isFreeStanding(
+    { ...seg, sumV: ((at(seg) + at(other)) / 2) * seg.weight, thickness: distance + Math.max(seg.thickness, other.thickness) },
+    dark,
+    width,
+    height,
+  );
+}
+
 function toRules(segments: Segment[], pageHeight: number): PageRule[] {
   const sorted = segments
     .map((s) => ({ y: s.sumV / s.weight, xStart: s.start, xEnd: s.end, thickness: s.thickness }))
@@ -689,7 +711,7 @@ export function detectPageLines(canvas: HTMLCanvasElement, pad: number): PageLin
       eraseH.push(...hs);
       eraseV.push(...vs);
     } else {
-      freeH.push(...hs.filter((seg) => isFreeStanding(seg, dark, w, h)));
+      freeH.push(...hs.filter((seg) => isFreeStanding(seg, dark, w, h) || isHalfOfDouble(seg, hs, dark, w, h)));
     }
   }
 
