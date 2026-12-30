@@ -11,6 +11,7 @@ import {
   ScanQrCode,
   Scissors,
   Stamp,
+  SquareUserRound,
   type LucideIcon,
 } from 'lucide-react';
 import type { SmartPdfToolType } from '../SmartPdfToolsModal';
@@ -19,6 +20,7 @@ export interface DesktopTaskActions {
   onOpenPdfConverter: () => void;
   onOpenSmartTool: (tool: SmartPdfToolType) => void;
   onOpenIdCard: () => void;
+  onOpenPassPhoto: () => void;
   onOpenQrScanner: () => void;
   onOpenQrMaker: () => void;
 }
@@ -68,6 +70,14 @@ export const TASK_GROUPS: { title: string; tasks: DesktopTask[] }[] = [
         icon: IdCard,
         isPro: true,
         run: (a) => a.onOpenIdCard(),
+      },
+      {
+        id: 'passphoto',
+        label: 'Pas Foto',
+        detail: 'Latar merah atau biru, siap cetak',
+        icon: SquareUserRound,
+        isPro: true,
+        run: (a) => a.onOpenPassPhoto(),
       },
     ],
   },

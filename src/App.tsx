@@ -150,6 +150,10 @@ const loadQrTools = {
   scan: () => import('./components/QrScannerView'),
   make: () => import('./components/QrMakerSheet'),
 };
+const loadPassPhoto = () => import('./components/PassPhotoSheet');
+const PassPhotoSheet = lazy(() =>
+  loadPassPhoto().then((m) => ({ default: m.PassPhotoSheet })),
+);
 const QrScannerView = lazy(() => loadQrTools.scan().then((m) => ({ default: m.QrScannerView })));
 const QrMakerSheet = lazy(() => loadQrTools.make().then((m) => ({ default: m.QrMakerSheet })));
 
@@ -236,6 +240,7 @@ export default function App() {
   const [isPdfConverterOpen, setIsPdfConverterOpen] = useState(false);
   const [activeSmartTool, setActiveSmartTool] = useState<SmartPdfToolType | null>(null);
   const [isIdCardOpen, setIsIdCardOpen] = useState(false);
+  const [isPassPhotoOpen, setIsPassPhotoOpen] = useState(false);
   const [qrTool, setQrTool] = useState<'scan' | 'make' | null>(null);
   const [isMachineScanOpen, setIsMachineScanOpen] = useState(false);
   // Desktop layout of KlikDo for Windows
@@ -740,6 +745,21 @@ export default function App() {
     }
     setIsIdCardOpen(true);
   }, [license.isPro, openUpgradeModal]);
+
+  const handleOpenPassPhoto = useCallback(async () => {
+    if (!license.isPro) {
+      openUpgradeModal(
+        'Pas Foto siap cetak adalah fitur KlikDo Pro (Rp 9.900/bln atau Rp 99.000/thn).',
+      );
+      return;
+    }
+    try {
+      await loadPassPhoto();
+      setIsPassPhotoOpen(true);
+    } catch {
+      notify('Pas Foto gagal dibuka. Periksa koneksi internet, lalu coba lagi.');
+    }
+  }, [license.isPro, notify, openUpgradeModal]);
 
   const handleOpenMachineScan = useCallback(() => {
     // In a browser this only offers the Windows app, which anyone may download
@@ -1266,6 +1286,7 @@ export default function App() {
     isPdfConverterOpen ||
     activeSmartTool !== null ||
     isIdCardOpen ||
+    isPassPhotoOpen ||
     qrTool !== null ||
     isMachineScanOpen ||
     isMachineScanning ||
@@ -1980,6 +2001,7 @@ export default function App() {
           onOpenPdfConverter={handleOpenPdfConverter}
           onOpenSmartTool={handleOpenSmartTool}
           onOpenIdCard={handleOpenIdCard}
+          onOpenPassPhoto={() => void handleOpenPassPhoto()}
           onOpenQrScanner={() => void handleOpenQrTool('scan')}
           onOpenQrMaker={() => void handleOpenQrTool('make')}
           onNotify={notify}
@@ -2177,6 +2199,7 @@ export default function App() {
                 onOpenQrMaker={() => void handleOpenQrTool('make')}
                 onOpenSmartTool={handleOpenSmartTool}
                 onOpenIdCard={handleOpenIdCard}
+                onOpenPassPhoto={() => void handleOpenPassPhoto()}
                 onOpenBatchCamera={() => openCamera(true)}
               />
             )}
@@ -2281,6 +2304,7 @@ export default function App() {
       />
 
       <Suspense fallback={null}>
+        {isPassPhotoOpen && <PassPhotoSheet onClose={() => setIsPassPhotoOpen(false)} onNotify={notify} />}
         {qrTool === 'scan' && <QrScannerView onClose={() => setQrTool(null)} onNotify={notify} />}
         {qrTool === 'make' && <QrMakerSheet onClose={() => setQrTool(null)} onNotify={notify} />}
       </Suspense>

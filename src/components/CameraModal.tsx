@@ -92,6 +92,8 @@ interface CameraModalProps {
   onPickGallery?: () => void;
   /** Card mode: the sides still to photograph. The camera asks for them in turn and closes after the last one */
   cardSides?: string[];
+  /** ID photo mode: one photo of a person, starting with the front camera */
+  isPortrait?: boolean;
 }
 
 export function CameraModal({
@@ -104,6 +106,7 @@ export function CameraModal({
   onCapturingChange,
   onCameraReady,
   cardSides,
+  isPortrait = false,
 }: CameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -119,7 +122,7 @@ export function CameraModal({
   const photoTakerRef = useRef<PhotoTaker | null>(null);
   const photoSettingsRef = useRef<ReturnType<typeof photoSettingsFrom>>(undefined);
 
-  const [facingMode, setFacingMode] = useState<Facing>('environment');
+  const [facingMode, setFacingMode] = useState<Facing>(isPortrait ? 'user' : 'environment');
   const [captureMode, setCaptureMode] = useState<CameraCaptureMode>(
     initialBatchMode ? 'batch' : 'document',
   );
@@ -470,27 +473,29 @@ export function CameraModal({
           <X size={20} />
         </button>
 
-        <button
-          type="button"
-          className={`kd-cam-status kd-autoshutter-toggle ${autoShutter ? 'active' : ''}`}
-          onClick={() => {
-            waitPageTurnRef.current = false;
-            steadyTicksRef.current = 0;
-            setAutoShutter((v) => !v);
-          }}
-          title="Jepret otomatis saat dokumen tajam & tangan stabil (Anti-Blur)"
-        >
-          {autoShutter ? <Zap size={13} /> : <Focus size={13} />}
-          <span>
-            {autoShutter
-              ? isBatch
-                ? `Auto-Jepret ON (${shots.length})`
-                : 'Auto-Jepret ON'
-              : isBatch && !cardSides
-                ? `Banyak Hal (${shots.length}) • Auto`
-                : 'Auto-Jepret'}
-          </span>
-        </button>
+        {!isPortrait && (
+          <button
+            type="button"
+            className={`kd-cam-status kd-autoshutter-toggle ${autoShutter ? 'active' : ''}`}
+            onClick={() => {
+              waitPageTurnRef.current = false;
+              steadyTicksRef.current = 0;
+              setAutoShutter((v) => !v);
+            }}
+            title="Jepret otomatis saat dokumen tajam & tangan stabil (Anti-Blur)"
+          >
+            {autoShutter ? <Zap size={13} /> : <Focus size={13} />}
+            <span>
+              {autoShutter
+                ? isBatch
+                  ? `Auto-Jepret ON (${shots.length})`
+                  : 'Auto-Jepret ON'
+                : isBatch && !cardSides
+                  ? `Banyak Hal (${shots.length}) • Auto`
+                  : 'Auto-Jepret'}
+            </span>
+          </button>
+        )}
 
         <div className="kd-cam-top-right">
           {isTorchOn !== null && (
@@ -561,7 +566,16 @@ export function CameraModal({
               </div>
             )}
 
-            <div className={`kd-cam-frame ${cardSides ? 'idcard' : ''}`} aria-hidden="true">
+            {isPortrait && isReady && (
+              <div className="kd-cam-card-hint" role="status">
+                Kepala dan bahu masuk bingkai, wajah lurus ke kamera
+              </div>
+            )}
+
+            <div
+              className={`kd-cam-frame ${cardSides ? 'idcard' : ''} ${isPortrait ? 'portrait' : ''}`}
+              aria-hidden="true"
+            >
               <span className="kd-corner tl" />
               <span className="kd-corner tr" />
               <span className="kd-corner bl" />
@@ -677,13 +691,13 @@ export function CameraModal({
                 <span>Selesai ({shots.length})</span>
               </button>
             ) : (
-              <span className="kd-auto-pill">Auto Rapi</span>
+              !isPortrait && <span className="kd-auto-pill">Auto Rapi</span>
             )}
           </div>
         </div>
 
         {/* Simplified 2-Mode Switcher: Satu Halaman | Banyak Halaman */}
-        {!cardSides && (
+        {!cardSides && !isPortrait && (
           <div className="kd-cam-modes" role="tablist" aria-label="Mode pindai">
             {(
               [

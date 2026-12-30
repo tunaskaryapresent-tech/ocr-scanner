@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  SquareUserRound,
   Sun,
   Trash2,
   Wrench,
@@ -69,6 +70,7 @@ interface ToolsViewProps {
   onOpenPdfConverter: () => void;
   onOpenSmartTool: (tool: SmartPdfToolType) => void;
   onOpenIdCard: () => void;
+  onOpenPassPhoto: () => void;
   onOpenBatchCamera: () => void;
   onOpenQrScanner: () => void;
   onOpenQrMaker: () => void;
@@ -84,6 +86,7 @@ export function ToolsView({
   onOpenPdfConverter,
   onOpenSmartTool,
   onOpenIdCard,
+  onOpenPassPhoto,
   onOpenBatchCamera,
   onOpenQrScanner,
   onOpenQrMaker,
@@ -187,6 +190,17 @@ export function ToolsView({
           <div className="kd-f-text">
             <strong>KTP → A4</strong>
             <span>Siap cetak</span>
+          </div>
+        </button>
+
+        <button type="button" className="kd-feature-card" onClick={onOpenPassPhoto}>
+          {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
+          <span className="kd-f-icon icon-red">
+            <SquareUserRound size={19} />
+          </span>
+          <div className="kd-f-text">
+            <strong>Pas Foto</strong>
+            <span>2x3, 3x4, 4x6</span>
           </div>
         </button>
 

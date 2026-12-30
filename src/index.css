@@ -1253,6 +1253,13 @@ button:active:not(:disabled) {
   aspect-ratio: 85.6 / 53.98;
 }
 
+.kd-cam-frame.portrait {
+  inset: 0;
+  margin: auto;
+  width: min(70%, 420px);
+  aspect-ratio: 3 / 4;
+}
+
 .kd-cam-frame.qr {
   inset: 0;
   margin: auto;
@@ -3681,6 +3688,93 @@ body:has(.kd-ocr-sheet) .kd-toast {
 
 .kd-card-options p strong {
   color: var(--text);
+}
+
+.kd-card-options > strong {
+  font-size: 0.82rem;
+}
+
+.kd-pass-tip {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.kd-pass-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #f59e0b;
+  border-radius: 10px;
+  font-size: 0.8rem;
+}
+
+.kd-pass-warning svg {
+  flex: none;
+  margin-top: 0.1rem;
+  color: #b45309;
+}
+
+.kd-pass-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.kd-pass-preview {
+  flex: 0 0 148px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.kd-pass-preview canvas {
+  max-width: 100%;
+  height: 196px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.kd-pass-zoom {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.kd-pass-zoom button:disabled,
+.kd-pass-count button:disabled {
+  opacity: 0.46;
+}
+
+.kd-pass-dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-radius: 999px;
+  vertical-align: -0.08rem;
+}
+
+.kd-pass-count {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.kd-pass-count span {
+  min-width: 2.2rem;
+}
+
+.kd-pass-count output {
+  min-width: 1.6rem;
+  text-align: center;
 }
 
 .kd-card-busy {

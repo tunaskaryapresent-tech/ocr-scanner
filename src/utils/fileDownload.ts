@@ -1,5 +1,6 @@
 import { A4_WIDTH, CARD_HEIGHT, CARD_WIDTH, cardPosition } from '../engine/idCardSheet';
 import { isNotificationsEnabled } from './deviceNotifier';
+import { PAPERS, PHOTO_SIZES, type PaperId, type PhotoPictures, type PlacedPhoto } from '../engine/passPhoto';
 
 declare global {
   interface Window {
@@ -191,6 +192,29 @@ export function printCardSheet(cards: string[], title: string): void {
     body { background: #fff; position: relative; width: ${A4_WIDTH}mm; }
     img { position: absolute; width: ${CARD_WIDTH}mm; height: ${CARD_HEIGHT}mm; }`,
     images.join(''),
+  );
+}
+
+/** Prints ID photos on one page at their real size, each with a thin line to cut along. */
+export function printPhotoSheet(
+  pictures: PhotoPictures,
+  placed: PlacedPhoto[],
+  paper: PaperId,
+  title: string,
+): void {
+  const { width, height } = PAPERS[paper];
+  printHtml(
+    title,
+    `@page { size: ${width}mm ${height}mm; margin: 0; }
+    * { margin: 0; padding: 0; }
+    body { background: #fff; position: relative; width: ${width}mm; }
+    img { position: absolute; outline: 0.1mm solid #b3b3b3; }`,
+    placed
+      .map(({ size, left, top }) => {
+        const photo = PHOTO_SIZES[size];
+        return `<img src="${pictures[size]}" style="left:${left}mm;top:${top}mm;width:${photo.width}mm;height:${photo.height}mm" />`;
+      })
+      .join(''),
   );
 }
 
