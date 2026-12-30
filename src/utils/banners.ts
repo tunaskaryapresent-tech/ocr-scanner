@@ -1,12 +1,11 @@
 import { COMMISSION_PERCENT, REFERRAL_DAYS } from './referral';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Free users see the Pro pictures again when they open the app after this many days */
-const PRO_AD_GAP_DAYS = 3;
 /** A closed information banner stays away this long */
 const INFO_HIDE_DAYS = 7;
 
-const PRO_AD_KEY = 'klikdo_pro_ad_shown_at_v1';
+const PRO_INTRO_KEY = 'klikdo_pro_ad_shown_at_v1';
+const PRO_POPUP_TURN_KEY = 'klikdo_pro_popup_turn_v1';
 const LOGIN_KEY = 'klikdo_last_login_user_v1';
 const INFO_KEY = 'klikdo_info_banner_closed_v1:';
 
@@ -32,8 +31,13 @@ function isOlderThan(key: string, days: number): boolean {
   return !at || Math.abs(Date.now() - at) > days * DAY_MS;
 }
 
-export const isProAdDue = () => isOlderThan(PRO_AD_KEY, PRO_AD_GAP_DAYS);
-export const saveProAdShown = () => write(PRO_AD_KEY, String(Date.now()));
+/** Whether this device has never shown the two full-screen Pro pictures */
+export const isProIntroDue = () => read(PRO_INTRO_KEY) === null;
+export const saveProIntroShown = () => write(PRO_INTRO_KEY, String(Date.now()));
+
+/** Counts the Pro popups, so that each one shows another offer than the last */
+export const loadProPopupTurn = () => Number(read(PRO_POPUP_TURN_KEY)) || 0;
+export const saveProPopupTurn = (turn: number) => write(PRO_POPUP_TURN_KEY, String(turn));
 
 /** Remembers the account, and tells whether this is its first login on this device */
 export function recordLogin(userId: string): boolean {
