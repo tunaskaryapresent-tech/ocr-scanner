@@ -59,7 +59,7 @@ export const pageJobs = {
   detect: (photo: PhotoSource, rotation: PreprocessOptions['rotation']): Promise<AutoDetectResult> =>
     detectDocumentCornersAsync(photo, rotation),
 
-  /** For pages from a scanner or a PDF, where the paper usually fills the picture */
+  /** For pages of a PDF, where the paper usually fills the picture */
   async detectFlatScan(photo: PhotoSource): Promise<AutoDetectResult> {
     const found = await detectDocumentCornersAsync(photo, 0);
     if (found.detected && !cropLosesContent(photo, found.quad)) return found;

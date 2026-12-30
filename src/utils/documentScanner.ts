@@ -19,7 +19,7 @@ export function detectDocumentQuadAsync(
   return runPageJob('detect', img, rotation);
 }
 
-/** For pages from a scanner or a PDF, where the paper usually fills the picture */
+/** For pages of a PDF, where the paper usually fills the picture */
 export function detectFlatScanQuad(img: HTMLImageElement): Promise<AutoDetectResult> {
   return runPageJob('detectFlatScan', img);
 }
