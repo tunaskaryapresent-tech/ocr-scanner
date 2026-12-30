@@ -324,6 +324,7 @@ interface SettingsViewProps {
   theme: 'light' | 'dark';
   defaultFilter: DefaultFilter;
   defaultLanguage: OcrLanguage;
+  autoFiling: boolean;
   historyCount: number;
   authUser: KlikDoAuthUser | null;
   authBusy: boolean;
@@ -347,6 +348,7 @@ interface SettingsViewProps {
   onOpenUpgradeModal: () => void;
   onToggleTheme: () => void;
   onDefaultFilterChange: (f: DefaultFilter) => void;
+  onAutoFilingChange: (isOn: boolean) => void;
   onDefaultLanguageChange: (l: OcrLanguage) => void;
   onClearHistory: () => void;
   onNotify: (msg: string) => void;
@@ -356,6 +358,7 @@ export function SettingsView({
   theme,
   defaultFilter,
   defaultLanguage,
+  autoFiling,
   historyCount,
   authUser,
   authBusy,
@@ -378,6 +381,7 @@ export function SettingsView({
   onOpenUpgradeModal,
   onToggleTheme,
   onDefaultFilterChange,
+  onAutoFilingChange,
   onDefaultLanguageChange,
   onClearHistory,
   onNotify,
@@ -631,6 +635,21 @@ export function SettingsView({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="kd-setting-row">
+          <div>
+            <strong>Nama & Folder Otomatis</strong>
+            <span>Hasil scan dikenali di perangkat, lalu diberi nama dan folder</span>
+          </div>
+          <button
+            type="button"
+            className={`kd-setting-pill ${autoFiling ? 'active' : ''}`}
+            aria-pressed={autoFiling}
+            onClick={() => onAutoFilingChange(!autoFiling)}
+          >
+            {autoFiling ? 'Aktif' : 'Aktifkan'}
+          </button>
         </div>
 
         <div className="kd-setting-row">
