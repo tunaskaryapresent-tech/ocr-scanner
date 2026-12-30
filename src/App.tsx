@@ -288,8 +288,8 @@ export default function App() {
   // Pages being prepared one after another, keyed by their photo
   const preparedPagesRef = useRef<Map<File, Promise<ScannedPage>>>(new Map());
   const prepareQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-  // Pages from a scanner, where the paper usually fills the picture
-  const machineScansRef = useRef<WeakSet<File>>(new WeakSet());
+  // Files that are not photos of a document
+  const pageOriginsRef = useRef<WeakMap<File, 'machine' | 'pdf'>>(new WeakMap());
   // Batch photos taken but not yet confirmed with "Selesai"
   const cameraShotsRef = useRef<Set<File>>(new Set());
   const shutterBusyUntilRef = useRef(0);
@@ -867,18 +867,22 @@ export default function App() {
       isBlob: boolean,
       filterOverride?: FilterMode,
       sourceBlob?: Blob,
-      isMachineScan = false,
+      origin: 'photo' | 'machine' | 'pdf' = 'photo',
       onOutline?: (quad: DocumentQuad) => void,
     ): Promise<ScannedPage> => {
       if (isBlob) objectUrlsRef.current.add(src);
       const img = await loadImageFromSource(src);
-      const detected = await (isMachineScan ? detectFlatScanQuad(img) : detectDocumentQuadAsync(img, 0));
+      // A scanner already delivers exactly the page, so nothing is cropped off it
+      const detected =
+        origin === 'machine'
+          ? { quad: FULL_QUAD, detected: false }
+          : await (origin === 'pdf' ? detectFlatScanQuad(img) : detectDocumentQuadAsync(img, 0));
       if (detected.detected) onOutline?.(detected.quad);
 
       const id = `page-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const crop = { rotation: 0 as const, quad: detected.quad };
       // Pages from a scanner or a PDF are flat and clear already
-      const tidying = isMachineScan ? null : findPageTidy(img, crop);
+      const tidying = origin !== 'photo' ? null : findPageTidy(img, crop);
       const tidy = await Promise.race([
         tidying?.catch(() => null) ?? null,
         new Promise<'late'>((r) => window.setTimeout(() => r('late'), TIDY_WAIT_MS)),
@@ -944,7 +948,7 @@ export default function App() {
             true,
             undefined,
             photo,
-            machineScansRef.current.has(file),
+            pageOriginsRef.current.get(file),
             onOutline,
           );
         } catch (err) {
@@ -1083,6 +1087,8 @@ export default function App() {
         } else if (created.some((p) => p.options.cover?.hidesText)) {
           const covered = created.filter((p) => p.options.cover?.hidesText).length;
           notify(created.length > 1 ? `${covered} halaman: ${HIDDEN_TEXT_NOTICE}` : HIDDEN_TEXT_NOTICE);
+        } else if (files.every((f) => pageOriginsRef.current.get(f) === 'machine')) {
+          notify(`${created.length} halaman masuk dari mesin scanner`);
         } else if (created.length > 1) {
           notify(`${created.length} halaman otomatis dirapikan & sejajar!`);
         } else if (autoCount > 0) {
@@ -1103,7 +1109,7 @@ export default function App() {
   const handleMachineScan = useCallback(
     (files: File[], addToOpenDocument: boolean) => {
       setIsMachineScanOpen(false);
-      files.forEach((file) => machineScansRef.current.add(file));
+      files.forEach((file) => pageOriginsRef.current.set(file, 'machine'));
       void handleAddFiles(files, false, addToOpenDocument);
     },
     [handleAddFiles],
@@ -1126,9 +1132,9 @@ export default function App() {
         (file, page, total) => setOpeningFile(`Membuka ${file.name}, halaman ${page} dari ${total}`),
       );
       if (pagesToAdd.length === 0) return;
-      // Pages of a PDF are already flat, like those of a scanner
+      // Pages of a PDF are already flat
       pagesToAdd.forEach((page) => {
-        if (!pictures.has(page)) machineScansRef.current.add(page);
+        if (!pictures.has(page)) pageOriginsRef.current.set(page, 'pdf');
       });
       const title = pdfs.length === 1 ? pdfs[0].name.replace(/\.pdf$/i, '') : undefined;
       await handleAddFiles(pagesToAdd, false, addToOpenDocument, title);

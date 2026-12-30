@@ -30,7 +30,7 @@ function readLuminance(img: PhotoSource) {
 }
 
 /**
- * For pages from a scanner, where the paper usually fills the picture. Cropping is right when only
+ * For scans in a PDF, where the paper usually fills the picture. Cropping is right when only
  * empty background is cut off, such as around an ID card or a black border. It is wrong when text
  * would be cut off, which happens when a photo printed on the page is taken for the document.
  */

@@ -128,6 +128,9 @@ try {
   await page.getByRole('button', { name: 'Mulai Scan' }).last().click();
   await page.locator('.cs-paper-canvas').first().waitFor({ timeout: 90_000 });
   check(true, 'scan from the TWAIN machine opens in the editor');
+  // The test page has a black border, which auto crop would remove
+  const shape = await page.locator('.cs-paper-canvas').first().evaluate((c) => c.height / c.width);
+  check(Math.abs(shape - 297 / 210) < 0.01, `the page from the machine is not cropped (${shape.toFixed(3)}, A4)`);
   await page.waitForTimeout(1500);
   await shot('2-hasil');
 
