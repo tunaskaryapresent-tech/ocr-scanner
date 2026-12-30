@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { useBackButton } from '../utils/backButton';
 import { describeQr, readQrFromFile, readQrFromVideo } from '../utils/qrCode';
+import { acquireCamera, releaseCamera, rememberStill } from '../engine/cameraStream';
+import { CameraStarting } from './CameraStarting';
 import { NO_CAMERA_ACCESS_TEXT, cameraErrorText } from './CameraModal';
 
 interface QrScannerViewProps {
@@ -46,7 +48,7 @@ export function QrScannerView({ onClose, onNotify }: QrScannerViewProps) {
   useEffect(() => {
     if (!isScanning) return;
     let cancelled = false;
-    let stream: MediaStream | null = null;
+    const videoAtStart = videoRef.current;
     let timer: number | undefined;
     setError(null);
     setIsReady(false);
@@ -68,15 +70,9 @@ export function QrScannerView({ onClose, onNotify }: QrScannerViewProps) {
         return;
       }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-          audio: false,
-        });
+        const stream = await acquireCamera('environment');
         const video = videoRef.current;
-        if (cancelled || !video) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
+        if (!stream || cancelled || !video) return;
         const track = stream.getVideoTracks()[0];
         trackRef.current = track;
         video.srcObject = stream;
@@ -95,7 +91,8 @@ export function QrScannerView({ onClose, onNotify }: QrScannerViewProps) {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      stream?.getTracks().forEach((track) => track.stop());
+      if (trackRef.current) rememberStill(videoAtStart);
+      releaseCamera();
       trackRef.current = null;
     };
   }, [isScanning, startCount]);
@@ -203,14 +200,20 @@ export function QrScannerView({ onClose, onNotify }: QrScannerViewProps) {
             </div>
           ) : (
             <>
-              <video ref={videoRef} autoPlay playsInline muted className="kd-cam-video" />
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className={`kd-cam-video ${isReady || !isScanning ? '' : 'starting'}`}
+              />
+              {!isReady && isScanning && <CameraStarting />}
               <div className="kd-cam-frame qr" aria-hidden="true">
                 <span className="kd-corner tl" />
                 <span className="kd-corner tr" />
                 <span className="kd-corner bl" />
                 <span className="kd-corner br" />
               </div>
-              {!isReady && isScanning && <div className="kd-cam-loading">Membuka kamera...</div>}
             </>
           )}
         </div>

@@ -35,6 +35,7 @@ import {
 } from '../utils/documentScanner';
 import { printCardSheet, printPdfInApp, saveDownloadedBlob, shareFileBlob } from '../utils/fileDownload';
 import { CameraModal } from './CameraModal';
+import { warmUpCamera } from '../engine/cameraStream';
 import { CropEditorOverlay } from './CropEditorOverlay';
 import { WhatsAppSendButton } from './WhatsAppSendButton';
 
@@ -179,6 +180,7 @@ export function IdCardSheet({ isOpen, onClose, onNotify }: IdCardSheetProps) {
   const takePhotos = (targets: number[]) => {
     setError(null);
     setWanted(targets);
+    warmUpCamera();
     setIsCameraOpen(true);
   };
 

@@ -14,6 +14,7 @@ import {
 import { AdminPortalView } from './components/AdminPortalView';
 import { BrandLogo } from './components/BrandLogo';
 import { CameraModal } from './components/CameraModal';
+import { warmUpCamera } from './engine/cameraStream';
 import type { EditorPane } from './components/desktop/DesktopEditor';
 import type { DesktopTab } from './components/desktop/DesktopMain';
 import type { Menu } from './components/desktop/DesktopMenu';
@@ -613,6 +614,7 @@ export default function App() {
   const handleOpenQrTool = useCallback(
     async (tool: 'scan' | 'make') => {
       try {
+        if (tool === 'scan') warmUpCamera();
         await loadQrTools[tool]();
         setQrTool(tool);
       } catch (err) {
@@ -821,7 +823,8 @@ export default function App() {
   }, []);
 
   const openCamera = useCallback((batch: boolean, appendToCurrent = false) => {
-    // Do NOT prewarm WASM here — let CameraModal open hardware video stream instantly with zero lag!
+    // The camera starts here, before its screen is drawn. Do NOT prewarm WASM here: that would slow it down.
+    warmUpCamera();
     setCameraBatchMode(batch);
     pendingAppendModeRef.current = appendToCurrent;
     setIsCameraOpen(true);

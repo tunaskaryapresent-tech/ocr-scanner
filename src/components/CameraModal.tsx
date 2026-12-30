@@ -12,12 +12,17 @@ import {
   Zap,
 } from 'lucide-react';
 import { analyzeVideoFrameFocusAndMotion } from '../engine/cameraFocusAnalyzer';
+import { acquireCamera, releaseCamera, rememberStill } from '../engine/cameraStream';
+import type { Facing } from '../engine/cameraStream';
+import { CameraStarting } from './CameraStarting';
 
 const IS_ANDROID = /android/i.test(navigator.userAgent);
 /** Android gives photos as small as the preview unless asked. Pages are processed at up to 2600 px. */
 const PHOTO_SIZE = { width: 3264, height: 2448 };
 /** Some phones never answer a photo request; the preview frame is used then */
 const PHOTO_TIMEOUT_MS = 6000;
+/** After a photo the camera stays on this long, because the next page often follows at once */
+const KEEP_AFTER_PHOTO_MS = 10_000;
 
 interface PhotoRange {
   min: number;
@@ -66,32 +71,6 @@ export function cameraErrorText(err: unknown): string {
     : 'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan browser Anda.';
 }
 
-/** The camera of a phone needs a moment to become free after another app, or KlikDo itself, has used it */
-const BUSY_WAITS_MS = [150, 350, 700];
-
-/** Returns null when the camera is no longer wanted */
-async function openStream(
-  facingMode: 'environment' | 'user',
-  isCancelled: () => boolean,
-): Promise<MediaStream | null> {
-  // Full HD opens faster than a larger preview; photos do not depend on it
-  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
-  for (let attempt = 0; !isCancelled(); attempt++) {
-    const isLast = attempt === BUSY_WAITS_MS.length;
-    try {
-      return await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: facingMode }, ...(isLast ? {} : size) },
-        audio: false,
-      });
-    } catch (err) {
-      const isFinal = err instanceof Error && ['NotAllowedError', 'NotFoundError'].includes(err.name);
-      if (isLast || isFinal) throw err;
-      await new Promise((resolve) => window.setTimeout(resolve, BUSY_WAITS_MS[attempt]));
-    }
-  }
-  return null;
-}
-
 type CameraCaptureMode = 'document' | 'batch';
 
 interface CapturedShot {
@@ -136,10 +115,11 @@ export function CameraModal({
   const cooldownUntilRef = useRef(0);
   const capturingRef = useRef(false);
   const isOpenRef = useRef(isOpen);
+  const keepCameraRef = useRef(false);
   const photoTakerRef = useRef<PhotoTaker | null>(null);
   const photoSettingsRef = useRef<ReturnType<typeof photoSettingsFrom>>(undefined);
 
-  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [facingMode, setFacingMode] = useState<Facing>('environment');
   const [captureMode, setCaptureMode] = useState<CameraCaptureMode>(
     initialBatchMode ? 'batch' : 'document',
   );
@@ -185,6 +165,8 @@ export function CameraModal({
     if (!isOpen) return;
 
     let cancelled = false;
+    const video = videoRef.current;
+    keepCameraRef.current = false;
     setError(null);
     setIsReady(false);
     setIsTorchOn(null);
@@ -198,12 +180,8 @@ export function CameraModal({
       }
 
       try {
-        const stream = await openStream(facingMode, () => cancelled);
-        if (!stream) return;
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
+        const stream = await acquireCamera(facingMode);
+        if (!stream || cancelled) return;
 
         streamRef.current = stream;
         const track = stream.getVideoTracks()[0];
@@ -233,10 +211,9 @@ export function CameraModal({
 
     return () => {
       cancelled = true;
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-      }
+      if (streamRef.current) rememberStill(video);
+      streamRef.current = null;
+      releaseCamera(keepCameraRef.current ? KEEP_AFTER_PHOTO_MS : 0);
     };
   }, [isOpen, facingMode, startCount]);
 
@@ -272,6 +249,12 @@ export function CameraModal({
     }
   };
 
+  const closeAfterPhoto = useCallback(() => {
+    // The light must not stay on
+    keepCameraRef.current = !isTorchOn;
+    onClose();
+  }, [isTorchOn, onClose]);
+
   const handleCapture = useCallback(async () => {
     const video = videoRef.current;
     if (!video || !isReady || video.videoWidth === 0 || capturingRef.current) return;
@@ -291,7 +274,7 @@ export function CameraModal({
 
       if (!isBatch) {
         onCaptureBatch([file]);
-        onClose();
+        closeAfterPhoto();
       } else {
         const thumbUrl = URL.createObjectURL(blob);
         setShots((prev) => [
@@ -334,7 +317,7 @@ export function CameraModal({
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob(finalizeBlob, 'image/jpeg', 0.94);
-  }, [isBatch, isReady, onCaptureBatch, onClose, onShotAdded]);
+  }, [isBatch, isReady, onCaptureBatch, closeAfterPhoto, onShotAdded]);
 
   // Smart Auto-Shutter + Anti-Blur (Laplacian Focus & Motion Stability Engine)
   useEffect(() => {
@@ -423,7 +406,7 @@ export function CameraModal({
     shots.forEach((s) => URL.revokeObjectURL(s.thumbUrl));
     setShots([]);
     onCaptureBatch(files);
-    onClose();
+    closeAfterPhoto();
   };
 
   const hasAllCardSides = isOpen && cardSides !== undefined && shots.length >= cardSides.length;
@@ -567,8 +550,9 @@ export function CameraModal({
               // Not sooner: without a picture the shutter would do nothing
               onLoadedData={handleFirstFrame}
               onPlaying={handleFirstFrame}
-              className="kd-cam-video"
+              className={`kd-cam-video ${isReady ? '' : 'starting'}`}
             />
+            {!isReady && <CameraStarting />}
 
             {cardSide && isReady && !showQueue && (
               <div className="kd-cam-card-hint" role="status">
@@ -585,7 +569,7 @@ export function CameraModal({
             </div>
 
             {flashActive && <div className="kd-shutter-flash" aria-hidden="true" />}
-            {!isReady && <div className="kd-cam-loading">Membuka kamera...</div>}
+            
 
             {autoShutter && isReady && autoHint.text && !showQueue && (
               <div className={`kd-focus-hud ${autoHint.state}`} role="status">
