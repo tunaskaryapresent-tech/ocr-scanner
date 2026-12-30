@@ -28,6 +28,7 @@ import { MachineScanSheet } from './components/MachineScanSheet';
 import { LegalHelpModal, type LegalDocKind } from './components/LegalHelpModal';
 import { OcrSheet, type OcrPanelProps } from './components/OcrSheet';
 import { PdfConverterSheet } from './components/PdfConverterSheet';
+import { ProPopup } from './components/ProPopup';
 import { preloadProPromo, ProPromoView } from './components/ProPromoView';
 import { ShareSheet } from './components/ShareSheet';
 import { SmartPdfToolsModal, type SmartPdfToolType } from './components/SmartPdfToolsModal';
@@ -116,7 +117,7 @@ import {
   type DocumentSnapshot,
   type DocumentSummary,
 } from './utils/documentLibrary';
-import { isProAdDue, recordLogin, saveProAdShown } from './utils/banners';
+import { isProIntroDue, recordLogin, saveProIntroShown } from './utils/banners';
 import { suggestDocumentName } from './utils/documentName';
 import { useDesktopLayout } from './utils/useDesktopLayout';
 import { useDeviceLink } from './utils/useDeviceLink';
@@ -165,6 +166,9 @@ function makeDefaultTitle(prefix = 'KlikDo'): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${prefix}_${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}_${pad(now.getHours())}.${pad(now.getMinutes())}`;
 }
+
+/** Shorter breaks, such as picking a photo or signing in with Google, are not a new visit */
+const PRO_POPUP_AWAY_MS = 30 * 60 * 1000;
 
 /** Quiet time after a photo before cropping starts where that holds up the screen, and so the next shot */
 const SHUTTER_QUIET_MS = 700;
@@ -257,14 +261,16 @@ export default function App() {
   const [isInviteOpen, setIsInviteOpen] = useState<boolean>(
     () => isInvited && !returnedFromGoogle && loadWelcomeDone() && !hasStoredSession(),
   );
-  // Two Pro pictures for free users: before and right after the first login, then now and then
-  const [proPromoOpen, setProPromoOpen] = useState<boolean>(
+  // Two full-screen Pro pictures for free users: before and right after the first login
+  const [proPromoOpen, setProPromoOpen] = useState(false);
+  // The smaller Pro offer, each time a free user opens the app
+  const [proPopupOpen, setProPopupOpen] = useState<boolean>(
     () =>
+      screen === 'main' &&
       welcomeDone &&
       !returnedFromGoogle &&
       !isInviteOpen &&
-      !loadCachedLicense().isPro &&
-      isProAdDue(),
+      !loadCachedLicense().isPro,
   );
   // Someone already signed in when the app opens is not logging in now
   const wasSignedInRef = useRef(hasStoredSession());
@@ -342,8 +348,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (proPromoOpen) saveProAdShown();
+    if (!proPromoOpen) return;
+    saveProIntroShown();
+    setProPopupOpen(false);
   }, [proPromoOpen]);
+
+  useEffect(() => {
+    // A file opened with KlikDo goes first; the offer does not come up afterwards
+    if (screen !== 'main') setProPopupOpen(false);
+  }, [screen]);
 
   const notify = useCallback((message: string, systemTitle?: string) => {
     setToast(message);
@@ -449,6 +462,7 @@ export default function App() {
       const isFirstLogin = recordLogin(me.user.id) && !wasSignedInRef.current;
       if (me.license.isPro) {
         setProPromoOpen(false);
+        setProPopupOpen(false);
       } else if (isFirstLogin && !upgradeOpenRef.current) {
         // Not for someone who signs in from the Pro screen in order to buy
         setProPromoOpen(true);
@@ -1134,30 +1148,52 @@ export default function App() {
     }
   };
 
+  /** Another screen, sheet or task has the user's attention */
+  const isBusy =
+    screen !== 'main' ||
+    !welcomeDone ||
+    proPromoOpen ||
+    proPopupOpen ||
+    isCameraOpen ||
+    scanJob !== null ||
+    isPdfConverterOpen ||
+    activeSmartTool !== null ||
+    isIdCardOpen ||
+    qrTool !== null ||
+    isMachineScanOpen ||
+    isMachineScanning ||
+    openingFile !== null ||
+    isOcrOpen ||
+    isShareOpen ||
+    isInviteOpen ||
+    isDeviceLinkOpen ||
+    upgradeModal.isOpen ||
+    legalDoc !== null;
+
   const scannerFolder = useScannerFolder({
     canScan: license.machineScan,
-    isBusy:
-      screen !== 'main' ||
-      !welcomeDone ||
-      proPromoOpen ||
-      isCameraOpen ||
-      scanJob !== null ||
-      isPdfConverterOpen ||
-      activeSmartTool !== null ||
-      isIdCardOpen ||
-      qrTool !== null ||
-      isMachineScanOpen ||
-      isMachineScanning ||
-      openingFile !== null ||
-      isOcrOpen ||
-      isShareOpen ||
-      isInviteOpen ||
-      isDeviceLinkOpen ||
-      upgradeModal.isOpen ||
-      legalDoc !== null,
+    isBusy,
     onOpen: handleMachineScan,
     onNotify: notify,
   });
+
+  // Phones keep the app alive in the background, so coming back after a while counts as opening it
+  const canShowProPopupRef = useRef(false);
+  canShowProPopupRef.current = !isBusy && !license.isPro;
+  useEffect(() => {
+    let hiddenAt: number | null = null;
+    const onVisibility = () => {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        return;
+      }
+      const wasAway = hiddenAt !== null && Date.now() - hiddenAt > PRO_POPUP_AWAY_MS;
+      hiddenAt = null;
+      if (wasAway && canShowProPopupRef.current) setProPopupOpen(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -1722,7 +1758,7 @@ export default function App() {
           isInvited={isInvited}
           onSignInGoogle={() => void handleSignInGoogle()}
           onContinueAsGuest={() => {
-            if (isProAdDue()) setProPromoOpen(true);
+            if (isProIntroDue()) setProPromoOpen(true);
             finishWelcome();
           }}
           onOpenLegal={setLegalDoc}
@@ -1737,6 +1773,17 @@ export default function App() {
             setProPromoOpen(false);
             openUpgradeModal();
           }}
+        />
+      )}
+
+      {screen === 'main' && welcomeDone && proPopupOpen && !proPromoOpen && (
+        <ProPopup
+          onClose={() => setProPopupOpen(false)}
+          onOpenPlans={() => {
+            setProPopupOpen(false);
+            openUpgradeModal();
+          }}
+          onOpenFeatures={() => setProPromoOpen(true)}
         />
       )}
 

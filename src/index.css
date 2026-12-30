@@ -6264,6 +6264,152 @@ button:active:not(:disabled) {
   }
 }
 
+/* Pro offer over the home screen, each time a free user opens the app */
+.kd-pop-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  background: rgba(8, 18, 48, 0.62);
+  animation: kdPopIn 0.2s ease;
+}
+
+.kd-pop {
+  position: relative;
+  width: 100%;
+  max-width: 360px;
+  margin: auto;
+  border-radius: 26px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 30px 60px -20px rgba(8, 18, 48, 0.6);
+  outline: none;
+}
+
+.kd-pop-close {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 4px 14px rgba(8, 18, 48, 0.3);
+  cursor: pointer;
+}
+
+.kd-pop-art {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1rem 1rem 0.75rem;
+  background: radial-gradient(circle at 84% 12%, rgba(125, 211, 252, 0.34), transparent 45%),
+    linear-gradient(145deg, #2b86ff, #1967ff 52%, #0e46d9);
+}
+
+.kd-pop-art img {
+  align-self: center;
+  width: auto;
+  max-width: 76%;
+  height: auto;
+  max-height: 30vh;
+}
+
+.kd-pop-art.is-holiday {
+  background: linear-gradient(165deg, #1967ff, #0e44d9 45%, #0a2a8c);
+}
+
+/* Edge to edge, so the hills of some pictures run off the card */
+.kd-pop-art svg {
+  width: calc(100% + 2rem);
+  height: auto;
+  margin: 0.2rem -1rem -0.75rem;
+}
+
+.kd-pop-body {
+  padding: 1.1rem 1.25rem 1rem;
+  text-align: center;
+}
+
+.kd-pop-body h2 {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.kd-pop-body p {
+  margin: 0.4rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+  text-wrap: balance;
+}
+
+.kd-pop-body .kd-pop-pitch {
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--border);
+}
+
+.kd-pop-body .kd-pop-price {
+  color: var(--text);
+}
+
+.kd-pop-price strong {
+  font-weight: 800;
+  color: var(--kd-blue);
+}
+
+.kd-pop-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.9rem;
+}
+
+.kd-pop-main,
+.kd-pop-later {
+  min-height: 48px;
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 14px;
+  font-size: 0.95rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.kd-pop-main {
+  background: linear-gradient(145deg, #2b86ff, #0e46d9);
+  color: #ffffff;
+}
+
+.kd-pop-later {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+@keyframes kdPopIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kd-pop-backdrop {
+    animation: none;
+  }
+}
+
 /* Pro banner on the first screen */
 .kd-pro-banner {
   width: 100%;
