@@ -169,9 +169,13 @@ jobs:
           import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
           import org.json.JSONArray;
           import org.json.JSONObject;
+          import java.io.ByteArrayOutputStream;
           import java.io.File;
           import java.io.FileOutputStream;
+          import java.io.InputStream;
           import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
           import java.util.ArrayList;
           import java.util.List;
           import java.util.concurrent.TimeUnit;
@@ -179,6 +183,8 @@ jobs:
           public class MainActivity extends BridgeActivity {
               private static final int PERM_REQ_CODE = 1001;
               private static final String NOTIF_CHANNEL_ID = "klikdo_alerts";
+              private static final String APK_VERSION_URL =
+                      "https://github.com/tunaskaryapresent-tech/ocr-scanner/releases/download/latest-apk/version.json";
               private TextRecognizer mlKitRecognizer;
               private String pendingAuthUrl = "";
 
@@ -378,6 +384,34 @@ jobs:
                           } catch (Exception ignored) {
                           }
                       });
+                  }
+
+                  /** Tells the page the name of the published version when it is newer than this app */
+                  @JavascriptInterface
+                  public void checkForUpdate() {
+                      new Thread(() -> {
+                          try {
+                              HttpURLConnection conn = (HttpURLConnection) new URL(APK_VERSION_URL).openConnection();
+                              conn.setConnectTimeout(10000);
+                              conn.setReadTimeout(10000);
+                              JSONObject latest;
+                              try (InputStream in = conn.getInputStream();
+                                   ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                                  byte[] buf = new byte[1024];
+                                  int n;
+                                  while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                                  latest = new JSONObject(out.toString("UTF-8"));
+                              } finally {
+                                  conn.disconnect();
+                              }
+                              int installed = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+                              if (latest.getInt("versionCode") <= installed) return;
+                              emit("window.dispatchEvent(new CustomEvent('klikdo-update', { detail: "
+                                      + JSONObject.quote(latest.getString("versionName")) + " }))");
+                          } catch (Exception ignored) {
+                              // Offline, or the release is being replaced: the next check will tell
+                          }
+                      }).start();
                   }
 
                   @JavascriptInterface
@@ -643,6 +677,8 @@ jobs:
           # Sidik jari sertifikat bersifat publik dan harus sama di setiap rilis.
           "$BUILD_TOOLS/apksigner" verify --print-certs KlikDo.apk
           ls -lh KlikDo.apk
+          # Dibaca aplikasi Android untuk tahu apakah ada versi baru
+          echo "{\"versionCode\": $GITHUB_RUN_NUMBER, \"versionName\": \"1.0.$GITHUB_RUN_NUMBER\"}" > version.json
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -661,5 +697,7 @@ jobs:
             - Unduh `KlikDo.apk` di bawah lalu install di HP Android Anda.
             - Semua hasil PDF, JPG, Word (`.docx`), dan Excel (`.xlsx`) tersimpan otomatis ke folder **Downloads/KlikDo/**.
             - Versi baru bisa langsung dipasang di atas versi lama. Jika muncul "Aplikasi tidak terpasang", HP Anda masih memakai versi sebelum pergantian kunci: simpan dulu hasil scan yang penting, hapus KlikDo lama, lalu pasang yang ini. Cukup sekali.
-          files: KlikDo.apk
+          files: |
+            KlikDo.apk
+            version.json
           make_latest: true
