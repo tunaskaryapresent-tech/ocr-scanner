@@ -1113,6 +1113,54 @@ button:active:not(:disabled) {
   object-fit: cover;
 }
 
+/* Android draws a grey play sign in a video that has no picture yet */
+.kd-cam-video.starting {
+  opacity: 0;
+}
+
+.kd-cam-starting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.kd-cam-still {
+  position: absolute;
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  object-fit: cover;
+  filter: blur(18px) brightness(0.8);
+}
+
+/* Only when the camera takes unusually long, or waits for permission */
+.kd-cam-slow {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #ffffff;
+  opacity: 0;
+  animation:
+    kd-cam-slow-spin 0.9s linear infinite,
+    kd-cam-slow-show 0.3s ease 2.5s forwards;
+}
+
+@keyframes kd-cam-slow-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kd-cam-slow-show {
+  to {
+    opacity: 1;
+  }
+}
+
 .kd-cam-frame {
   position: absolute;
   inset: 14% 9%;
@@ -1199,7 +1247,6 @@ button:active:not(:disabled) {
   pointer-events: none;
 }
 
-.kd-cam-loading,
 .kd-cam-error {
   position: absolute;
   inset: 0;
