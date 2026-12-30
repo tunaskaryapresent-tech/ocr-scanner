@@ -196,7 +196,7 @@ export function ToolsView({
         <button type="button" className="kd-feature-card" onClick={onOpenPassPhoto}>
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-red">
-            <SquareUserRound size={20} />
+            <SquareUserRound size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Pas Foto</strong>
