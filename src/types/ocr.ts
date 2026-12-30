@@ -91,7 +91,34 @@ export interface PrintedBox {
   height: number;
 }
 
-export type PrintedFont = 'Arial' | 'Times New Roman';
+/** A drawn line; its height is the thickness, for a double line that of both together */
+export interface PrintedRule extends PrintedBox {
+  isDouble?: boolean;
+  /** Only set when the line is not black */
+  color?: string;
+}
+
+export type PrintedFont = 'Arial' | 'Times New Roman' | 'Calibri' | 'Cambria' | 'Courier New';
+
+/** One word as it stands on the paper, in millimetres */
+export interface PrintedWord {
+  text: string;
+  x: number;
+  width: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  /** The reader was not sure of this word */
+  isUnsure?: boolean;
+}
+
+export interface PrintedLine {
+  x: number;
+  width: number;
+  /** Where the letters stand */
+  baseline: number;
+  words: PrintedWord[];
+}
 
 /** Where a text stands on the paper and what it looks like there */
 export interface PrintedText extends PrintedBox {
@@ -101,9 +128,12 @@ export interface PrintedText extends PrintedBox {
   /** Only set when it differs from the font of the page */
   font?: PrintedFont;
   bold?: boolean;
+  italic?: boolean;
   underline?: boolean;
   /** Only set when the ink is not black */
   color?: string;
+  /** The lines as printed, before they were joined into one text */
+  rows?: PrintedLine[];
 }
 
 export interface PrintedCell {
@@ -123,7 +153,7 @@ export interface PrintedTable {
   borderWidth?: number;
   borderColor?: string;
   /** Lines between the rows of a table without cell borders */
-  rules?: (PrintedBox & { style: 'single' | 'double' })[];
+  rules?: (PrintedRule & { style: 'single' | 'double' })[];
 }
 
 /** A logo, stamp or signature, cut out of the page */
@@ -154,9 +184,9 @@ export type StructuredBlock =
       ruleStyle: 'double' | 'single';
       logoPng?: Uint8Array;
       logoSide?: 'left' | 'right';
-      printedRule?: PrintedBox;
+      printedRule?: PrintedRule;
     }
-  | { kind: 'rule'; style: 'single' | 'double'; printed?: PrintedBox }
+  | { kind: 'rule'; style: 'single' | 'double'; printed?: PrintedRule }
   | {
       kind: 'heading';
       text: string;

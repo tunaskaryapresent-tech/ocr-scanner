@@ -1,6 +1,6 @@
 import type { OcrLanguage, OcrProgress, StructuredOcrDocument } from '../types/ocr';
 import type { LayoutWord } from '../engine/layoutAnalysis';
-import { textWidth } from '../engine/printedLook';
+import { loadPageFonts, textWidth } from '../engine/pageFonts';
 import { detectPageLines } from '../engine/tableGrid';
 import { buildExcelPage, printSetup } from './excelPage';
 import { saveDownloadedBlob } from './fileDownload';
@@ -153,6 +153,8 @@ export async function exportStructuredDocumentToExcel(
   fileName: string,
   mergeIntoSingleSheet = false,
 ): Promise<void> {
+  // The widths of the page's fonts decide where lines wrap
+  await loadPageFonts();
   const { default: writeXlsxFile } = await import('write-excel-file/browser');
   type SheetCell = import('write-excel-file/browser').Cell;
 

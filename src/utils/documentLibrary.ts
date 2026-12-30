@@ -20,6 +20,8 @@ export interface DocumentSummary {
   thumbnail: string;
   /** Joined OCR text, used by search and the OCR filter */
   text: string;
+  /** Folder it was put in; empty if the user took it out of every folder */
+  folder?: string;
 }
 
 export interface DocumentSnapshot {
@@ -147,6 +149,7 @@ export function saveDocument({ id, title, pages }: DocumentSnapshot): Promise<Do
           .map((p) => p.ocrText.trim())
           .filter(Boolean)
           .join('\n'),
+        ...(existing?.folder !== undefined && { folder: existing.folder }),
       };
       tx.objectStore('summaries').put(summary);
       await done;
@@ -160,6 +163,34 @@ export function saveDocument({ id, title, pages }: DocumentSnapshot): Promise<Do
       }
       throw err;
     }
+  });
+}
+
+/**
+ * Changes the name or folder of a stored document. Returns null if it no longer exists.
+ * @param change gets the document as stored and returns what is different
+ */
+export function updateDocument(
+  id: string,
+  change: (doc: DocumentSummary) => Partial<Pick<DocumentSummary, 'title' | 'folder'>>,
+): Promise<DocumentSummary | null> {
+  return enqueue(async () => {
+    const db = await openDb();
+    const tx = db.transaction('summaries', 'readwrite');
+    const done = finished(tx);
+    const summaries = tx.objectStore('summaries');
+    const existing = await result<DocumentSummary | undefined>(summaries.get(id));
+    let summary = existing ?? null;
+    if (existing) {
+      const changes = change(existing);
+      if (Object.keys(changes).length > 0) {
+        // The new time makes backup and other devices take the change over
+        summary = { ...existing, ...changes, updatedAt: Date.now() };
+        summaries.put(summary);
+      }
+    }
+    await done;
+    return summary;
   });
 }
 

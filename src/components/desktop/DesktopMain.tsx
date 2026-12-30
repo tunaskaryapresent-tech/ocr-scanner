@@ -21,6 +21,7 @@ import type { ScanHistoryItem } from '../../types/ocr';
 import type { DocumentSummary } from '../../utils/documentLibrary';
 import { formatPlanLabel, type LicenseStatus, type MonthlyUsage } from '../../utils/licenseManager';
 import { BrandLogo } from '../BrandLogo';
+import { FolderChips } from '../FolderChips';
 import { InfoBanner } from '../InfoBanner';
 import { DesktopFrame, useFilePicker } from './DesktopFrame';
 import type { Menu } from './DesktopMenu';
@@ -38,6 +39,8 @@ interface DesktopMainProps extends DesktopTaskActions {
   usage: MonthlyUsage;
   documents: DocumentSummary[];
   history: ScanHistoryItem[];
+  /** Folder of each document that is in one */
+  folderById: Map<string, string>;
   openDocumentId: string | null;
   /** Title of the open document, if there is one */
   openDocTitle: string | null;
@@ -53,6 +56,7 @@ interface DesktopMainProps extends DesktopTaskActions {
   onScanningChange: (isScanning: boolean) => void;
   onOpenDocument: (id: string) => void;
   onSendDocument: (id: string) => void;
+  onFileDocument: (id: string) => void;
   onDeleteDocument: (id: string) => void;
   onSelectHistory: (item: ScanHistoryItem) => void;
   onDeleteHistory: (id: string) => void;
@@ -78,6 +82,9 @@ const NAV: { id: DesktopTab; label: string; icon: LucideIcon }[] = [
 export function DesktopMain(props: DesktopMainProps) {
   const { tab, license, usage, documents, history, openDocumentId, openDocTitle } = props;
   const [query, setQuery] = useState('');
+  const [chosenFolder, setFolder] = useState<string | null>(null);
+  // The last document may have left the folder
+  const folder = [...props.folderById.values()].includes(chosenFolder ?? '') ? chosenFolder : null;
   const [isScanning, setIsScanning] = useState(false);
   const [fileField, openFilePicker] = useFilePicker(props.onOpenFiles);
 
@@ -92,9 +99,11 @@ export function DesktopMain(props: DesktopMainProps) {
   );
 
   const table: Omit<DocumentTableProps, 'documents' | 'emptyText'> = {
+    folderById: props.folderById,
     openDocumentId,
     onOpenDocument: props.onOpenDocument,
     onSendDocument: props.onSendDocument,
+    onFileDocument: props.onFileDocument,
     onDeleteDocument: props.onDeleteDocument,
     onSelectHistory: props.onSelectHistory,
     onDeleteHistory: props.onDeleteHistory,
@@ -302,10 +311,18 @@ export function DesktopMain(props: DesktopMainProps) {
                   )}
                 </div>
               </div>
+              <div className="kw-folders">
+                <FolderChips folderById={props.folderById} selected={folder} onSelect={setFolder} />
+              </div>
               <DocumentTable
                 {...table}
-                documents={documents.filter((d) => matches(d.title, d.text))}
-                history={orphanHistory.filter((h) => matches(h.fileName, h.text))}
+                documents={documents.filter(
+                  (d) =>
+                    (!folder || props.folderById.get(d.id) === folder) && matches(d.title, d.text),
+                )}
+                history={
+                  folder ? [] : orphanHistory.filter((h) => matches(h.fileName, h.text))
+                }
                 emptyText={
                   q ? 'Tidak ada dokumen yang cocok.' : 'Dokumen yang Anda scan atau buka akan tersimpan di sini.'
                 }

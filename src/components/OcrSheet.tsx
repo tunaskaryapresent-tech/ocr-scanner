@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   X,
   ScanText,
   Square,
   Copy,
+  Download,
   Check,
   Wand2,
-  FilePenLine,
   FileText,
   FileSpreadsheet,
+  FileType2,
+  Languages,
+  TriangleAlert,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -25,7 +28,9 @@ import {
 import { countWords } from '../utils/ocrEngine';
 import { exportStructuredDocumentToExcel } from '../utils/officeConverter';
 import { exportOcrTextAsTxt } from '../utils/pdfBuilder';
-import { applyTextEdits, documentFromText } from '../utils/structuredText';
+import { applyTextEdits, documentFromText, documentToText } from '../utils/structuredText';
+import { hasPrintedPage } from '../utils/wordPage';
+import { OcrPageView } from './OcrPageView';
 
 export interface OcrPanelProps {
   docTitle: string;
@@ -36,6 +41,8 @@ export interface OcrPanelProps {
   language: OcrLanguage;
   isScanning: boolean;
   progress: OcrProgress | null;
+  /** The page that is being read, or was read last */
+  pageImage?: string;
   canScan: boolean;
   totalPages: number;
   isPro: boolean;
@@ -59,13 +66,21 @@ export function OcrSheet({ isOpen, ...panel }: OcrSheetProps) {
   if (!isOpen) return null;
   return (
     <div className="cs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Ekstrak Teks OCR">
-      <div className="cs-sheet cs-sheet-tall">
+      <div className="cs-sheet kd-ocr-sheet">
         <div className="cs-sheet-handle" aria-hidden="true" />
         <OcrPanel {...panel} />
       </div>
     </div>
   );
 }
+
+type OcrView = 'result' | 'scan' | 'text';
+
+const STEPS = [
+  { label: 'Menyiapkan', until: 10 },
+  { label: 'Membaca tulisan', until: 95 },
+  { label: 'Menyusun tata letak', until: 101 },
+];
 
 /** Reading and correcting the text of a page, in the sheet or beside the page */
 export function OcrPanel({
@@ -77,6 +92,7 @@ export function OcrPanel({
   language,
   isScanning,
   progress,
+  pageImage,
   canScan,
   totalPages,
   isPro,
@@ -95,15 +111,29 @@ export function OcrPanel({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [savingFormat, setSavingFormat] = useState<'pdf' | 'word' | 'excel' | null>(null);
 
+  const [chosenView, setView] = useState<OcrView>('result');
+
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
+
 
   const words = countWords(text);
 
+  const editedDoc = useMemo(
+    () => (structuredDoc && structuredDoc.blocks.length > 0 ? applyTextEdits(structuredDoc, text) : null),
+    [structuredDoc, text],
+  );
+  const pageDoc = editedDoc && hasPrintedPage(editedDoc) ? editedDoc : null;
+  const hasText = Boolean(text.trim());
+  const views: { id: OcrView; label: string }[] = [
+    ...(pageDoc ? [{ id: 'result' as const, label: 'Hasil' }] : []),
+    { id: 'text', label: 'Teks' },
+    ...(pageImage ? [{ id: 'scan' as const, label: 'Asli' }] : []),
+  ];
+  const view = views.some((v) => v.id === chosenView) ? chosenView : views[0].id;
+  const step = STEPS.findIndex((s) => (progress?.progress ?? 0) < s.until);
+
   // Exports always contain the text as the user corrected it, in the layout read from the page
-  const getExportDocument = () =>
-    structuredDoc && structuredDoc.blocks.length > 0
-      ? applyTextEdits(structuredDoc, text)
-      : documentFromText(text);
+  const getExportDocument = () => editedDoc ?? documentFromText(text);
 
   const handleToggleSpeak = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -202,189 +232,215 @@ export function OcrPanel({
     }
   };
 
+  const isBusy = !hasText || savingFormat !== null;
+  const formats = [
+    { id: 'word', label: 'Word', hint: '.docx', icon: FileText, onSave: handleExportWord },
+    { id: 'excel', label: 'Excel', hint: '.xlsx', icon: FileSpreadsheet, onSave: handleExportExcel },
+    { id: 'pdf', label: 'PDF', hint: 'rapi', icon: FileType2, onSave: handleExportTextPdf },
+  ] as const;
+
   return (
     <>
       <div className="cs-sheet-head">
         <div>
           <h3>Kenali Teks (OCR)</h3>
-          <p>
-            {words > 0
-              ? `${words} kata${confidence !== null ? ` • Akurasi ${confidence}%` : ''} — bisa langsung diedit`
-              : 'Ekstrak teks dari hasil scan untuk disalin atau dijadikan PDF editable'}
-          </p>
+          {!hasText && <p>Ubah halaman ini menjadi Word, Excel, atau teks yang bisa diedit.</p>}
         </div>
         <button type="button" className="cs-icon-btn" onClick={onClose} aria-label="Tutup OCR">
           <X size={18} />
         </button>
       </div>
 
-      <div className="cs-ocr-bar">
-        <select
-          className="cs-select"
-          value={language}
-          disabled={isScanning}
-          onChange={(e) => onLanguageChange(e.target.value as OcrLanguage)}
-          aria-label="Bahasa OCR"
-        >
-          {LANGUAGE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-
-        {isScanning ? (
-          <button type="button" className="cs-btn cs-btn-danger" onClick={onCancelScan}>
+      {isScanning ? (
+        <div className="kd-ocr-reading" aria-live="polite">
+          <div className="kd-ocr-reading-page">
+            {pageImage ? <img src={pageImage} alt="" /> : <ScanText size={44} aria-hidden="true" />}
+            <span className="kd-ocr-beam" aria-hidden="true" />
+          </div>
+          <div className="cs-progress">
+            <div className="cs-progress-meta">
+              <span>{progress?.status || 'Menyiapkan dokumen...'}</span>
+              <strong>{progress?.progress ?? 0}%</strong>
+            </div>
+            <div className="cs-progress-track">
+              <div className="cs-progress-fill" style={{ width: `${progress?.progress ?? 0}%` }} />
+            </div>
+            <ol className="kd-ocr-steps">
+              {STEPS.map((s, i) => (
+                <li key={s.label} className={i < step ? 'done' : i === step ? 'active' : ''}>
+                  {i < step ? <Check size={13} aria-hidden="true" /> : <i aria-hidden="true">{i + 1}</i>}
+                  <span>{s.label}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <button type="button" className="cs-btn cs-btn-secondary" onClick={onCancelScan}>
             <Square size={15} />
             <span>Batal</span>
           </button>
-        ) : (
-          <div className="cs-ocr-action-pair">
-            <button
-              type="button"
-              className="cs-btn cs-btn-primary"
-              onClick={onStartScan}
-              disabled={!canScan}
-            >
-              <ScanText size={16} />
-              <span>{text.trim() ? 'Scan Ulang' : 'Ekstrak Teks'}</span>
-            </button>
-            {canScan && totalPages > 1 && (
+        </div>
+      ) : (
+        <>
+          <div className="cs-ocr-bar">
+            <label className="kd-ocr-language">
+              <Languages size={16} aria-hidden="true" />
+              <select
+                className="cs-select"
+                value={language}
+                onChange={(e) => onLanguageChange(e.target.value as OcrLanguage)}
+                aria-label="Bahasa OCR"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="cs-ocr-action-pair">
               <button
                 type="button"
-                className="cs-btn cs-btn-secondary"
-                onClick={onStartBatchScan}
-                title="Ekstrak OCR untuk semua halaman sekaligus"
+                className={`cs-btn ${hasText ? 'cs-btn-secondary' : 'cs-btn-primary'}`}
+                onClick={onStartScan}
+                disabled={!canScan}
               >
-                <span>Semua ({totalPages})</span>
+                <ScanText size={16} />
+                <span>{hasText ? 'Baca Ulang' : 'Baca Tulisan'}</span>
               </button>
-            )}
+              {canScan && totalPages > 1 && (
+                <button
+                  type="button"
+                  className="cs-btn cs-btn-secondary"
+                  onClick={onStartBatchScan}
+                  title="Baca semua halaman sekaligus"
+                >
+                  <span>Semua ({totalPages})</span>
+                </button>
+              )}
+            </div>
           </div>
-        )}
-      </div>
 
-      {isScanning && progress && (
-        <div className="cs-progress">
-          <div className="cs-progress-meta">
-            <span>{progress.status}</span>
-            <strong>{progress.progress}%</strong>
-          </div>
-          <div className="cs-progress-track">
-            <div className="cs-progress-fill" style={{ width: `${progress.progress}%` }} />
-          </div>
-        </div>
+          {hasText ? (
+            <>
+              <div className="kd-ocr-viewbar">
+                {views.length > 1 && (
+                  <div className="kd-ocr-views" role="tablist" aria-label="Tampilan">
+                    {views.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={view === v.id}
+                        onClick={() => setView(v.id)}
+                      >
+                        {v.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <span className="kd-ocr-facts">
+                  {words} kata{confidence !== null ? ` • akurasi ${confidence}%` : ''}
+                </span>
+              </div>
+
+              {lowConfidenceCount > 0 && view !== 'scan' && (
+                <div className="kd-ocr-check">
+                  <TriangleAlert size={15} aria-hidden="true" />
+                  <span>
+                    {lowConfidenceCount} kata kurang jelas
+                    {view === 'result' ? ', ditandai kuning.' : '.'} Mohon dicek sebelum disimpan.
+                  </span>
+                </div>
+              )}
+
+              {view === 'result' && pageDoc && (
+                <OcrPageView doc={pageDoc} onChangeDoc={(doc) => onChangeText(documentToText(doc))} />
+              )}
+              {view === 'scan' && (
+                <div className="kd-ocr-paper-scroll">
+                  <img className="kd-ocr-paper" src={pageImage} alt="Halaman asli" />
+                </div>
+              )}
+              {view === 'text' && (
+                <textarea
+                  className="cs-ocr-textarea"
+                  value={text}
+                  onChange={(e) => onChangeText(e.target.value)}
+                  aria-label="Teks hasil OCR"
+                  spellCheck={false}
+                />
+              )}
+            </>
+          ) : (
+            <div className="kd-ocr-empty">
+              {pageImage && <img src={pageImage} alt="" />}
+              <strong>Belum ada teks</strong>
+              <p>
+                {canScan
+                  ? 'Tekan "Baca Tulisan". Tata letak, tabel, dan jenis hurufnya ikut dikenali.'
+                  : 'Buka sebuah halaman dulu untuk membaca tulisannya.'}
+              </p>
+            </div>
+          )}
+
+          {hasText && (
+            <div className="kd-ocr-save">
+              <div className="kd-ocr-formats">
+                {formats.map(({ id, label, hint, icon: Icon, onSave }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="kd-ocr-format"
+                    onClick={() => void onSave()}
+                    disabled={isBusy}
+                    aria-label={`Simpan sebagai ${label}${isPro ? '' : ' (Pro)'}`}
+                  >
+                    <Icon size={20} aria-hidden="true" />
+                    <span>
+                      <strong>{savingFormat === id ? 'Membuat...' : label}</strong>
+                      <small>{hint}</small>
+                    </span>
+                    {!isPro && <em className="kd-pro-pill">PRO</em>}
+                  </button>
+                ))}
+              </div>
+              <div className="cs-ocr-footer">
+                <button type="button" className="cs-btn cs-btn-ghost cs-btn-sm" onClick={handleCopy}>
+                  {copied ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copied ? 'Tersalin' : 'Salin'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="cs-btn cs-btn-ghost cs-btn-sm"
+                  onClick={() => {
+                    exportOcrTextAsTxt(text, docTitle.trim() || 'KlikDo-OCR');
+                    onNotify('File teks (.txt) berhasil diunduh');
+                  }}
+                  title="Unduh teks OCR sebagai file .txt"
+                >
+                  <Download size={14} />
+                  <span>TXT</span>
+                </button>
+                <button
+                  type="button"
+                  className={`cs-btn cs-btn-sm ${isSpeaking ? 'cs-btn-danger' : 'cs-btn-ghost'}`}
+                  onClick={handleToggleSpeak}
+                  title="Dengarkan isi teks dokumen"
+                >
+                  {isSpeaking ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                  <span>{isSpeaking ? 'Stop' : 'Dengar'}</span>
+                </button>
+                {view === 'text' && (
+                  <button type="button" className="cs-btn cs-btn-ghost cs-btn-sm" onClick={onCleanText}>
+                    <Wand2 size={14} />
+                    <span>Rapikan</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </>
       )}
-
-      {structuredDoc && structuredDoc.blocks.length > 0 && !isScanning && (
-        <div className="kd-layout-detected-pill">
-          Tata letak terdeteksi:
-          {structuredDoc.hasKopSurat ? ' Kop Surat •' : ''}
-          {structuredDoc.ruleCount > 0 ? ` ${structuredDoc.ruleCount} Garis •` : ''}
-          {structuredDoc.tableCount > 0 ? ` ${structuredDoc.tableCount} Tabel •` : ''}
-          {' '}siap ekspor Word, Excel & PDF Rapi!
-          {lowConfidenceCount > 0
-            ? ` (${lowConfidenceCount} kata kurang jelas — mohon periksa)`
-            : ''}
-        </div>
-      )}
-      {(!structuredDoc || structuredDoc.blocks.length === 0) &&
-        lowConfidenceCount > 0 &&
-        !isScanning && (
-          <div className="kd-layout-detected-pill">
-            Perhatian: {lowConfidenceCount} kata memiliki akurasi rendah — mohon periksa kembali
-            teks di bawah sebelum disimpan.
-          </div>
-        )}
-
-      <textarea
-        className="cs-ocr-textarea"
-        value={text}
-        onChange={(e) => onChangeText(e.target.value)}
-        placeholder={
-          isScanning
-            ? 'Sedang membaca karakter pada dokumen...'
-            : 'Tekan tombol "Ekstrak Teks" di atas untuk mengambil tulisan dari halaman ini.'
-        }
-        spellCheck={false}
-      />
-
-      <div className="cs-ocr-footer">
-        <div className="cs-ocr-footer-group">
-          <button
-            type="button"
-            className="cs-btn cs-btn-ghost cs-btn-sm"
-            onClick={onCleanText}
-            disabled={!text.trim()}
-          >
-            <Wand2 size={14} />
-            <span>Rapikan</span>
-          </button>
-          <button
-            type="button"
-            className={`cs-btn cs-btn-sm ${isSpeaking ? 'cs-btn-danger' : 'cs-btn-ghost'}`}
-            onClick={handleToggleSpeak}
-            disabled={!text.trim()}
-            title="Dengarkan isi teks dokumen"
-          >
-            {isSpeaking ? <VolumeX size={14} /> : <Volume2 size={14} />}
-            <span>{isSpeaking ? 'Stop' : 'Dengar'}</span>
-          </button>
-          <button
-            type="button"
-            className="cs-btn cs-btn-secondary cs-btn-sm"
-            onClick={() => void handleExportWord()}
-            disabled={!text.trim() || savingFormat !== null}
-          >
-            <FileText size={14} />
-            <span>{savingFormat === 'word' ? '...' : 'Word'}</span>
-            {!isPro && <em className="kd-pro-pill">PRO</em>}
-          </button>
-          <button
-            type="button"
-            className="cs-btn cs-btn-secondary cs-btn-sm"
-            onClick={() => void handleExportExcel()}
-            disabled={!text.trim() || savingFormat !== null}
-          >
-            <FileSpreadsheet size={14} />
-            <span>{savingFormat === 'excel' ? '...' : 'Excel'}</span>
-            {!isPro && <em className="kd-pro-pill">PRO</em>}
-          </button>
-        </div>
-
-        <div className="cs-ocr-footer-group">
-          <button
-            type="button"
-            className="cs-btn cs-btn-secondary cs-btn-sm"
-            onClick={() => {
-              exportOcrTextAsTxt(text, docTitle.trim() || 'KlikDo-OCR');
-              onNotify('File teks (.txt) berhasil diunduh');
-            }}
-            disabled={!text.trim()}
-            title="Unduh teks OCR sebagai file .txt"
-          >
-            <span>TXT</span>
-          </button>
-          <button
-            type="button"
-            className="cs-btn cs-btn-secondary cs-btn-sm"
-            onClick={() => void handleExportTextPdf()}
-            disabled={!text.trim() || savingFormat !== null}
-          >
-            <FilePenLine size={14} />
-            <span>{savingFormat === 'pdf' ? '...' : 'PDF'}</span>
-            {!isPro && <em className="kd-pro-pill">PRO</em>}
-          </button>
-          <button
-            type="button"
-            className="cs-btn cs-btn-primary cs-btn-sm"
-            onClick={handleCopy}
-            disabled={!text.trim()}
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            <span>{copied ? 'Tersalin' : 'Salin'}</span>
-          </button>
-        </div>
-      </div>
     </>
   );
 }

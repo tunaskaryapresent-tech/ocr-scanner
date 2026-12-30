@@ -156,33 +156,33 @@ export function ToolsView({
         <span>{isPro ? 'Semua 10 alat terbuka' : 'Gabung & Foto→PDF gratis'}</span>
       </div>
 
-      <section className="kd-smart-grid" aria-label="Alat PDF Pintar">
+      <section className="kd-feature-grid" aria-label="Alat PDF Pintar">
         <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('merge')}>
           <span className="kd-card-corner-badge free">GRATIS</span>
           <span className="kd-f-icon icon-blue">
-            <FilePlus2 size={20} />
+            <FilePlus2 size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Gabung PDF</strong>
-            <span>Satukan banyak file</span>
+            <span>Satukan file</span>
           </div>
         </button>
 
         <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('img2pdf')}>
           <span className="kd-card-corner-badge free">GRATIS</span>
           <span className="kd-f-icon icon-mint">
-            <Images size={20} />
+            <Images size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Foto → PDF</strong>
-            <span>Galeri jadi 1 PDF</span>
+            <span>Galeri ke PDF</span>
           </div>
         </button>
 
         <button type="button" className="kd-feature-card" onClick={onOpenIdCard}>
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-blue">
-            <IdCard size={20} />
+            <IdCard size={19} />
           </span>
           <div className="kd-f-text">
             <strong>KTP → A4</strong>
@@ -193,11 +193,11 @@ export function ToolsView({
         <button type="button" className="kd-feature-card" onClick={onOpenPdfConverter}>
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-teal">
-            <FileSpreadsheet size={20} />
+            <FileSpreadsheet size={19} />
           </span>
           <div className="kd-f-text">
             <strong>PDF → Office</strong>
-            <span>Ke Word & Excel</span>
+            <span>Word & Excel</span>
           </div>
         </button>
 
@@ -208,11 +208,11 @@ export function ToolsView({
         >
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-slate">
-            <Lock size={20} />
+            <Lock size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Kunci PDF</strong>
-            <span>Proteksi password</span>
+            <span>Pakai password</span>
           </div>
         </button>
 
@@ -223,11 +223,11 @@ export function ToolsView({
         >
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-red">
-            <Minimize2 size={20} />
+            <Minimize2 size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Kompres PDF</strong>
-            <span>Target &lt;200KB–1MB</span>
+            <span>Perkecil file</span>
           </div>
         </button>
 
@@ -238,18 +238,18 @@ export function ToolsView({
         >
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-blue">
-            <FileImage size={20} />
+            <FileImage size={19} />
           </span>
           <div className="kd-f-text">
             <strong>PDF → JPG</strong>
-            <span>Simpan jadi gambar</span>
+            <span>Jadi gambar</span>
           </div>
         </button>
 
         <button type="button" className="kd-feature-card" onClick={() => onOpenSmartTool('split')}>
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-amber">
-            <Scissors size={20} />
+            <Scissors size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Pisah PDF</strong>
@@ -264,7 +264,7 @@ export function ToolsView({
         >
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-mint">
-            <RotateCw size={20} />
+            <RotateCw size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Atur Halaman</strong>
@@ -279,11 +279,11 @@ export function ToolsView({
         >
           {!isPro && <span className="kd-card-corner-badge pro">PRO</span>}
           <span className="kd-f-icon icon-purple">
-            <Shield size={20} />
+            <Shield size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Watermark</strong>
-            <span>Stempel pelindung</span>
+            <span>Beri stempel</span>
           </div>
         </button>
       </section>
@@ -293,11 +293,11 @@ export function ToolsView({
         <span>Gratis, tanpa kuota</span>
       </div>
 
-      <section className="kd-smart-grid" aria-label="Alat QR">
+      <section className="kd-feature-grid" aria-label="Alat QR">
         <button type="button" className="kd-feature-card" onClick={onOpenQrScanner}>
           <span className="kd-card-corner-badge free">GRATIS</span>
           <span className="kd-f-icon icon-blue">
-            <ScanQrCode size={20} />
+            <ScanQrCode size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Pindai QR</strong>
@@ -308,11 +308,11 @@ export function ToolsView({
         <button type="button" className="kd-feature-card" onClick={onOpenQrMaker}>
           <span className="kd-card-corner-badge free">GRATIS</span>
           <span className="kd-f-icon icon-teal">
-            <QrCode size={20} />
+            <QrCode size={19} />
           </span>
           <div className="kd-f-text">
             <strong>Buat QR</strong>
-            <span>Tautan, WiFi, WhatsApp</span>
+            <span>Tautan & WiFi</span>
           </div>
         </button>
       </section>
@@ -324,6 +324,7 @@ interface SettingsViewProps {
   theme: 'light' | 'dark';
   defaultFilter: DefaultFilter;
   defaultLanguage: OcrLanguage;
+  autoFiling: boolean;
   historyCount: number;
   authUser: KlikDoAuthUser | null;
   authBusy: boolean;
@@ -347,6 +348,7 @@ interface SettingsViewProps {
   onOpenUpgradeModal: () => void;
   onToggleTheme: () => void;
   onDefaultFilterChange: (f: DefaultFilter) => void;
+  onAutoFilingChange: (isOn: boolean) => void;
   onDefaultLanguageChange: (l: OcrLanguage) => void;
   onClearHistory: () => void;
   onNotify: (msg: string) => void;
@@ -356,6 +358,7 @@ export function SettingsView({
   theme,
   defaultFilter,
   defaultLanguage,
+  autoFiling,
   historyCount,
   authUser,
   authBusy,
@@ -378,6 +381,7 @@ export function SettingsView({
   onOpenUpgradeModal,
   onToggleTheme,
   onDefaultFilterChange,
+  onAutoFilingChange,
   onDefaultLanguageChange,
   onClearHistory,
   onNotify,
@@ -631,6 +635,21 @@ export function SettingsView({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="kd-setting-row">
+          <div>
+            <strong>Nama & Folder Otomatis</strong>
+            <span>Hasil scan dikenali di perangkat, lalu diberi nama dan folder</span>
+          </div>
+          <button
+            type="button"
+            className={`kd-setting-pill ${autoFiling ? 'active' : ''}`}
+            aria-pressed={autoFiling}
+            onClick={() => onAutoFilingChange(!autoFiling)}
+          >
+            {autoFiling ? 'Aktif' : 'Aktifkan'}
+          </button>
         </div>
 
         <div className="kd-setting-row">

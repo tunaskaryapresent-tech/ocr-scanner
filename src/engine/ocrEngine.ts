@@ -2,7 +2,7 @@ import type { Block, Word, Worker } from 'tesseract.js';
 import type { OcrLanguage, OcrProgress, OcrResult, OcrWordBox } from '../types/ocr';
 import { buildStructuredDocument } from '../utils/layoutReconstructor';
 import { documentToText } from '../utils/structuredText';
-import type { LayoutWord } from './layoutAnalysis';
+import { isUnclear, type LayoutWord } from './layoutAnalysis';
 import { flattenPaperForTesseract, preprocessCanvasForOcr, rotateCanvasByQuarterTurns } from './ocrPreprocessing';
 import { readHeadings } from './headingReader';
 import { rereadEmptyRows } from './emptyRowReread';
@@ -12,6 +12,7 @@ import {
   flattenCanvas,
   flattenWords,
   readPage,
+  readPreview,
   stopTextReader,
   type QuarterTurn,
 } from './textReader';
@@ -127,9 +128,7 @@ async function resolveOfflineOcrPaths(language: OcrLanguage): Promise<{
 }
 
 function countLowConfidence(words: LayoutWord[]): number {
-  return words.filter(
-    (w) => w.confidence > 0 && w.confidence < 52 && /[a-zA-Z0-9]{2,}/.test(w.text),
-  ).length;
+  return words.filter(isUnclear).length;
 }
 
 /** Converts page pixels to 0..1 coordinates of the scanned page, as the searchable PDF needs. */
@@ -224,6 +223,43 @@ function tryNativeAndroidMlKitOcr(
     return { words, confidence };
   } catch {
     return null;
+  }
+}
+
+/** Puts texts that stand side by side in one line, with a tab between those that are apart */
+function joinRows(texts: LayoutWord[]): string {
+  const middle = (t: LayoutWord) => (t.y0 + t.y1) / 2;
+  const rows: LayoutWord[][] = [];
+  for (const text of [...texts].sort((a, b) => middle(a) - middle(b))) {
+    const row = rows[rows.length - 1];
+    const isSameRow = row && middle(text) - middle(row[0]) < (row[0].y1 - row[0].y0) * 0.5;
+    if (isSameRow) row.push(text);
+    else rows.push([text]);
+  }
+  return rows
+    .map((row) => {
+      row.sort((a, b) => a.x0 - b.x0);
+      return row.reduce((line, text, i) => {
+        if (i === 0) return text.text;
+        const isApart = text.x0 - row[i - 1].x1 > (text.y1 - text.y0) * 1.2;
+        return `${line}${isApart ? '\t' : ' '}${text.text}`;
+      }, '');
+    })
+    .join('\n');
+}
+
+/**
+ * Reads the top and bottom of a page in the background, to tell what kind of document it is.
+ * Stops as soon as the user starts a real scan of the text.
+ */
+export async function readPagePreview(canvas: HTMLCanvasElement): Promise<string> {
+  const runId = currentRunId;
+  const isStopped = () => runId !== currentRunId;
+  try {
+    return joinRows(await readPreview(canvas, SLOW_PHONE_MS, isStopped));
+  } catch (err) {
+    if (isStopped()) throw err;
+    return joinRows(tryNativeAndroidMlKitOcr(canvas)?.words ?? []);
   }
 }
 

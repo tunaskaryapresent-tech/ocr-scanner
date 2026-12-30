@@ -3,13 +3,16 @@ import type {
   LayoutAlign,
   PrintedBox,
   PrintedFont,
+  PrintedLine,
   PrintedPage,
+  PrintedRule,
   PrintedText,
   StructuredBlock,
   StructuredOcrDocument,
 } from '../types/ocr';
-import { textWidth } from '../engine/printedLook';
+import { textWidth } from '../engine/pageFonts';
 import { isKeyValueTable, parseIndonesianNumber } from './structuredText';
+import { styleWords, type StyledWord } from './wordPage';
 
 type TableBlock = Extract<StructuredBlock, { kind: 'table' }>;
 type CellObject = Exclude<Cell, null | undefined | string | number | boolean | Date>;
@@ -21,8 +24,8 @@ const PX_PER_MM = 96 / 25.4;
 const PX_PER_COLUMN_UNIT = 7;
 /** Room that Excel keeps free on both sides of a cell */
 const CELL_PADDING_MM = 0.7;
-/** One step of the "indent" setting */
-const INDENT_MM = 2.35;
+/** One step of the "indent" setting: three spaces in the first font of the file */
+const INDENT_MM = 2.79;
 /** Borders closer than this become one */
 const SNAP_MM = 1.4;
 const MAX_ROW_PT = 400;
@@ -32,10 +35,12 @@ interface FreeText {
   text: string;
   place: PrintedText;
   align: LayoutAlign;
+  justified?: boolean;
 }
 
 interface Line extends PrintedBox {
   style: BorderStyle;
+  color: string;
 }
 
 export interface ExcelPage {
@@ -52,6 +57,8 @@ export interface ExcelPage {
     offsetY: number;
   }[];
   page: PrintedPage;
+  /** Texts with more than one style, as XML by cell address */
+  richTexts: Map<string, string>;
   /** Page margins in inches that put the content where it is on the paper */
   margins: { left: number; right: number; top: number; bottom: number };
 }
@@ -101,7 +108,7 @@ function freeTextsOf(block: StructuredBlock): FreeText[] {
   }
   if (block.kind === 'heading' || block.kind === 'paragraph') {
     if (!block.printed) return [];
-    return [{ text: block.text, place: block.printed, align: block.align }];
+    return [{ text: block.text, place: block.printed, align: block.align, justified: block.kind === 'paragraph' && block.justified }];
   }
   if (block.kind !== 'table') return [];
   const cells = block.printed?.cells || [];
@@ -118,7 +125,14 @@ function freeTextsOf(block: StructuredBlock): FreeText[] {
       return [
         {
           text: `: ${text}`,
-          place: { ...place, x: colon.x, width: right(place) - colon.x },
+          place: {
+            ...place,
+            x: colon.x,
+            width: right(place) - colon.x,
+            rows: place.rows?.map((r, i) =>
+              i > 0 ? r : { ...r, words: [{ ...r.words[0], text: ':', x: colon.x, width: 0.5 }, ...r.words] },
+            ),
+          },
           align: 'left',
         },
       ];
@@ -127,11 +141,15 @@ function freeTextsOf(block: StructuredBlock): FreeText[] {
 }
 
 /** Gives text that was typed in by the user a place below the block before it. */
-function placeAddedBlocks(blocks: StructuredBlock[], page: PrintedPage): StructuredBlock[] {
+export function placeAddedBlocks(blocks: StructuredBlock[], page: PrintedPage): StructuredBlock[] {
   let shift = 0;
   let y = 15;
   let x = 15;
-  const moved = <T extends PrintedBox>(box: T): T => ({ ...box, y: box.y + shift });
+  const moved = <T extends PrintedBox & { rows?: PrintedLine[] }>(box: T): T => ({
+    ...box,
+    y: box.y + shift,
+    rows: box.rows?.map((row) => ({ ...row, baseline: row.baseline + shift })),
+  });
   const topOf = (block: StructuredBlock) => {
     if (block.kind === 'kop') return block.lines[0]?.printed?.y;
     return block.kind === 'table' ? block.printed?.ys[0] : block.printed?.y;
@@ -251,27 +269,62 @@ function addTextRows(ys: number[], texts: FreeText[], isInGrid: (y: number) => b
   }
 }
 
+export const widthMm = (text: string, font: PrintedFont, isBold: boolean, sizePt: number) =>
+  (textWidth(text, font, isBold) * sizePt) / PT_PER_MM;
+
+/** The words with which new lines start when a text is wrapped. */
+export function wrapAt(text: string, font: PrintedFont, isBold: boolean, sizePt: number, room: number): number[] {
+  const starts: number[] = [];
+  let line = '';
+  text.split(/\s+/).forEach((word, i) => {
+    const next = line ? `${line} ${word}` : word;
+    if (line && widthMm(next, font, isBold, sizePt) > room) {
+      starts.push(i);
+      line = word;
+    } else line = next;
+  });
+  return starts;
+}
+
 /** Keeps text on its printed lines: a font that would run too wide in Excel is made a little smaller. */
 function fitSize(text: string, place: PrintedText, font: PrintedFont, room: number): number {
-  const words = text.split(/\s+/);
-  const width = (size: number, t: string) => (textWidth(t, font, Boolean(place.bold)) * size) / PT_PER_MM;
-  const fits = (size: number) => {
-    let lines = 1;
-    let line = '';
-    for (const word of words) {
-      const next = line ? `${line} ${word}` : word;
-      if (line && width(size, next) > room) {
-        lines++;
-        line = word;
-      } else line = next;
-    }
-    return lines <= place.lines && width(size, line) <= room;
-  };
+  const fits = (size: number) =>
+    wrapAt(text, font, Boolean(place.bold), size, room).length < place.lines &&
+    (place.lines > 1 || widthMm(text, font, Boolean(place.bold), size) <= room);
   let size = place.sizePt;
   // Text that the user made much longer wraps instead of shrinking away
   while (size > place.sizePt * 0.8 && !fits(size)) size -= 0.5;
   return Math.max(5, size);
 }
+
+const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Writes a text whose words differ in style, or null when one style is enough. */
+function richText(words: StyledWord[], breaks: number[], place: PrintedText, font: PrintedFont, sizePt: number): string | null {
+  const styleOf = (w: StyledWord) => `${w.bold ? '<b/>' : ''}${w.italic ? '<i/>' : ''}${w.underline ? '<u/>' : ''}`;
+  if (new Set(words.map(styleOf)).size < 2) return null;
+  const runs: { style: string; text: string }[] = [];
+  words.forEach((w, i) => {
+    const last = runs[runs.length - 1];
+    const text = (i === 0 ? '' : breaks.includes(i) ? '\n' : ' ') + w.text;
+    if (last?.style === styleOf(w)) last.text += text;
+    else {
+      // The space goes with the word before, so that an underline starts at its word
+      if (last) last.text += text[0];
+      runs.push({ style: styleOf(w), text: last ? text.slice(1) : text });
+    }
+  });
+  return runs
+    .map(
+      ({ style, text }) =>
+        `<r><rPr>${style}<sz val="${sizePt}"/><color rgb="FF${(place.color || '#000000').slice(1)}"/><rFont val="${font}"/></rPr>` +
+        `<t xml:space="preserve">${escapeXml(text)}</t></r>`,
+    )
+    .join('');
+}
+
+const columnName = (index: number): string =>
+  (index >= 26 ? columnName(Math.floor(index / 26) - 1) : '') + String.fromCharCode(65 + (index % 26));
 
 /**
  * Excel groups digits by the language of the computer. For amounts printed with points the points are
@@ -281,6 +334,16 @@ function numberFormatFor(text: string, format: string): string {
   if (!/^(rp\.?\s*)?\d{1,3}(\.\d{3})+$/i.test(text.trim())) return format;
   const prefix = /^rp/i.test(text.trim()) ? '"Rp "' : '';
   return `[>=1000000000]${prefix}#\\.###\\.###\\.##0;[>=1000000]${prefix}#\\.###\\.##0;${prefix}#\\.##0`;
+}
+
+/** Keeps a number away from the right border: "_0" in a format leaves the room of a digit, "_i" of an i. */
+function paddedFormat(format: string, freeMm: number, font: PrintedFont, sizePt: number): string {
+  const digit = widthMm('0', font, false, sizePt);
+  const narrow = widthMm('i', font, false, sizePt);
+  const digits = Math.floor((freeMm + narrow * 0.4) / digit);
+  const rest = Math.max(0, Math.round((freeMm - digits * digit) / narrow));
+  const room = '_0'.repeat(Math.max(0, digits)) + '_i'.repeat(rest);
+  return format.split(';').map((section) => section + room).join(';');
 }
 
 function borderStyleFor(widthMm: number): BorderStyle {
@@ -300,9 +363,10 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
   if (tables.length === 0 && texts.length === 0) return null;
 
   const lines: Line[] = blocks.flatMap((block): Line[] => {
-    const toLine = (box: PrintedBox, style: 'single' | 'double'): Line => ({
+    const toLine = (box: PrintedRule, style: 'single' | 'double'): Line => ({
       ...box,
-      style: style === 'double' ? 'double' : 'medium',
+      style: style === 'double' || box.isDouble ? 'double' : borderStyleFor(box.height || 0.5),
+      color: box.color || '#000000',
     });
     if (block.kind === 'rule') return block.printed ? [toLine(block.printed, block.style)] : [];
     if (block.kind === 'kop') {
@@ -327,13 +391,20 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
   if (!tables.some((t) => t.printed?.borderWidth)) {
     // Room for the padding of the outer cells, so that full lines of text do not wrap early
     xs[0] -= CELL_PADDING_MM;
-    xs[xs.length - 1] += CELL_PADDING_MM * 2;
+    xs[xs.length - 1] = Math.max(xs[xs.length - 1], ...boxes.map(right)) + CELL_PADDING_MM * 1.6;
   }
   const isInGrid = (y: number) =>
     tables.some(({ printed }) => printed && y > printed.ys[0] && y < printed.ys[printed.ys.length - 1]);
   addTextRows(ys, texts, isInGrid);
   for (const line of lines) if (!isInGrid(line.y)) addEdge(ys, line.y);
   if (ys.length < 2) return null;
+
+  if (tables.length === 0) {
+    // Without a table to keep whole, each text can start its own column at exactly the right place
+    for (const { place, align } of texts) {
+      if (align === 'left' && place.x - xs[0] > CELL_PADDING_MM + 0.8) addEdge(xs, place.x - CELL_PADDING_MM);
+    }
+  }
 
   const pageMiddle = (xs[0] + xs[xs.length - 1]) / 2;
   const isPageCentered = (t: FreeText) =>
@@ -354,6 +425,25 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
       if (a1 < b0 || b1 < a0 || xs[anchorOf(b)] >= right(a.place) - SNAP_MM) continue;
       addEdge(xs, Math.max(right(a.place) + 0.3, b.place.x - CELL_PADDING_MM));
     }
+  }
+
+  /** Indent steps of a text; rounded down for texts that would otherwise run off the paper */
+  const indentOf = (t: FreeText, from: number, to: number) => {
+    if (isPageCentered(t)) return 0;
+    const isRight = t.align === 'right' && t.place.lines === 1;
+    const steps = (isRight ? to - right(t.place) : t.place.x - from) - CELL_PADDING_MM;
+    const isLast = right(t.place) > xs[xs.length - 1] - INDENT_MM;
+    return Math.max(0, isLast ? Math.floor(steps / INDENT_MM + 0.15) : Math.round(steps / INDENT_MM));
+  };
+  if (!tables.some((t) => t.printed?.borderWidth)) {
+    // Room for the whole of the last text, as Excel prints an extra column for what sticks out
+    const ends = texts.flatMap((t) => {
+      if (t.align !== 'left' || t.place.lines > 1) return [];
+      const from = xs[anchorOf(t)];
+      const drawn = widthMm(t.text, t.place.font || page.font, Boolean(t.place.bold), t.place.sizePt);
+      return [from + CELL_PADDING_MM * 2.4 + indentOf(t, from, 0) * INDENT_MM + drawn];
+    });
+    xs[xs.length - 1] = Math.min(page.widthMm - 1, Math.max(xs[xs.length - 1], ...ends));
   }
 
   const colCount = xs.length - 1;
@@ -381,8 +471,38 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
     fontFamily: place.font || page.font,
     fontSize: sizePt,
     fontWeight: place.bold ? ('bold' as const) : undefined,
+    fontStyle: place.italic ? ('italic' as const) : undefined,
     textColor: place.color,
   });
+
+  const richTexts = new Map<string, string>();
+  /** The text with the line breaks of the paper, where Excel would break it elsewhere */
+  const textWithStyles = (
+    text: string,
+    place: PrintedText,
+    size: number,
+    room: number,
+    row: number,
+    col: number,
+    isJustified = false,
+  ) => {
+    if (!place.rows) return text;
+    const font = place.font || page.font;
+    const { words, isUnchanged } = styleWords(place, text);
+    let breaks: number[] = [];
+    if (isUnchanged && place.lines > 1) {
+      const printed = words.flatMap((w, i) => (i > 0 && w.line !== words[i - 1].line ? [i] : []));
+      // Programs differ a little in how wide they draw text. Only justified text is left to wrap by itself,
+      // as Excel does not stretch a line that ends in a break, and only when there is no doubt about it.
+      const isSure = [0.99, 1.01].every(
+        (share) => wrapAt(text, font, Boolean(place.bold), size, room * share).join() === printed.join(),
+      );
+      if (!isJustified || !isSure) breaks = printed;
+    }
+    const rich = richText(words, breaks, place, font, size);
+    if (rich) richTexts.set(`${columnName(col)}${row + 1}`, rich);
+    return breaks.length === 0 ? text : words.map((w, i) => (i === 0 ? '' : breaks.includes(i) ? '\n' : ' ') + w.text).join('');
+  };
 
   for (const table of tables) {
     const printed = table.printed;
@@ -434,7 +554,8 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
           sizePt: 10,
         };
         const own = align === 'right' ? x1 - right(place) : place.x - x0;
-        const free = merge ? own : (usualIndent(align, c) ?? own);
+        const isOpenTitle = !printed.borderWidth && r === 0;
+        const free = merge || isOpenTitle ? own : (usualIndent(align, c) ?? own);
         const inside = x1 - x0 - CELL_PADDING_MM * 2;
         // A text that nearly fills its column needs the room more than its distance to the border
         const spare = place.lines > 1 ? inside * 0.3 : inside - place.width * 1.05;
@@ -445,7 +566,8 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
         const indent = align === 'center' ? 0 : Math.max(0, Math.min(15, steps));
         const room = inside - indent * INDENT_MM;
         const size = fitSize(text, place, place.font || page.font, room);
-        const isTooWide = (textWidth(text, place.font || page.font, Boolean(place.bold)) * size) / PT_PER_MM > room;
+        const isTooWide =
+          widthMm(text, place.font || page.font, Boolean(place.bold), size) > room;
         const number = table.hasHeader && r === 0 ? null : parseIndonesianNumber(text);
         const style = {
           ...base,
@@ -456,14 +578,29 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
           wrap: place.lines > 1 || isTooWide || undefined,
         };
         // Excel shows #### for a number that does not fit, so such a number stays text
-        if (isTooWide && r0 === r1) {
-          const lineCount = Math.ceil((textWidth(text, place.font || page.font, Boolean(place.bold)) * size * 1.15) / PT_PER_MM / Math.max(1, room));
+        const value = textWithStyles(text, place, size, room, r0, c0);
+        if (isTooWide && r0 === r1 && !value.includes('\n')) {
+          const lineCount = 1 + wrapAt(text, place.font || page.font, Boolean(place.bold), size, room).length;
           if (lineCount > place.lines) neededHeights[r0] = Math.max(neededHeights[r0], lineCount * size * 1.25);
         }
         put(
           (number && !isTooWide
-            ? { value: number.value, type: Number, format: numberFormatFor(text, number.format), ...style }
-            : { value: text, type: String, ...style }) as CellObject,
+            ? {
+                value: number.value,
+                type: Number,
+                ...style,
+                format:
+                  align === 'right'
+                    ? paddedFormat(
+                        numberFormatFor(text, number.format),
+                        Math.min(free, x1 - x0 - place.width - 1) - CELL_PADDING_MM,
+                        place.font || page.font,
+                        size,
+                      )
+                    : numberFormatFor(text, number.format),
+                indent: align === 'right' ? undefined : style.indent,
+              }
+            : { value, type: String, ...style }) as CellObject,
           r0,
           c0,
           r1,
@@ -488,22 +625,27 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
     }
     if (!isFree(r0, c0, r1, c1)) {
       const taken = data[r0][c0] as { value?: unknown; type?: unknown } | null;
-      if (taken && taken.type === String) taken.value = `${String(taken.value)} ${text}`;
+      if (taken && taken.type === String) {
+        taken.value = `${String(taken.value)} ${text}`;
+        richTexts.delete(`${columnName(c0)}${r0 + 1}`);
+      }
       else if (isFree(r0, anchorOf(item), r0, anchorOf(item))) {
         put({ value: text, type: String, ...fontOf(place, place.sizePt) } as CellObject, r0, anchorOf(item), r0, anchorOf(item));
       }
       continue;
     }
     const isRight = item.align === 'right' && !isWrapped;
-    const offset = isRight ? xs[c1 + 1] - right(place) : place.x - xs[c0];
-    const indent = isCentered ? 0 : Math.max(0, Math.round((offset - CELL_PADDING_MM) / INDENT_MM));
+    const indent = indentOf(item, xs[c0], xs[c1 + 1]);
     const room = xs[c1 + 1] - xs[c0] - CELL_PADDING_MM * 2 - indent * INDENT_MM;
+    const size = isWrapped ? fitSize(text, place, place.font || page.font, room) : place.sizePt;
+    const value = textWithStyles(text, place, size, room, r0, c0, item.justified);
+    const align = isCentered ? 'center' : isRight ? 'right' : 'left';
     put(
       {
-        value: text,
+        value,
         type: String,
-        ...fontOf(place, isWrapped ? fitSize(text, place, place.font || page.font, room) : place.sizePt),
-        align: isCentered ? 'center' : isRight ? 'right' : 'left',
+        ...fontOf(place, size),
+        align: (item.justified && isWrapped && !value.includes('\n') ? 'justify' : align) as 'left',
         // "justify" spreads wrapped lines over the height of the paragraph, as on paper
         alignVertical: (isWrapped ? 'justify' : 'center') as 'center',
         indent: indent || undefined,
@@ -526,7 +668,7 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
     for (let c = from; c < to; c++) {
       const cell = (owner[row][c] ?? {}) as Record<string, unknown>;
       cell[isAbove ? 'topBorderStyle' : 'bottomBorderStyle'] = line.style;
-      cell[isAbove ? 'topBorderColor' : 'bottomBorderColor'] = '#000000';
+      cell[isAbove ? 'topBorderColor' : 'bottomBorderColor'] = line.color;
       if (!owner[row][c]) put(cell as unknown as CellObject, row, c, row, c);
     }
   }
@@ -562,6 +704,7 @@ export function buildExcelPage(doc: StructuredOcrDocument): ExcelPage | null {
       };
     }),
     page,
+    richTexts,
     margins: {
       left: Math.max(0, xs[0]) / 25.4,
       top: Math.max(0, ys[0]) / 25.4,
@@ -579,11 +722,17 @@ export function printSetup(pages: (ExcelPage | null)[]) {
   return {
     files: {
       transform: {
+        'xl/styles.xml': {
+          // Excel counts column widths in digits of the first font. In this one a digit is as wide on
+          // screen as on paper, so columns come out the same everywhere.
+          transform: (xml: string) =>
+            xml.replace(/<font>(?!<name)/, '<font><sz val="9.5"/><name val="Arial"/>'),
+        },
         'xl/worksheets/sheet{id}.xml': {
           transform: (xml: string, _options: unknown, { sheetIndex }: { sheetIndex: number }) => {
             const sheet = pages[sheetIndex];
             if (!sheet) return xml;
-            const { page, margins } = sheet;
+            const { page, margins, richTexts } = sheet;
             const attributes = Object.entries(margins)
               .map(([side, inches]) => `${side}="${inches.toFixed(3)}"`)
               .join(' ');
@@ -592,6 +741,10 @@ export function printSetup(pages: (ExcelPage | null)[]) {
               `<pageMargins ${attributes} header="0" footer="0"/>` +
               `<pageSetup paperSize="${PAPER_CODES[page.paper]}" orientation="${orientation}" fitToWidth="1" fitToHeight="1"/>`;
             return xml
+              .replace(/<c r="([A-Z]+\d+)"([^>]*) t="s"><v>\d+<\/v><\/c>/g, (cell, address: string, rest: string) => {
+                const rich = richTexts.get(address);
+                return rich ? `<c r="${address}"${rest} t="inlineStr"><is>${rich}</is></c>` : cell;
+              })
               .replace(/<worksheet[^>]*>/, (tag) => `${tag}<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>`)
               .replace(/<drawing |<\/worksheet>/, (tag) => `${setup}${tag}`);
           },
