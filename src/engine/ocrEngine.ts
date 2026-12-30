@@ -2,7 +2,7 @@ import type { Block, Word, Worker } from 'tesseract.js';
 import type { OcrLanguage, OcrProgress, OcrResult, OcrWordBox } from '../types/ocr';
 import { buildStructuredDocument } from '../utils/layoutReconstructor';
 import { documentToText } from '../utils/structuredText';
-import type { LayoutWord } from './layoutAnalysis';
+import { isUnclear, type LayoutWord } from './layoutAnalysis';
 import { flattenPaperForTesseract, preprocessCanvasForOcr, rotateCanvasByQuarterTurns } from './ocrPreprocessing';
 import { readHeadings } from './headingReader';
 import { rereadEmptyRows } from './emptyRowReread';
@@ -127,9 +127,7 @@ async function resolveOfflineOcrPaths(language: OcrLanguage): Promise<{
 }
 
 function countLowConfidence(words: LayoutWord[]): number {
-  return words.filter(
-    (w) => w.confidence > 0 && w.confidence < 52 && /[a-zA-Z0-9]{2,}/.test(w.text),
-  ).length;
+  return words.filter(isUnclear).length;
 }
 
 /** Converts page pixels to 0..1 coordinates of the scanned page, as the searchable PDF needs. */

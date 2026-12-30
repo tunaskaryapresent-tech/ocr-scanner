@@ -16,6 +16,10 @@ import {
 import type { PageLines } from '../engine/tableGrid';
 import { saveDownloadedBlob } from './fileDownload';
 import { isKeyValueTable } from './structuredText';
+import { loadPageFonts } from '../engine/pageFonts';
+import { drawPage } from './pageDrawing';
+import { addDrawnPage } from './pagePdf';
+import { buildWordPage, hasPrintedPage } from './wordPage';
 
 const A4_SHORT_TWIPS = 11906;
 const A4_LONG_TWIPS = 16838;
@@ -249,6 +253,8 @@ export async function exportStructuredLayoutToWord(
   source: StructuredOcrDocument | StructuredOcrDocument[],
   fileName: string,
 ): Promise<void> {
+  const docx = await import('docx');
+  await loadPageFonts();
   const {
     AlignmentType,
     BorderStyle,
@@ -266,7 +272,7 @@ export async function exportStructuredLayoutToWord(
     UnderlineType,
     VerticalAlign,
     WidthType,
-  } = await import('docx');
+  } = docx;
 
   const toDocxAlign = (align: LayoutAlign) => {
     if (align === 'center') return AlignmentType.CENTER;
@@ -529,7 +535,9 @@ export async function exportStructuredLayoutToWord(
     creator: 'KlikDo',
     title: fileName,
     // One section per scanned page, so each page starts on a new sheet with its own orientation
-    sections: (Array.isArray(source) ? source : [source]).map(buildSection),
+    sections: (Array.isArray(source) ? source : [source]).map((doc) =>
+      hasPrintedPage(doc) ? buildWordPage(docx, doc) : buildSection(doc),
+    ),
   });
 
   const blob = await Packer.toBlob(wordDoc);
@@ -546,6 +554,7 @@ export async function exportStructuredLayoutToPdf(
   fileName: string,
 ): Promise<void> {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  await loadPageFonts();
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(fileName || 'KlikDo Dokumen');
   pdfDoc.setCreator('KlikDo');
@@ -691,6 +700,10 @@ export async function exportStructuredLayoutToPdf(
   };
 
   for (const doc of Array.isArray(source) ? source : [source]) {
+    if (hasPrintedPage(doc)) {
+      await addDrawnPage(pdfDoc, drawPage(doc), sanitizeWinAnsi);
+      continue;
+    }
     pageW = doc.landscape ? 841.89 : 595.28;
     pageH = doc.landscape ? 595.28 : 841.89;
     maxW = pageW - marginX * 2;

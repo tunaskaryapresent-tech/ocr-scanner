@@ -2583,6 +2583,354 @@ button:active:not(:disabled) {
   display: contents;
 }
 
+/* The page needs more height than the lists in other sheets */
+.cs-sheet.kd-ocr-sheet {
+  height: min(92dvh, 860px);
+  max-width: 640px;
+}
+
+/* Messages must not cover the save buttons */
+body:has(.kd-ocr-sheet) .kd-toast {
+  top: calc(0.7rem + env(safe-area-inset-top));
+  bottom: auto;
+}
+
+.kd-ocr-sheet > * {
+  flex-shrink: 0;
+}
+
+/* Reading the text of a page and checking the result */
+.kd-ocr-reading {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.kd-ocr-reading-page {
+  position: relative;
+  flex: 1 1 200px;
+  min-height: 140px;
+  display: grid;
+  place-items: center;
+  padding: 0.8rem;
+  border-radius: 14px;
+  background: var(--canvas-bg);
+  color: var(--kd-blue);
+  overflow: hidden;
+}
+
+.kd-ocr-reading-page img {
+  position: absolute;
+  inset: 0.8rem;
+  width: calc(100% - 1.6rem);
+  height: calc(100% - 1.6rem);
+  object-fit: contain;
+}
+
+.kd-ocr-beam {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 22%;
+  border-bottom: 2px solid var(--kd-blue);
+  background: linear-gradient(to bottom, transparent, rgba(25, 103, 255, 0.2));
+  animation: kd-ocr-beam 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes kd-ocr-beam {
+  from {
+    transform: translateY(-60%);
+  }
+  to {
+    transform: translateY(400%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kd-ocr-beam {
+    animation: none;
+  }
+}
+
+.kd-ocr-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.kd-ocr-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.kd-ocr-steps i {
+  font-style: normal;
+  font-weight: 700;
+}
+
+.kd-ocr-steps .active {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.kd-ocr-steps .done,
+.kd-ocr-steps .active i {
+  color: var(--kd-blue);
+}
+
+.kd-ocr-language {
+  flex: 1 1 8.2rem;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--text-muted);
+}
+
+.kd-ocr-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.8rem;
+}
+
+.kd-ocr-views {
+  display: flex;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 11px;
+  background: var(--surface-hover);
+}
+
+.kd-ocr-views button {
+  min-height: 34px;
+  padding: 0.3rem 0.85rem;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kd-ocr-views button[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--kd-blue);
+  box-shadow: var(--shadow-sm);
+}
+
+.kd-ocr-facts {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.kd-ocr-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.13);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.kd-ocr-check svg {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+  color: #d97706;
+}
+
+.kd-ocr-result {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.kd-ocr-paper-scroll {
+  flex: 1 1 210px;
+  min-height: 180px;
+  overflow: auto;
+  padding: 0.6rem;
+  border-radius: 14px;
+  background: var(--canvas-bg);
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Paper stays white in the dark theme too */
+.kd-ocr-paper {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #ffffff;
+  box-shadow: var(--shadow-paper);
+}
+
+.kd-ocr-paper text {
+  user-select: none;
+}
+
+.kd-ocr-unsure {
+  fill: rgba(250, 204, 21, 0.5);
+}
+
+.kd-ocr-area {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 0.35;
+  cursor: text;
+  outline: none;
+}
+
+.kd-ocr-area:hover {
+  fill: rgba(25, 103, 255, 0.07);
+}
+
+.kd-ocr-area:focus-visible,
+.kd-ocr-area.active {
+  fill: rgba(25, 103, 255, 0.12);
+  stroke: #1967ff;
+}
+
+.kd-ocr-paper-bar,
+.kd-ocr-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.kd-ocr-paper-bar span:first-child {
+  flex: 1 1 10rem;
+}
+
+.kd-ocr-paper-bar .cs-btn span {
+  flex: none;
+}
+
+.kd-ocr-edit textarea {
+  flex: 1 1 12rem;
+  min-width: 0;
+  resize: none;
+  padding: 0.55rem 0.7rem;
+  border: 1.5px solid var(--kd-blue);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  /* Smaller text makes iPhones zoom in */
+  font: 500 16px/1.4 inherit;
+  font-family: inherit;
+  outline: none;
+}
+
+.kd-ocr-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 1rem;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  text-align: center;
+}
+
+.kd-ocr-empty img {
+  max-width: 60%;
+  max-height: 45%;
+  min-height: 0;
+  margin-bottom: 0.4rem;
+  box-shadow: var(--shadow-paper);
+}
+
+.kd-ocr-empty p {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.kd-ocr-save {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.kd-ocr-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.kd-ocr-format {
+  position: relative;
+  flex: 1 1 5.1rem;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: var(--kd-blue);
+  color: #ffffff;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.kd-ocr-format:hover:not(:disabled) {
+  background: var(--kd-blue-dark);
+}
+
+.kd-ocr-format:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.kd-ocr-format svg {
+  flex-shrink: 0;
+}
+
+.kd-ocr-format > span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+}
+
+.kd-ocr-format strong {
+  font-size: 0.86rem;
+}
+
+.kd-ocr-format small {
+  font-size: 0.68rem;
+  opacity: 0.88;
+}
+
+.kd-ocr-format .kd-pro-pill {
+  position: absolute;
+  top: -7px;
+  right: 6px;
+  margin: 0;
+}
+
 .cs-pdf-drop {
   flex: 1;
   border: 1.5px dashed var(--border-strong);

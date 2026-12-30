@@ -1,13 +1,19 @@
 import type {
+  PrintedBox,
   PrintedCell,
   PrintedFont,
+  PrintedLine,
   PrintedPage,
   PrintedPicture,
+  PrintedRule,
   PrintedText,
+  PrintedWord,
   StructuredBlock,
 } from '../types/ocr';
-import { groupWordsIntoLines, type LayoutWord } from './layoutAnalysis';
+import { isUnclear, groupWordsIntoLines, type LayoutWord } from './layoutAnalysis';
 import { isKeyValueTable } from '../utils/structuredText';
+import { loadPageFonts, PAGE_FONTS, textInk } from './pageFonts';
+import { chroma, luminance, median, PageReader, toHex, type Rgb } from './pageReader';
 import type { PageLines } from './tableGrid';
 
 export interface PageSizeMm {
@@ -15,32 +21,12 @@ export interface PageSizeMm {
   heightMm: number;
 }
 
-type Rgb = [number, number, number];
-type FontName = PrintedFont;
-
 const PT_PER_MM = 72 / 25.4;
-/** Font size at which glyphs are drawn for comparing them with the page */
-const PROBE = 64;
-const FALLBACKS: Record<FontName, string> = {
-  Arial: 'Arial, Helvetica, "Liberation Sans", sans-serif',
-  'Times New Roman': '"Times New Roman", Times, "Liberation Serif", serif',
-};
-
 const PAPERS: { paper: PrintedPage['paper']; widthMm: number; heightMm: number }[] = [
   { paper: 'A4', widthMm: 210, heightMm: 297 },
   { paper: 'F4', widthMm: 215, heightMm: 330 },
   { paper: 'Letter', widthMm: 215.9, heightMm: 279.4 },
 ];
-
-const luminance = ([r, g, b]: Rgb) => 0.299 * r + 0.587 * g + 0.114 * b;
-const chroma = (c: Rgb) => Math.max(...c) - Math.min(...c);
-const toHex = (c: Rgb) =>
-  `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
-
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[sorted.length >> 1] ?? 0;
-}
 
 /**
  * Decides the real size of the paper. A photo has no scale, so the shape of the page picks A4, F4 or
@@ -66,213 +52,6 @@ function choosePaper(width: number, height: number, capHeight: number): Omit<Pri
   );
   const scale = Math.max(limit * 0.25, Math.min(limit, mmPerPixel));
   return { paper: 'custom', widthMm: width * scale, heightMm: height * scale };
-}
-
-/** Reads colours and ink from the scanned page. */
-class PageReader {
-  private readonly data: Uint8ClampedArray;
-  private readonly width: number;
-  private readonly height: number;
-  /** Contrast of solid black on this page */
-  fullContrast = 0;
-  private readonly probe = document.createElement('canvas');
-
-  constructor(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
-    this.width = canvas.width;
-    this.height = canvas.height;
-    this.data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  }
-
-  pixels(x0: number, y0: number, x1: number, y1: number, maxCount = 4000): Rgb[] {
-    const left = Math.max(0, Math.round(x0));
-    const top = Math.max(0, Math.round(y0));
-    const right = Math.min(this.width, Math.round(x1));
-    const bottom = Math.min(this.height, Math.round(y1));
-    const step = Math.max(1, Math.floor(Math.sqrt(((right - left) * (bottom - top)) / maxCount)));
-    const result: Rgb[] = [];
-    for (let y = top; y < bottom; y += step) {
-      for (let x = left; x < right; x += step) {
-        const i = (y * this.width + x) * 4;
-        result.push([this.data[i], this.data[i + 1], this.data[i + 2]]);
-      }
-    }
-    return result;
-  }
-
-  /** The colour that covers most of an area; text covers less than half of it. */
-  background(x0: number, y0: number, x1: number, y1: number): Rgb {
-    const all = this.pixels(x0, y0, x1, y1, 900);
-    return [0, 1, 2].map((c) => median(all.map((p) => p[c]))) as Rgb;
-  }
-
-  /** The colour of the ink: the pixels that differ most from the background. */
-  ink(box: PrintedText, background: Rgb): Rgb {
-    const all = this.pixels(box.x, box.y, box.x + box.width, box.y + box.height);
-    const distance = (p: Rgb) => Math.abs(luminance(p) - luminance(background)) + chroma(p) * 0.3;
-    const strongest = all.sort((a, b) => distance(b) - distance(a));
-    const used = strongest.slice(0, Math.max(1, Math.round(all.length * 0.06)));
-    return [0, 1, 2].map((c) => used.reduce((n, p) => n + p[c], 0) / used.length) as Rgb;
-  }
-
-  /** Looks for a line drawn just below a text. */
-  hasUnderline(box: PrintedText, paper: Rgb): boolean {
-    // Letters reach into a thin strip here and there; an underline does so along the whole text
-    const count = Math.max(8, Math.floor(box.width / 4));
-    const strip = Math.max(3, box.height * 0.14);
-    for (let y = box.y + box.height * 0.55; y < box.y + box.height * 1.4; y += strip / 2) {
-      let inked = 0;
-      for (let i = 0; i < count; i++) {
-        const x = box.x + (box.width * i) / count;
-        const column = this.pixels(x, y, x + 1, y + strip);
-        if (column.some((p) => luminance(paper) - luminance(p) > 60)) inked++;
-      }
-      if (inked >= count * 0.92) return true;
-    }
-    return false;
-  }
-
-  /** Compares a word on the page with the same word drawn in a font. */
-  compare(word: LayoutWord, font: FontName): { likeness: number; weight: number } | null {
-    const w = 96;
-    const h = 24;
-    const page = this.inkMap(word, w, h);
-    const regular = this.drawnMap(word.text, font, false, w, h);
-    const bold = this.drawnMap(word.text, font, true, w, h);
-    if (!page || !regular || !bold) return null;
-    const sum = (m: Float32Array) => m.reduce((a, b) => a + b, 0);
-    const spread = sum(bold) - sum(regular);
-    if (spread <= 0) return null;
-    return {
-      likeness: Math.max(correlation(page, regular), correlation(page, bold)),
-      weight: (sum(page) - sum(regular)) / spread,
-    };
-  }
-
-  /**
-   * Thickness of the upright borders of a table in pixels. Adding up how dark the pixels across a
-   * border are gives the same answer on a sharp scan and on a blurry photo.
-   */
-  borderWidth(xs: number[], ys: number[]): number {
-    const reach = 7;
-    const widths: number[] = [];
-    for (const x of xs) {
-      for (let r = Math.min(1, ys.length - 2); r < ys.length - 1; r++) {
-        const y = (ys[r] + ys[r + 1]) / 2;
-        const across: number[] = [];
-        for (let dx = -reach; dx <= reach; dx++) {
-          const column = this.pixels(x + dx, y - 2, x + dx + 1, y + 3).map(luminance);
-          if (column.length) across.push(median(column));
-        }
-        const around = Math.max(...across);
-        const ink = across.reduce((sum, value) => sum + Math.max(0, around - value - 6), 0);
-        widths.push(ink / Math.max(60, around - 25));
-      }
-    }
-    return median(widths);
-  }
-
-  /** How far the ink of a word stands out from the paper around it. */
-  contrast(word: LayoutWord): number {
-    const paper = luminance(this.background(word.x0 - 4, word.y0 - 4, word.x1 + 4, word.y1 + 4));
-    const steps = this.pixels(word.x0, word.y0, word.x1, word.y1).map((p) =>
-      Math.abs(paper - luminance(p)),
-    );
-    return steps.sort((a, b) => b - a)[Math.floor(steps.length * 0.02)] || 0;
-  }
-
-  /** Ink of a word from 0 to 1, cut to the ink itself and brought to a fixed size. */
-  private inkMap(word: LayoutWord, w: number, h: number): Float32Array | null {
-    const own = this.contrast(word);
-    if (own < 40) return null;
-    // Thin strokes look grey when blurred. Measured against full black they do not pass for thick ones.
-    const full = own > this.fullContrast * 0.55 ? Math.max(own, this.fullContrast) : own;
-    const paper = luminance(this.background(word.x0 - 4, word.y0 - 4, word.x1 + 4, word.y1 + 4));
-    const left = Math.max(0, Math.round(word.x0) - 2);
-    const top = Math.max(0, Math.round(word.y0) - 2);
-    const width = Math.min(this.width, Math.round(word.x1) + 2) - left;
-    const height = Math.min(this.height, Math.round(word.y1) + 2) - top;
-    if (width < 4 || height < 4) return null;
-    const inkAt = (x: number, y: number) => {
-      const i = ((top + y) * this.width + left + x) * 4;
-      return Math.abs(paper - luminance([this.data[i], this.data[i + 1], this.data[i + 2]])) / full;
-    };
-    let x0 = width;
-    let x1 = 0;
-    let y0 = height;
-    let y1 = 0;
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        if (inkAt(x, y) < 0.42) continue;
-        x0 = Math.min(x0, x);
-        x1 = Math.max(x1, x + 1);
-        y0 = Math.min(y0, y);
-        y1 = Math.max(y1, y + 1);
-      }
-    }
-    if (x1 - x0 < 4 || y1 - y0 < 4) return null;
-    const map = new Float32Array(w * h);
-    const samples = Math.max(1, Math.ceil(Math.max((x1 - x0) / w, (y1 - y0) / h)));
-    for (let i = 0; i < map.length; i++) {
-      for (let s = 0; s < samples * samples; s++) {
-        const u = ((i % w) + ((s % samples) + 0.5) / samples) / w;
-        const v = (Math.floor(i / w) + (Math.floor(s / samples) + 0.5) / samples) / h;
-        const ink = inkAt(Math.floor(x0 + u * (x1 - x0)), Math.floor(y0 + v * (y1 - y0)));
-        map[i] += (ink < 0.12 ? 0 : Math.min(1, ink)) / (samples * samples);
-      }
-    }
-    return map;
-  }
-
-  private drawnMap(
-    text: string,
-    font: FontName,
-    isBold: boolean,
-    w: number,
-    h: number,
-  ): Float32Array | null {
-    const css = `${isBold ? 'bold ' : ''}${PROBE}px ${FALLBACKS[font]}`;
-    this.probe.width = w;
-    this.probe.height = h;
-    const ctx = this.probe.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.font = css;
-    const m = ctx.measureText(text);
-    const width = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-    const height = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-    if (width <= 0 || height <= 0) return null;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#000000';
-    ctx.scale(w / width, h / height);
-    ctx.fillText(text, m.actualBoundingBoxLeft, m.actualBoundingBoxAscent);
-    const data = ctx.getImageData(0, 0, w, h).data;
-    return Float32Array.from({ length: w * h }, (_, i) => 1 - data[i * 4] / 255);
-  }
-}
-
-function correlation(a: Float32Array, b: Float32Array): number {
-  const mean = (m: Float32Array) => m.reduce((x, y) => x + y, 0) / m.length;
-  const ma = mean(a);
-  const mb = mean(b);
-  let ab = 0;
-  let aa = 0;
-  let bb = 0;
-  for (let i = 0; i < a.length; i++) {
-    ab += (a[i] - ma) * (b[i] - mb);
-    aa += (a[i] - ma) ** 2;
-    bb += (b[i] - mb) ** 2;
-  }
-  return ab / Math.sqrt(Math.max(1e-9, aa * bb));
-}
-
-let measureCtx: CanvasRenderingContext2D | null = null;
-
-/** Width of a text in points at a font size of 1 pt. */
-export function textWidth(text: string, font: FontName, isBold: boolean): number {
-  measureCtx ??= document.createElement('canvas').getContext('2d');
-  if (!measureCtx) return text.length * 0.5;
-  measureCtx.font = `${isBold ? 'bold ' : ''}100px ${FALLBACKS[font]}`;
-  return measureCtx.measureText(text).width / 100;
 }
 
 interface PageText {
@@ -319,19 +98,223 @@ function collectTexts(blocks: StructuredBlock[], words: LayoutWord[]) {
   return texts;
 }
 
-function chooseFont(reader: PageReader, words: LayoutWord[], usual: FontName = 'Arial'): FontName {
+interface FontScores {
+  /** How well the words of a part of the page fit each font; higher is better */
+  scores: Map<PrintedFont, number>;
+  wordCount: number;
+}
+
+function scoreFonts(reader: PageReader, words: LayoutWord[], fonts: PrintedFont[]): FontScores {
   const sample = words
     .filter((w) => /^\p{L}{4,}$/u.test(w.text) && w.confidence >= 80)
     .sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0))
-    .slice(0, 24);
-  let votes = 0;
-  for (const word of sample) {
-    const sans = reader.compare(word, 'Arial');
-    const serif = reader.compare(word, 'Times New Roman');
-    if (sans && serif) votes += serif.likeness - sans.likeness;
+    .slice(0, 30);
+  const scores = new Map<PrintedFont, number>();
+  for (const font of fonts) {
+    const likeness: number[] = [];
+    const sizes: number[] = [];
+    for (const word of sample) {
+      const match = reader.compare(word, font);
+      if (!match) continue;
+      const ink = textInk(word.text, font, match.weight > 0.6);
+      likeness.push(match.likeness);
+      sizes.push(Math.log((word.x1 - word.x0) / (ink.right - ink.left)));
+    }
+    // In the right font, all words come out at the same size
+    const center = median(sizes);
+    const spread = median(sizes.map((v) => Math.abs(v - center)));
+    scores.set(font, likeness.reduce((x, y) => x + y, 0) / Math.max(1, likeness.length) - spread * 0.3);
   }
-  if (sample.length < 3 || Math.abs(votes) < sample.length * 0.02) return usual;
-  return votes > 0 ? 'Times New Roman' : 'Arial';
+  return { scores, wordCount: sample.length };
+}
+
+/**
+ * Chooses the font of each part. A page has one font, or one for the text and one for its tables, so
+ * another font is only taken up when a part clearly asks for it.
+ */
+function chooseFonts(parts: FontScores[], fonts: PrintedFont[]): PrintedFont[] {
+  const chosen: PrintedFont[] = [];
+  const bestOf = (part: FontScores, among: PrintedFont[]) =>
+    among.reduce((x, y) => ((part.scores.get(y) ?? 0) > (part.scores.get(x) ?? 0) ? y : x));
+  const known = parts.filter((p) => p.wordCount >= 3);
+  while (known.length > 0 && chosen.length < fonts.length) {
+    let next: { font: PrintedFont; gain: number } | null = null;
+    for (const font of fonts) {
+      if (chosen.includes(font)) continue;
+      const gain = known.reduce((sum, part) => {
+        const now = chosen.length > 0 ? part.scores.get(bestOf(part, chosen))! : 0;
+        const needed = chosen.length === 0 ? 0 : part.wordCount < 8 ? 0.15 : 0.03;
+        const step = part.scores.get(font)! - now;
+        return step > needed ? sum + step * part.wordCount : sum;
+      }, 0);
+      if (gain > (next?.gain ?? 0)) next = { font, gain };
+    }
+    if (!next) break;
+    chosen.push(next.font);
+  }
+  if (chosen.length === 0) return parts.map(() => 'Arial');
+  return parts.map((part) => {
+    const best = bestOf(part, chosen);
+    // One or two words only count when they are clear
+    const isClear = part.wordCount >= 3 || (part.scores.get(best) ?? 0) > (part.scores.get(chosen[0]) ?? 0) + 0.12;
+    return isClear ? best : chosen[0];
+  });
+}
+
+interface WordLook {
+  /** 0 for the regular weight of the font, 1 for bold; blur and thick ink raise it. Null for unclear ink. */
+  weight: number | null;
+  /** How much more the word looks like italic than like upright letters */
+  lean: number;
+}
+
+function readWord(reader: PageReader, word: LayoutWord, font: PrintedFont): WordLook {
+  const upright = reader.compare(word, font);
+  if (!upright) return { weight: null, lean: 0 };
+  return { weight: upright.weight, lean: reader.lean(word) ?? 0 };
+}
+
+/** Font size of a line in pixels, from the width of its words. */
+function measureSize(words: LayoutWord[], font: PrintedFont, isBold: boolean): number {
+  let width = 0;
+  let drawn = 0;
+  const heights: number[] = [];
+  for (const word of words) {
+    const ink = textInk(word.text, font, isBold);
+    heights.push((word.y1 - word.y0) / Math.max(0.1, ink.ascent + ink.descent));
+    if (word.text.length < 2) continue;
+    width += word.x1 - word.x0;
+    drawn += ink.right - ink.left;
+  }
+  const byHeight = median(heights);
+  // Wide letter spacing would otherwise pass for a larger font
+  return drawn > 0 ? Math.min(width / drawn, byHeight * 1.2) : byHeight;
+}
+
+/** Chooses between two states for each word in a row; changing the state in between costs something. */
+function smoothStates(evidence: number[], switchCost: number, usual: boolean): boolean[] {
+  let off = usual ? -switchCost : 0;
+  let on = usual ? 0 : -switchCost;
+  const from: [boolean, boolean][] = [];
+  for (const e of evidence) {
+    const offFromOn = on - switchCost > off;
+    const onFromOff = off - switchCost > on;
+    from.push([offFromOn, onFromOff]);
+    [off, on] = [Math.max(off, on - switchCost) - e, Math.max(on, off - switchCost) + e];
+  }
+  let state = usual ? on >= off - switchCost : on - switchCost > off;
+  const states: boolean[] = [];
+  for (let i = evidence.length - 1; i >= 0; i--) {
+    states.unshift(state);
+    if (from[i][state ? 1 : 0]) state = !state;
+  }
+  return states;
+}
+
+const letterCount = (word: LayoutWord) => word.text.replace(/[^\p{L}\d]/gu, '').length;
+
+/** Bold, leaning and underlined words within a text, and where its lines stand on the paper. */
+function readRows(
+  text: PageText,
+  reader: PageReader,
+  looks: Map<LayoutWord, WordLook>,
+  font: PrintedFont,
+  usualWeight: number,
+  weightSpread: number,
+  pxPerPt: number,
+  paper: Rgb,
+): PrintedLine[] {
+  const { place, words, cell, block } = text;
+  const lines = groupWordsIntoLines(words);
+  const inOrder = lines.flatMap((l) => l.words);
+  const sizePx = place.sizePt * pxPerPt;
+  const isTitle = block.kind === 'heading' || block.kind === 'kop';
+
+  const height = median(inOrder.map((w) => w.y1 - w.y0));
+  const isBoldCell = Boolean(cell && !text.isPairs && place.bold);
+  const isMixed = !isTitle && !isBoldCell && inOrder.filter((w) => letterCount(w) > 1).length > 1;
+  const bold = isMixed
+    ? smoothStates(
+        inOrder.map((w) => {
+          const weight = looks.get(w)?.weight;
+          if (weight === null || weight === undefined || letterCount(w) < 2) return 0;
+          const sure = Math.min(1, letterCount(w) / 4);
+          return Math.max(-0.35, Math.min(0.35, weight - usualWeight - 0.5)) * sure;
+        }),
+        // Cells rarely hold bold and regular words together
+        Math.max(0.14, Math.min(0.45, weightSpread * 2)) * (cell && !text.isPairs ? 2 : 1),
+        Boolean(place.bold),
+      )
+    : inOrder.map(() => Boolean(place.bold));
+  const italic = smoothStates(
+    inOrder.map((w) => {
+      const lean = /\p{L}{3}/u.test(w.text) ? looks.get(w)?.lean : null;
+      if (!lean) return 0;
+      // Capitals such as S, A and W lean a little by themselves
+      const usual = w.text === w.text.toUpperCase() ? 0.02 : 0.27;
+      return Math.max(-0.4, Math.min(0.4, lean + usual));
+    }),
+    0.25,
+    false,
+  );
+  if (!isTitle && inOrder.length <= 5) {
+    // Short texts are rarely mixed; the exception is an unclear word
+    const letters = (all: LayoutWord[]) => all.reduce((n, w) => n + letterCount(w), 0);
+    const share = letters(inOrder.filter((_, i) => bold[i])) / Math.max(1, letters(inOrder));
+    if (share > 0.6) bold.fill(true);
+    else if (height < 24) bold.fill(false);
+  }
+
+  let at = 0;
+  return lines.map((line) => {
+    const feet: number[] = [];
+    const result = line.words.map((w) => {
+      const isBold = bold[at];
+      const ink = textInk(w.text, font, isBold);
+      const drawn: PrintedWord = { text: w.text, x: w.x0, width: w.x1 - w.x0 };
+      if (isUnclear(w)) drawn.isUnsure = true;
+      if (isBold) drawn.bold = true;
+      if (italic[at]) drawn.italic = true;
+      if (!place.underline && /[\p{L}\d]/u.test(w.text)) feet.push(w.y1 - ink.descent * sizePx);
+      if (/[\p{L}\d]/u.test(w.text)) feet.push(w.y0 + ink.ascent * sizePx);
+      at++;
+      return drawn;
+    });
+    const baseline = feet.length > 0 ? median(feet) : line.y1;
+    line.words.forEach((w, i) => {
+      if (cell?.fill || letterCount(w) < 2) return;
+      if (place.underline || reader.hasUnderline(boxOf(w), paper, [baseline + sizePx * 0.05, baseline + sizePx * 0.26])) {
+        result[i].underline = true;
+      }
+    });
+    return {
+      x: line.x0,
+      width: line.x1 - line.x0,
+      baseline,
+      words: result,
+    };
+  });
+}
+
+const boxOf = (w: LayoutWord): PrintedBox => ({ x: w.x0, y: w.y0, width: w.x1 - w.x0, height: w.y1 - w.y0 });
+
+/** Text is justified when the lines that go on below all end at the same right margin. */
+function markJustified(blocks: StructuredBlock[], pxPerMm: number): void {
+  const wrapped = blocks.flatMap((block) => {
+    if (block.kind !== 'paragraph' || block.align !== 'left' || !block.printed?.rows) return [];
+    const ends = block.printed.rows.slice(0, -1).map((r) => r.x + r.width);
+    return ends.length > 0 ? [{ block, ends }] : [];
+  });
+  const all = wrapped.flatMap((w) => w.ends).sort((a, b) => a - b);
+  if (all.length < 2) return;
+  const margin = all[Math.floor(all.length * 0.75)];
+  const reaches = (x: number) => Math.abs(x - margin) < 1.1 * pxPerMm;
+  const isJustifiedPage = all.filter(reaches).length >= all.length * 0.8;
+  for (const { block, ends } of wrapped) {
+    // Long paragraphs speak for themselves, short ones follow the page
+    const isEven = ends.every(reaches) || (ends.length > 1 && Math.max(...ends) - Math.min(...ends) < 1.1 * pxPerMm);
+    block.justified = isEven && (isJustifiedPage || ends.length > 2) ? true : undefined;
+  }
 }
 
 /** A header with merged cells, such as a day above its classes, takes more than one row. */
@@ -382,8 +365,11 @@ function markBold(texts: PageText[], weights: (number | null)[]): void {
       first.block.kind === 'heading' ||
       (first.block.kind === 'kop' &&
         ((height > usualHeight * 1.25 && height > tallestIn(first.blockIndex) * 0.9) || (text === text.toUpperCase() && first.block.lines.length === 1)));
+    // Next to a clearly bolder text, a thin title was printed thin
+    const ownWeight = measured.length > 0 ? median(measured) : 1;
+    const isThinTitle = isTitle && ownWeight < 0.45 && known.some((w) => w > ownWeight + 0.6);
     const isOneSmallText = height < 24 && (first.isPairs || measured.length < 2);
-    const needed = isTitle ? -0.4 : isOneSmallText ? (first.isPairs ? 1.05 : neededWhenSmall) : letters < 10 ? 0.75 : 0.5;
+    const needed = isThinTitle ? 9 : isTitle ? -0.4 : isOneSmallText ? (first.isPairs ? 1.05 : neededWhenSmall) : letters < 10 ? 0.75 : 0.5;
     const inTable =
       first.cell && !first.isPairs
         ? texts.flatMap((t, i) =>
@@ -541,6 +527,8 @@ async function cutPictures(
 
   const edge = pad + 6;
   const pictures: PrintedPicture[] = [];
+  const isInside = (w: LayoutWord, box: { x0: number; y0: number; x1: number; y1: number }) =>
+    (w.x0 + w.x1) / 2 > box.x0 && (w.x0 + w.x1) / 2 < box.x1 && (w.y0 + w.y1) / 2 > box.y0 && (w.y0 + w.y1) / 2 < box.y1;
   for (const a of found.sort((p, q) => q.count - p.count)) {
     const box = {
       x0: a.x0 * cell - 4,
@@ -554,6 +542,8 @@ async function cutPictures(
     const touchesEdge =
       box.x0 < edge || box.y0 < edge || box.x1 > canvas.width - edge || box.y1 > canvas.height - edge;
     if (touchesEdge || width < 9 || height < 6 || width > 120 || height > 90) continue;
+    // The lines of a crooked table around its text, which would show up behind that text
+    if (words.filter((w) => isInside(w, box)).length >= 6) continue;
     if (pictures.length >= 4) break;
     const cut = document.createElement('canvas');
     cut.width = box.x1 - box.x0;
@@ -625,7 +615,7 @@ export async function applyPrintedLook(
     .map((w) => reader.contrast(w))
     .sort((a, b) => a - b);
   reader.fullContrast = contrasts[Math.floor(contrasts.length * 0.9)] || 0;
-  const font = chooseFont(reader, words);
+  const fonts: PrintedFont[] = (await loadPageFonts()) ? PAGE_FONTS : ['Arial', 'Times New Roman'];
   const paper = reader.background(pad, pad, canvas.width - pad, canvas.height - pad);
   const texts = collectTexts(blocks, words);
   for (const block of blocks) {
@@ -634,41 +624,49 @@ export async function applyPrintedLook(
     readCellAlignment(block);
   }
 
-  // A table is often set in another font than the text around it
-  const parts = new Map<StructuredBlock | null, PageText[]>();
+  // Titles and tables are often set in another font than the text around them
+  const usualHeight = median(texts.flatMap((t) => t.words.map((w) => w.y1 - w.y0)));
+  const parts = new Map<StructuredBlock | 'title' | null, PageText[]>();
   for (const t of texts) {
-    const part = t.cell && !t.isPairs ? t.block : null;
+    const isLarge = !t.cell && median(t.words.map((w) => w.y1 - w.y0)) > usualHeight * 1.25;
+    const part = t.cell && !t.isPairs ? t.block : isLarge ? 'title' : null;
     parts.set(part, [...(parts.get(part) || []), t]);
   }
-  for (const own of parts.values()) {
-    const used = chooseFont(
-      reader,
-      own.flatMap((t) => t.words),
-      font,
-    );
-    if (used !== font) own.forEach((t) => (t.place.font = used));
-  }
+  const partTexts = [...parts.values()];
+  const partFonts = chooseFonts(
+    partTexts.map((own) =>
+      scoreFonts(
+        reader,
+        own.flatMap((t) => t.words),
+        fonts,
+      ),
+    ),
+    fonts,
+  );
+  // The page is named after the font of the text around the tables
+  const bodyPart = [...parts.keys()].indexOf(null);
+  const font = partFonts[bodyPart] ?? partFonts[0] ?? 'Arial';
+  partTexts.forEach((own, i) => {
+    if (partFonts[i] !== font) own.forEach((t) => (t.place.font = partFonts[i]));
+  });
 
+  const looks = new Map<LayoutWord, WordLook>();
+  for (const t of texts) {
+    for (const word of t.words) looks.set(word, readWord(reader, word, t.place.font || font));
+  }
   const weights = texts.map((t) => {
-    const measured = t.words
+    const measured = [...t.words]
       .filter((w) => /[\p{L}\d]{2}/u.test(w.text))
       .sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0))
       .slice(0, 5)
-      .flatMap((w) => reader.compare(w, t.place.font || font)?.weight ?? []);
+      .flatMap((w) => looks.get(w)?.weight ?? []);
     return measured.length > 0 ? median(measured) : null;
   });
   markBold(texts, weights);
 
   texts.forEach(({ place, words: inside, cell }) => {
     const lines = groupWordsIntoLines(inside);
-    const sizes = lines.map((line) => {
-      const width = line.x1 - line.x0;
-      const drawn = textWidth(line.text, place.font || font, Boolean(place.bold));
-      const byWidth = (width * mm * PT_PER_MM) / Math.max(0.1, drawn);
-      const byHeight = (line.height * mm * PT_PER_MM) / (pageSize ? 1 : 0.72);
-      // Wide letter spacing would otherwise pass for a larger font
-      return line.text.length < 3 ? byHeight : Math.min(byWidth, byHeight * 1.2);
-    });
+    const sizes = lines.map((line) => measureSize(line.words, place.font || font, Boolean(place.bold)) * mm * PT_PER_MM);
     place.sizePt = median(sizes) || 10;
     const background = cell?.fill
       ? (cell.fill.match(/[0-9A-F]{2}/g)?.map((v) => parseInt(v, 16)) as Rgb)
@@ -703,18 +701,60 @@ export async function applyPrintedLook(
     }
   }
 
-  // Text of nearly the same size is one size; small differences come from the measuring
+  // Text of nearly the same size is one size; small differences come from the measuring. Only texts with
+  // enough letters found a size of their own, the others follow the nearest one.
+  const lettersOf = (t: PageText) => t.words.reduce((n, w) => n + letterCount(w), 0);
   const bySize = texts.filter((t) => t.words.length > 0).sort((a, b) => a.place.sizePt - b.place.sizePt);
-  for (let from = 0; from < bySize.length; ) {
+  const founders = bySize.filter((t) => lettersOf(t) >= 12);
+  const shared: number[] = [];
+  for (let from = 0; from < founders.length; ) {
     let to = from + 1;
-    while (to < bySize.length && bySize[to].place.sizePt <= bySize[from].place.sizePt * 1.16) to++;
-    const group = bySize.slice(from, to);
-    const shared = Math.round(
-      median(group.flatMap((t) => t.words.map(() => t.place.sizePt))) * 2,
-    ) / 2;
-    for (const t of group) t.place.sizePt = Math.max(5, shared);
+    while (to < founders.length && founders[to].place.sizePt <= founders[from].place.sizePt * 1.09) to++;
+    shared.push(median(founders.slice(from, to).flatMap((t) => t.words.map(() => t.place.sizePt))));
     from = to;
   }
+  for (const { place } of bySize) {
+    const own = place.sizePt;
+    const near = shared.filter((size) => own > size / 1.17 && own < size * 1.17);
+    const size = near.length > 0 ? near.reduce((a, b) => (Math.abs(b - own) < Math.abs(a - own) ? b : a)) : own;
+    place.sizePt = Math.max(5, Math.round(size * 2) / 2);
+  }
+
+  const weightsOf = (some: PageText[]) =>
+    some
+      .filter((t) => !t.place.bold)
+      .flatMap((t) => t.words.filter((w) => letterCount(w) > 2).flatMap((w) => looks.get(w)?.weight ?? []));
+  const wordWeights = weightsOf(texts);
+  const usualWeight = Math.min(0.75, median(wordWeights));
+  const weightSpread = median(wordWeights.map((w) => Math.abs(w - usualWeight)));
+  // The small letters of a table look heavier than the text around it when a photo is blurry
+  const usualIn = new Map(
+    blocks.map((block) => {
+      const own = block.kind === 'table' ? weightsOf(texts.filter((t) => t.block === block)) : [];
+      const usual = median(own);
+      return [block, own.length >= 8 && usual < 0.75 ? Math.max(usualWeight, usual) : usualWeight];
+    }),
+  );
+  for (const t of texts) {
+    if (t.words.length === 0) continue;
+    const rows = readRows(
+      t,
+      reader,
+      looks,
+      t.place.font || font,
+      usualIn.get(t.block) ?? usualWeight,
+      weightSpread,
+      1 / (mm * PT_PER_MM),
+      paper,
+    );
+    const all = rows.flatMap((r) => r.words);
+    if (t.block.kind !== 'heading' && t.block.kind !== 'kop') t.place.bold = all.every((w) => w.bold) || undefined;
+    t.place.italic = all.every((w) => w.italic) || undefined;
+    t.place.underline = all.every((w) => w.underline || !/[\p{L}\d]/u.test(w.text)) || undefined;
+    t.place.rows = rows;
+  }
+
+  markJustified(blocks, 1 / mm);
 
   const pictures = await cutPictures(canvas, pageLines.cleanCanvas, words, pageLines, pad, mm);
   const toMm = (box: { x: number; y: number; width: number; height: number } | undefined) => {
@@ -723,6 +763,11 @@ export async function applyPrintedLook(
     box.y = (box.y - pad) * mm;
     box.width *= mm;
     box.height *= mm;
+  };
+  const placeRule = (rule: PrintedRule | undefined) => {
+    if (!rule) return;
+    Object.assign(rule, reader.ruleLook(rule));
+    toMm(rule);
   };
   for (const block of blocks) {
     if (block.kind === 'table' && block.printed) {
@@ -740,11 +785,22 @@ export async function applyPrintedLook(
       }
       table.xs = table.xs.map((x) => (x - pad) * mm);
       table.ys = table.ys.map((y) => (y - pad) * mm);
-      table.rules?.forEach(toMm);
-    } else if (block.kind === 'kop') toMm(block.printedRule);
-    else if (block.kind === 'rule') toMm(block.printed);
+      table.rules?.forEach(placeRule);
+    } else if (block.kind === 'kop') placeRule(block.printedRule);
+    else if (block.kind === 'rule') placeRule(block.printed);
   }
-  texts.forEach((t) => toMm(t.place));
+  texts.forEach((t) => {
+    toMm(t.place);
+    for (const row of t.place.rows || []) {
+      row.x = (row.x - pad) * mm;
+      row.width *= mm;
+      row.baseline = (row.baseline - pad) * mm;
+      for (const word of row.words) {
+        word.x = (word.x - pad) * mm;
+        word.width *= mm;
+      }
+    }
+  });
   pictures.forEach(toMm);
   return { ...size, font, pictures };
 }

@@ -53,7 +53,10 @@ export function isNoise(word: LayoutWord): boolean {
   );
 }
 
-/** Drops logos and drawings that were read as a few odd characters, such as "(A;", much taller than the text. */
+/**
+ * Drops logos and drawings that were read as a few odd characters, such as "(A;", much taller than the
+ * text. A lone small letter of that size is a signature: a wave of the pen reads as a clear "m".
+ */
 export function withoutDrawings(words: LayoutWord[]): LayoutWord[] {
   const typical = median(
     words.map((w) => w.y1 - w.y0),
@@ -62,7 +65,7 @@ export function withoutDrawings(words: LayoutWord[]): LayoutWord[] {
   return words.filter(
     (w) =>
       w.y1 - w.y0 < typical * 2.2 ||
-      w.confidence >= 85 ||
+      (w.confidence >= 85 && !/^\p{Ll}$/u.test(w.text)) ||
       /[\p{L}\d]{2}/u.test(w.text),
   );
 }
@@ -123,6 +126,10 @@ interface Extent {
 export function placeRule(rule: PageRule) {
   return { x: rule.xStart, y: rule.y, width: rule.xEnd - rule.xStart, height: 0 };
 }
+
+/** Words that the user should check against the page */
+export const isUnclear = (w: LayoutWord) =>
+  w.confidence > 0 && w.confidence < 52 && /[a-zA-Z0-9]{2,}/.test(w.text);
 
 /** Notes where a text stands, still in page pixels. `applyPrintedLook` adds the size and turns it into mm. */
 export function placeText(parts: Extent[], lines: number): PrintedText {
@@ -207,6 +214,8 @@ function alignmentFrom(
     // Numbers of equal length line up on both sides, so the free space decides
     const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
     const offset = mean(extents.map((e) => e.left - e.right));
+    // They stand at the very start of the column, such as the numbers in front of names
+    if (left <= height * 0.5 && mean(extents.map((e) => e.left)) < height * 0.25 && offset < -height) return 'left';
     return left <= height * 0.5 && Math.abs(offset) <= height * 0.7 ? 'center' : 'right';
   }
   if (left <= height * 0.5) return 'left';
@@ -781,6 +790,36 @@ export function takeSideHeadings(words: LayoutWord[]): { headings: VisualLine[];
 }
 
 /**
+ * Splits "Nomor : 045/XII/2026          Bandung, 18 Desember 2026" after the value when the lines around it
+ * are plain "Label : Value" lines. The text on the right would otherwise become part of the value.
+ */
+function takeSideNotes(lines: VisualLine[], frame: PageFrame): { lines: VisualLine[]; notes: VisualLine[] } {
+  const notes: VisualLine[] = [];
+  const width = frame.right - frame.left;
+  const result = lines.map((line, i) => {
+    const gaps = gapsOf(line, Math.max(line.height * 3, width * 0.06)).filter((g) =>
+      line.words.some((w) => w.x1 <= g.from && w.text.includes(':')),
+    );
+    if (gaps.length !== 1) return line;
+    const left = groupWordsIntoLines(line.words.filter((w) => w.x1 <= gaps[0].from));
+    const right = groupWordsIntoLines(line.words.filter((w) => w.x0 >= gaps[0].to));
+    if (left.length !== 1 || right.length !== 1 || right[0].text.includes(':')) return line;
+    const pair = parseKeyValue(left[0]);
+    if (!pair || pair.valueX > gaps[0].from) return line;
+    const isPlainPair = (other: VisualLine | undefined) =>
+      other !== undefined &&
+      Math.abs(other.x0 - line.x0) < line.height &&
+      Math.abs(other.y0 - line.y0) < line.height * 4 &&
+      other.x1 < right[0].x0 &&
+      parseKeyValue(other) !== null;
+    if (!isPlainPair(lines[i + 1]) && !isPlainPair(lines[i - 1])) return line;
+    notes.push(right[0]);
+    return left[0];
+  });
+  return { lines: result, notes };
+}
+
+/**
  * Builds the ordered document blocks for a page from recognized words, table grids and rules.
  * The same code serves Tesseract, ML Kit and the text layer of digital PDFs.
  */
@@ -803,26 +842,28 @@ export function analyzeLayout(
 
   const { headings, rest } = takeSideHeadings(freeWords);
   const sideHeadings = headings.filter(isTrustedLine);
-  const lines = groupWordsIntoLines(rest).filter(isTrustedLine);
+  const allLines = groupWordsIntoLines(rest).filter(isTrustedLine);
   const bodyHeight = median(
-    lines.map((l) => l.height),
+    allLines.map((l) => l.height),
     22,
   );
   // Text margins come from the text itself, because photos rarely keep the full paper margin
   const textFrame: PageFrame = {
     left: Math.max(
       frame.left,
-      Math.min(frame.right, ...[...lines, ...sideHeadings].map((l) => l.x0), ...grids.map((g) => g.x0)),
+      Math.min(frame.right, ...[...allLines, ...sideHeadings].map((l) => l.x0), ...grids.map((g) => g.x0)),
     ),
     right: Math.min(
       frame.right,
-      Math.max(frame.left, ...lines.map((l) => l.x1), ...grids.map((g) => g.x1)),
+      Math.max(frame.left, ...allLines.map((l) => l.x1), ...grids.map((g) => g.x1)),
     ),
   };
   if (textFrame.right - textFrame.left < (frame.right - frame.left) * 0.5) {
     textFrame.left = frame.left;
     textFrame.right = frame.right;
   }
+
+  const { lines, notes } = takeSideNotes(allLines, textFrame);
 
   // Blank areas between text lines that hold a table or a rule split the text into sections
   const items: { y: number; blocks: StructuredBlock[] }[] = [];
@@ -838,6 +879,13 @@ export function analyzeLayout(
     items.push({
       y: Math.min(heading.y0, ...beside.map((l) => (l.y0 + l.y1) / 2 - 1)),
       blocks: linesToTextBlocks([heading], textFrame, bodyHeight),
+    });
+  }
+
+  for (const note of notes) {
+    items.push({
+      y: Math.min(...lines.filter((l) => l.y1 > note.y0 && l.y0 < note.y1).map((l) => (l.y0 + l.y1) / 2)) - 1,
+      blocks: linesToTextBlocks([note], textFrame, bodyHeight),
     });
   }
 
