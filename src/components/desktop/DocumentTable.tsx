@@ -1,4 +1,4 @@
-import { FileText, FolderOpen, ScanText, Send, Trash2 } from 'lucide-react';
+import { FileText, FolderInput, FolderOpen, ScanText, Send, Trash2 } from 'lucide-react';
 import type { ScanHistoryItem } from '../../types/ocr';
 import type { DocumentSummary } from '../../utils/documentLibrary';
 
@@ -6,10 +6,14 @@ export interface DocumentTableProps {
   documents: DocumentSummary[];
   /** Texts read before documents were kept, without a document of their own */
   history?: ScanHistoryItem[];
+  /** Folder of each document that is in one */
+  folderById: Map<string, string>;
   openDocumentId: string | null;
   emptyText: string;
   onOpenDocument: (id: string) => void;
   onSendDocument: (id: string) => void;
+  /** Opens the name and folder of a document */
+  onFileDocument: (id: string) => void;
   onDeleteDocument: (id: string) => void;
   onSelectHistory: (item: ScanHistoryItem) => void;
   onDeleteHistory: (id: string) => void;
@@ -26,10 +30,12 @@ function formatChanged(time: number): string {
 export function DocumentTable({
   documents,
   history = [],
+  folderById,
   openDocumentId,
   emptyText,
   onOpenDocument,
   onSendDocument,
+  onFileDocument,
   onDeleteDocument,
   onSelectHistory,
   onDeleteHistory,
@@ -48,6 +54,7 @@ export function DocumentTable({
       <thead>
         <tr>
           <th scope="col">Nama</th>
+          <th scope="col" className="kw-col-folder">Folder</th>
           <th scope="col" className="kw-col-pages">Halaman</th>
           <th scope="col" className="kw-col-text">Teks</th>
           <th scope="col" className="kw-col-date">Diubah</th>
@@ -66,10 +73,20 @@ export function DocumentTable({
                 {doc.id === openDocumentId && <em>Terbuka</em>}
               </button>
             </td>
+            <td className="kw-col-folder">{folderById.get(doc.id) ?? ''}</td>
             <td className="kw-col-pages">{doc.pageCount}</td>
             <td className="kw-col-text">{doc.text ? 'Sudah dikenali' : 'Belum'}</td>
             <td className="kw-col-date">{formatChanged(doc.updatedAt)}</td>
             <td className="kw-col-actions">
+              <button
+                type="button"
+                className="kw-icon-btn"
+                onClick={() => onFileDocument(doc.id)}
+                aria-label={`Ubah nama atau folder ${doc.title}`}
+                title="Nama dan folder"
+              >
+                <FolderInput size={16} />
+              </button>
               <button
                 type="button"
                 className="kw-icon-btn"
@@ -99,6 +116,7 @@ export function DocumentTable({
                 <span>{item.fileName}</span>
               </button>
             </td>
+            <td className="kw-col-folder" />
             <td className="kw-col-pages">1</td>
             <td className="kw-col-text">Hanya teks</td>
             <td className="kw-col-date">{formatChanged(item.timestamp)}</td>

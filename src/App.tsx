@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -20,6 +20,7 @@ import type { DesktopTab } from './components/desktop/DesktopMain';
 import type { Menu } from './components/desktop/DesktopMenu';
 import type { ScanSource } from './components/desktop/ScanSourceView';
 import { DeviceLinkSheet } from './components/DeviceLinkSheet';
+import { DocumentFilingSheet } from './components/DocumentFilingSheet';
 import { DocumentStudio } from './components/DocumentStudio';
 import { FilesView } from './components/FilesView';
 import { HomeView } from './components/HomeView';
@@ -107,18 +108,20 @@ import {
   supabase,
 } from './utils/supabaseClient';
 import { captureInviteLink, claimPendingInvite, loadPendingInvite } from './utils/referral';
-import { cancelActiveOcr, cleanOcrText, runOcrOnCanvas } from './utils/ocrEngine';
+import { cancelActiveOcr, cleanOcrText, readPagePreview, runOcrOnCanvas } from './utils/ocrEngine';
 import {
   clearDocuments,
   deleteDocument,
   listDocuments,
   openDocument,
   saveDocument,
+  updateDocument,
   type DocumentSnapshot,
   type DocumentSummary,
 } from './utils/documentLibrary';
 import { isProAdDue, recordLogin, saveProAdShown } from './utils/banners';
-import { suggestDocumentName } from './utils/documentName';
+import { recogniseDocument, type DocumentKind } from './utils/documentKind';
+import { hasAutomaticName, suggestDocumentName } from './utils/documentName';
 import { useDesktopLayout } from './utils/useDesktopLayout';
 import { useDeviceLink } from './utils/useDeviceLink';
 import { expandPdfFiles, isPdf } from './utils/pdfTools';
@@ -127,11 +130,13 @@ import { useScannerFolder } from './utils/useScannerFolder';
 import { isWindowsApp, sendToWindows, WINDOWS_APP_URL } from './utils/windowsApp';
 import { forgetThisComputer } from './utils/windowsDevices';
 import {
+  loadAutoFiling,
   loadDefaultFilter,
   loadHistory,
   loadOcrLanguage,
   loadTheme,
   loadWelcomeDone,
+  saveAutoFiling,
   saveDefaultFilter,
   saveHistory,
   saveOcrLanguage,
@@ -174,8 +179,25 @@ function makeDefaultTitle(prefix = 'KlikDo'): string {
 /** Quiet time after a photo before cropping starts where that holds up the screen, and so the next shot */
 const SHUTTER_QUIET_MS = 700;
 
+/** Pause before a new document is read in the background to name it */
+const FILING_DELAY_MS = 900;
+/** Longest side of the page for that, in pixels */
+const FILING_PAGE_SIZE = 1800;
+
 /** How long a new photo waits for flattening and cleaning before it opens without them */
 const TIDY_WAIT_MS = 9000;
+
+/** Kind of each stored document by its OCR text, so that a long list is not searched on every change */
+const kindByDocument = new WeakMap<DocumentSummary, DocumentKind | null>();
+
+function kindOf(doc: DocumentSummary): DocumentKind | null {
+  let kind = kindByDocument.get(doc);
+  if (kind === undefined) {
+    kind = recogniseDocument(doc.text);
+    kindByDocument.set(doc, kind);
+  }
+  return kind;
+}
 
 const HIDDEN_TEXT_NOTICE = 'Ada tulisan yang tertutup tangan atau benda. Foto ulang agar lengkap.';
 
@@ -204,6 +226,9 @@ export default function App() {
   const [documentId, setDocumentId] = useState<string | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [language, setLanguage] = useState<OcrLanguage>(() => loadOcrLanguage());
+
+  const [autoFiling, setAutoFiling] = useState<boolean>(() => loadAutoFiling());
+  const [filingId, setFilingId] = useState<string | null>(null);
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [cameraBatchMode, setCameraBatchMode] = useState(false);
@@ -315,6 +340,9 @@ export default function App() {
   const searchingHandwriting = useRef(new WeakSet<PreprocessOptions>());
   /** Page options that the page's thumbnail shows, or will show once it is drawn */
   const thumbnailOptions = useRef(new WeakSet<PreprocessOptions>());
+  // For work that ends after another document may have been opened
+  const latestDocRef = useRef({ documentId, documents, autoFiling });
+  latestDocRef.current = { documentId, documents, autoFiling };
   const activePage = pages.find((p) => p.id === activePageId) || pages[0] || null;
 
   useEffect(() => {
@@ -382,6 +410,70 @@ export default function App() {
         notify('Dokumen gagal disimpan di Dokumen Saya. Unduh PDF agar tidak hilang.');
       });
   }, [notify]);
+
+  const folderById = useMemo(() => {
+    const folders = new Map<string, string>();
+    for (const doc of documents) {
+      // Documents whose text was read before there were folders are put in one too
+      const folder = doc.folder ?? (autoFiling ? kindOf(doc)?.folder : '');
+      if (folder) folders.set(doc.id, folder);
+    }
+    return folders;
+  }, [documents, autoFiling]);
+
+  const showUpdatedDocument = useCallback((summary: DocumentSummary) => {
+    setDocuments((prev) => [summary, ...prev.filter((d) => d.id !== summary.id)]);
+  }, []);
+
+  /** Names a document after what its text says it is, and puts it in the folder for that */
+  const fileByText = useCallback(
+    async (id: string, text: string) => {
+      const { autoFiling: isOn, documents: others } = latestDocRef.current;
+      const kind = isOn ? recogniseDocument(text) : null;
+      if (!kind) return;
+      const otherNames = others.filter((d) => d.id !== id).map((d) => d.title);
+      flushDocumentSave();
+      let isNamed = false;
+      try {
+        const summary = await updateDocument(id, (doc) => {
+          const title = suggestDocumentName(doc.title, text, otherNames);
+          isNamed = title !== doc.title;
+          return {
+            ...(isNamed && { title }),
+            ...(doc.folder === undefined && { folder: kind.folder }),
+          };
+        });
+        if (!summary) return;
+        showUpdatedDocument(summary);
+        // A name typed in the meantime stays
+        if (latestDocRef.current.documentId === id && isNamed) {
+          setDocTitle((title) => (hasAutomaticName(title) ? summary.title : title));
+        }
+        if (isNamed) notify(`Disimpan sebagai ${summary.title}, folder ${summary.folder || kind.folder}`);
+      } catch (err) {
+        console.error('[klikdo-filing] Document not filed:', err);
+      }
+    },
+    [flushDocumentSave, notify, showUpdatedDocument],
+  );
+
+  /** Reads part of the first page of a new document in the background, to file it */
+  const fileNewDocument = useCallback(
+    async (id: string, page: ScannedPage) => {
+      const isLatin = page.language !== 'jpn' && page.language !== 'ara';
+      if (!latestDocRef.current.autoFiling || !isLatin) return;
+      try {
+        // The editor opens first
+        await new Promise((r) => window.setTimeout(r, FILING_DELAY_MS));
+        const text = await readPagePreview(await renderPageForOcr(page, FILING_PAGE_SIZE));
+        await fileByText(id, text);
+      } catch (err) {
+        // The user started OCR, whose text files the document instead
+        if (!(err instanceof DOMException)) console.warn('[klikdo-filing] Page not read:', err);
+      }
+    },
+    [fileByText],
+  );
 
   const driveBackup = useDriveBackup({
     account: authUser,
@@ -813,11 +905,13 @@ export default function App() {
 
   useEffect(() => saveDefaultFilter(defaultFilter), [defaultFilter]);
   useEffect(() => saveOcrLanguage(language), [language]);
+  useEffect(() => saveAutoFiling(autoFiling), [autoFiling]);
 
   useBackButton(screen === 'studio', () => setScreen('main'));
   useBackButton(isCameraOpen, () => closeCamera());
   useBackButton(scanJob !== null, () => setScanJob(null));
   useBackButton(isOcrOpen, () => setIsOcrOpen(false));
+  useBackButton(filingId !== null, () => setFilingId(null));
   useBackButton(isShareOpen, () => setIsShareOpen(false));
   useBackButton(upgradeModal.isOpen, () => setUpgradeModal((prev) => ({ ...prev, isOpen: false })));
   useBackButton(isInviteOpen, () => setIsInviteOpen(false));
@@ -1097,8 +1191,10 @@ export default function App() {
         }
         setActivePageId(target.id);
         if (!appendToCurrent || wasEmpty) {
-          setDocumentId(makeDocumentId());
+          const newId = makeDocumentId();
+          setDocumentId(newId);
           setDocTitle(title);
+          void fileNewDocument(newId, target);
         }
         setScreen('studio');
         if (openOcrAfter) openOcr();
@@ -1125,7 +1221,7 @@ export default function App() {
         updateScanJob(jobId, null);
       }
     },
-    [notify, openOcr, pages.length, preparePage, startScanJob, updateScanJob],
+    [fileNewDocument, notify, openOcr, pages.length, preparePage, startScanJob, updateScanJob],
   );
 
   const handleMachineScan = useCallback(
@@ -1183,6 +1279,7 @@ export default function App() {
       openingFile !== null ||
       isOcrOpen ||
       isShareOpen ||
+      filingId !== null ||
       isInviteOpen ||
       isDeviceLinkOpen ||
       upgradeModal.isOpen ||
@@ -1392,8 +1489,29 @@ export default function App() {
   };
 
   const openShareSheet = (sharedPages: ScannedPage[]) => {
-    setDocTitle((title) => suggestDocumentName(title, sharedPages));
+    if (autoFiling) {
+      const others = documents.filter((d) => d.id !== documentId).map((d) => d.title);
+      setDocTitle((title) => suggestDocumentName(title, sharedPages[0]?.ocrText ?? '', others));
+    }
     setIsShareOpen(true);
+  };
+
+  const handleSaveFiling = (id: string, title: string, folder: string) => {
+    setFilingId(null);
+    const isOpen = id === documentId && pages.length > 0;
+    // So that the open document is stored with its last changes before its name changes
+    if (isOpen) flushDocumentSave();
+    updateDocument(id, () => ({ title, folder }))
+      .then((summary) => {
+        if (!summary) return;
+        if (isOpen && latestDocRef.current.documentId === id) setDocTitle(title);
+        showUpdatedDocument(summary);
+        notify(folder ? `Disimpan di folder ${folder}` : 'Nama dan folder disimpan');
+      })
+      .catch((err) => {
+        console.error('[klikdo-filing] Change failed:', err);
+        notify('Nama dan folder gagal disimpan. Coba lagi.');
+      });
   };
 
   /** Opens a stored document. Returns its pages, or null if it could not be opened. */
@@ -1466,6 +1584,8 @@ export default function App() {
         ),
       );
 
+      if (documentId && targetId === pages[0].id) void fileByText(documentId, result.text);
+
       if (result.text.trim()) {
         const entry: ScanHistoryItem = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1532,6 +1652,7 @@ export default function App() {
         });
 
         totalWords += result.words;
+        if (idx === 0 && documentId) void fileByText(documentId, result.text);
         setPages((prev) =>
           prev.map((p) =>
             p.id === target.id
@@ -1671,6 +1792,8 @@ export default function App() {
     onNotify: notify,
   };
 
+  const filingDocument = documents.find((d) => d.id === filingId);
+
   const helpMenu: Menu = {
     label: 'Bantuan',
     entries: [
@@ -1703,6 +1826,8 @@ export default function App() {
       theme={theme}
       defaultFilter={defaultFilter}
       defaultLanguage={language}
+      autoFiling={autoFiling}
+      onAutoFilingChange={setAutoFiling}
       historyCount={libraryCount}
       authUser={authUser}
       authBusy={authBusy}
@@ -1797,6 +1922,8 @@ export default function App() {
           documents={documents}
           history={history}
           openDocumentId={pages.length > 0 ? documentId : null}
+          folderById={folderById}
+          onFileDocument={setFilingId}
           openDocTitle={pages.length > 0 ? docTitle : null}
           helpMenu={helpMenu}
           error={errorBanner}
@@ -2001,6 +2128,8 @@ export default function App() {
                 pages={pages}
                 documents={documents}
                 activeDocumentId={documentId}
+                folderById={folderById}
+                onFileDocument={setFilingId}
                 history={history}
                 onResumeDocument={() => setScreen('studio')}
                 onClearDocument={handleClearDocument}
@@ -2134,6 +2263,17 @@ export default function App() {
       </Suspense>
 
       <OcrSheet {...ocrPanel} isOpen={isOcrOpen} />
+
+      {filingDocument && (
+        <DocumentFilingSheet
+          key={filingDocument.id}
+          title={filingDocument.id === documentId && pages.length > 0 ? docTitle : filingDocument.title}
+          folder={folderById.get(filingDocument.id) ?? ''}
+          folders={[...new Set(folderById.values())]}
+          onSave={(title, folder) => handleSaveFiling(filingDocument.id, title, folder)}
+          onClose={() => setFilingId(null)}
+        />
+      )}
 
       <ShareSheet
         isOpen={isShareOpen}

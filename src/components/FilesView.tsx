@@ -5,12 +5,14 @@ import {
   Plus,
   Search,
   Trash2,
+  FolderInput,
   FolderOpen,
   X,
   ScanText,
 } from 'lucide-react';
 import type { ScanHistoryItem, ScannedPage } from '../types/ocr';
 import type { DocumentSummary } from '../utils/documentLibrary';
+import { FolderChips } from './FolderChips';
 import { WhatsAppIcon } from './WhatsAppSendButton';
 
 interface FilesViewProps {
@@ -18,6 +20,8 @@ interface FilesViewProps {
   pages: ScannedPage[];
   documents: DocumentSummary[];
   activeDocumentId: string | null;
+  /** Folder of each document that is in one */
+  folderById: Map<string, string>;
   history: ScanHistoryItem[];
   onResumeDocument: () => void;
   onClearDocument: () => void;
@@ -25,6 +29,8 @@ interface FilesViewProps {
   onDeleteDocument: (id: string) => void;
   /** Opens the send options of a document; without an id, of the open one */
   onSendDocument: (id?: string) => void;
+  /** Opens the name and folder of a document */
+  onFileDocument: (id: string) => void;
   onSelectHistory: (item: ScanHistoryItem) => void;
   onDeleteHistory: (id: string) => void;
   onOpenCamera: () => void;
@@ -37,12 +43,14 @@ export function FilesView({
   pages,
   documents,
   activeDocumentId,
+  folderById,
   history,
   onResumeDocument,
   onClearDocument,
   onOpenDocument,
   onDeleteDocument,
   onSendDocument,
+  onFileDocument,
   onSelectHistory,
   onDeleteHistory,
   onOpenCamera,
@@ -50,11 +58,15 @@ export function FilesView({
   const [filter, setFilter] = useState<FileFilter>('all');
   const [showSearch, setShowSearch] = useState(false);
   const [query, setQuery] = useState('');
+  const [chosenFolder, setFolder] = useState<string | null>(null);
+  // The last document may have left the folder
+  const folder = [...folderById.values()].includes(chosenFolder ?? '') ? chosenFolder : null;
 
   const q = query.trim().toLowerCase();
   const documentIds = new Set(documents.map((doc) => doc.id));
   const filteredDocuments = documents.filter((doc) => {
     if (doc.id === activeDocumentId && pages.length > 0) return false;
+    if (folder && folderById.get(doc.id) !== folder) return false;
     if (q && !doc.title.toLowerCase().includes(q) && !doc.text.toLowerCase().includes(q)) {
       return false;
     }
@@ -63,6 +75,7 @@ export function FilesView({
     return true;
   });
   const filteredHistory = history.filter((item) => {
+    if (folder) return false;
     // The saved document already holds this OCR text
     if (item.documentId && documentIds.has(item.documentId)) return false;
     const matchesQuery =
@@ -77,6 +90,7 @@ export function FilesView({
   const activeHasOcr = pages.some((p) => p.ocrText.trim().length > 0);
   const showActiveDoc =
     pages.length > 0 &&
+    (!folder || folderById.get(activeDocumentId ?? '') === folder) &&
     (!q ||
       docTitle.toLowerCase().includes(q) ||
       pages.some((p) => p.ocrText.toLowerCase().includes(q))) &&
@@ -140,6 +154,8 @@ export function FilesView({
         ))}
       </div>
 
+      <FolderChips folderById={folderById} selected={folder} onSelect={setFolder} />
+
       {/* Document List (Clean rows matching KlikDo mockup) */}
       <div className="kd-file-list">
         {showActiveDoc && (
@@ -155,6 +171,17 @@ export function FilesView({
                 </span>
               </div>
             </button>
+            {activeDocumentId && documentIds.has(activeDocumentId) && (
+              <button
+                type="button"
+                className="kd-row-del kd-row-file"
+                onClick={() => onFileDocument(activeDocumentId)}
+                aria-label={`Ubah nama atau folder ${docTitle}`}
+                title="Nama dan folder"
+              >
+                <FolderInput size={17} />
+              </button>
+            )}
             <button
               type="button"
               className="kd-row-del kd-row-send"
@@ -201,6 +228,15 @@ export function FilesView({
                   })}
                 </span>
               </div>
+            </button>
+            <button
+              type="button"
+              className="kd-row-del kd-row-file"
+              onClick={() => onFileDocument(doc.id)}
+              aria-label={`Ubah nama atau folder ${doc.title}`}
+              title="Nama dan folder"
+            >
+              <FolderInput size={17} />
             </button>
             <button
               type="button"

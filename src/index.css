@@ -443,8 +443,8 @@ button:active:not(:disabled) {
 /* Three tiles in a row on phones; two when the screen is narrow or the text is large */
 .kd-feature-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.1rem), 1fr));
-  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.1rem), 1fr));
+  gap: 0.85rem 0.65rem;
 }
 
 .kd-feature-card {
@@ -530,12 +530,16 @@ button:active:not(:disabled) {
     padding-inline: 0.4rem;
     text-align: center;
   }
+}
 
-  /* On the card's edge, clear of the centered icon */
-  .kd-feature-grid .kd-card-corner-badge {
-    top: -0.45rem;
-    right: 0.4rem;
-  }
+/* On the card's edge, clear of the icon and the title */
+.kd-feature-grid .kd-card-corner-badge {
+  top: -0.45rem;
+  right: 0.4rem;
+}
+
+.kd-section-heading + .kd-feature-grid {
+  margin-top: 0.95rem;
 }
 
 /* Wide cards have room for the text beside the icon */
@@ -701,6 +705,70 @@ button:active:not(:disabled) {
   box-shadow: 0 6px 16px -6px rgba(25, 103, 255, 0.55);
 }
 
+.kd-folder-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.kd-folder-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  padding: 0.42rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kd-folder-chip span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kd-folder-chip svg {
+  color: var(--kd-blue);
+}
+
+.kd-folder-chip small {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.kd-folder-chip.active {
+  border-color: var(--kd-blue);
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
+.kd-filing-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.kd-filing-field > span {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.kd-filing-field input {
+  width: 100%;
+  padding: 0.62rem 0.85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
 .kd-file-list {
   display: flex;
   flex-direction: column;
@@ -709,6 +777,7 @@ button:active:not(:disabled) {
 
 .kd-file-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
   background: var(--surface);
@@ -723,7 +792,8 @@ button:active:not(:disabled) {
 }
 
 .kd-file-row-main {
-  flex: 1;
+  /* On narrow screens with large text the buttons go below the name */
+  flex: 1 1 11rem;
   min-width: 0;
   border: none;
   background: none;
@@ -812,8 +882,17 @@ button:active:not(:disabled) {
   color: #15803d;
 }
 
-.kd-file-row .kd-row-send + .kd-row-del {
-  margin-left: -0.35rem;
+.kd-file-row-main + .kd-row-del {
+  margin-left: auto;
+}
+
+.kd-row-file:hover {
+  background: var(--kd-blue-soft);
+  color: var(--kd-blue);
+}
+
+.kd-file-row .kd-row-del + .kd-row-del {
+  margin-left: -0.5rem;
 }
 
 .kd-empty-files {
@@ -3348,20 +3427,6 @@ body:has(.kd-ocr-sheet) .kd-toast {
 }
 
 /* === SMART PDF TOOLS & LAYOUT OCR BADGE === */
-.kd-smart-grid {
-  margin-top: 1rem;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.8rem;
-}
-
-@media (min-width: 1100px) {
-  .kd-smart-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-
 .kd-tool-body {
   display: flex;
   flex-direction: column;
@@ -4072,8 +4137,8 @@ body:has(.kd-ocr-sheet) .kd-toast {
 }
 
 .kd-card-corner-badge.free {
-  background: rgba(16, 185, 129, 0.15);
-  color: #059669;
+  background: linear-gradient(rgba(16, 185, 129, 0.15), rgba(16, 185, 129, 0.15)), var(--surface);
+  color: #047857;
 }
 
 :root[data-theme='dark'] .kd-card-corner-badge.free,
