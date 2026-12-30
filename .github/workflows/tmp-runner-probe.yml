@@ -1,0 +1,15 @@
+name: tmp runner probe
+on:
+  push:
+    branches: [claude/project-thread-favc9v]
+permissions: {}
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm, macos-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 2
+    steps:
+      - run: echo ok
