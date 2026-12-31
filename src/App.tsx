@@ -108,7 +108,13 @@ import {
   signOutGoogle,
   supabase,
 } from './utils/supabaseClient';
-import { captureInviteLink, claimPendingInvite, loadPendingInvite } from './utils/referral';
+import {
+  captureInviteLink,
+  claimPendingInvite,
+  inviteFromAppLink,
+  loadPendingInvite,
+  rememberInvite,
+} from './utils/referral';
 import { cancelActiveOcr, cleanOcrText, readPagePreview, runOcrOnCanvas } from './utils/ocrEngine';
 import {
   clearDocuments,
@@ -290,7 +296,7 @@ export default function App() {
     new URLSearchParams(window.location.search).has('code'),
   );
   // Opened through a friend's link: new devices see the gift on the first screen, others in the sheet
-  const [isInvited] = useState<boolean>(() => captureInviteLink() || loadPendingInvite() !== null);
+  const [isInvited, setIsInvited] = useState<boolean>(() => captureInviteLink() || loadPendingInvite() !== null);
   const [isInviteOpen, setIsInviteOpen] = useState<boolean>(
     () => isInvited && !returnedFromGoogle && loadWelcomeDone() && !hasStoredSession(),
   );
@@ -605,6 +611,28 @@ export default function App() {
     }
   }, [deviceId, deviceInfo.modelHint, deviceInfo.runtime, notify]);
 
+  /** A friend's code from outside a web link: typed in, or handed over by the Android or Windows app */
+  const acceptInvite = useCallback(
+    (raw: string): boolean => {
+      if (!rememberInvite(raw)) return false;
+      setIsInvited(true);
+      if (hasStoredSession()) void syncCloudAccount();
+      else if (loadWelcomeDone()) setIsInviteOpen(true);
+      return true;
+    },
+    [syncCloudAccount],
+  );
+
+  useEffect(() => {
+    const takeInvite = () => {
+      const code = window.KlikDoAndroid?.consumeInviteCode?.();
+      if (code) acceptInvite(code);
+    };
+    window.addEventListener('klikdo-invite', takeInvite);
+    takeInvite();
+    return () => window.removeEventListener('klikdo-invite', takeInvite);
+  }, [acceptInvite]);
+
   useEffect(() => {
     void syncCloudAccount();
     if (!supabase) return;
@@ -630,7 +658,10 @@ export default function App() {
 
     const onNativeAuth = (e: Event) => {
       const detail = (e as CustomEvent<string>).detail;
-      if (detail) {
+      const invite = detail ? inviteFromAppLink(detail) : null;
+      if (invite) {
+        acceptInvite(invite);
+      } else if (detail) {
         void handleNativeAuthCallback(detail).then((ok) => {
           if (ok) void syncCloudAccount();
         });
@@ -647,7 +678,7 @@ export default function App() {
       subscription.unsubscribe();
       window.removeEventListener('klikdo-auth-callback', onNativeAuth);
     };
-  }, [syncCloudAccount, handleDriveSession, disconnectDrive]);
+  }, [syncCloudAccount, handleDriveSession, disconnectDrive, acceptInvite]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -1929,6 +1960,7 @@ export default function App() {
           authBusy={authBusy || (returnedFromGoogle && authLoading)}
           isInvited={isInvited}
           onSignInGoogle={() => void handleSignInGoogle()}
+          onInviteCode={acceptInvite}
           onContinueAsGuest={() => {
             if (isProIntroDue()) setProPromoOpen(true);
             finishWelcome();

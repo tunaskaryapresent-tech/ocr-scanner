@@ -65,7 +65,14 @@ export interface ClaimOutcome {
 }
 
 export function normalizeInviteCode(raw: string): string {
-  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  // The text the download page copies may be pasted here as a whole
+  return raw.toUpperCase().replace(/^\s*KLIKDO-AJAK-/, '').replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
+/** Null unless it is a whole code */
+function parseInviteCode(raw: string | null | undefined): string | null {
+  const code = normalizeInviteCode(raw || '');
+  return code.length === 6 ? code : null;
 }
 
 export function loadPendingInvite(): string | null {
@@ -73,6 +80,18 @@ export function loadPendingInvite(): string | null {
     return localStorage.getItem(PENDING_CODE_KEY);
   } catch {
     return null;
+  }
+}
+
+/** Keeps a friend's code until the user has signed in. False when it is no code or cannot be kept. */
+export function rememberInvite(raw: string): boolean {
+  const code = parseInviteCode(raw);
+  if (!code) return false;
+  try {
+    localStorage.setItem(PENDING_CODE_KEY, code);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -95,14 +114,21 @@ export function captureInviteLink(): boolean {
   url.searchParams.delete(LINK_PARAM);
   window.history.replaceState(window.history.state, '', url);
 
-  const code = normalizeInviteCode(raw);
-  if (code.length !== 6) return false;
+  return rememberInvite(raw);
+}
+
+/** The code in the address of the download page, which keeps it there for a reload */
+export function inviteFromAddress(): string | null {
+  return parseInviteCode(new URLSearchParams(window.location.search).get(LINK_PARAM));
+}
+
+/** The code in a link that opened the Android or Windows app, see buildAppInviteLink */
+export function inviteFromAppLink(link: string): string | null {
   try {
-    localStorage.setItem(PENDING_CODE_KEY, code);
+    return parseInviteCode(new URL(link).searchParams.get(LINK_PARAM));
   } catch {
-    return false;
+    return null;
   }
-  return true;
 }
 
 export function fetchReferralSummary(deviceId: string): Promise<ReferralSummary> {
@@ -155,6 +181,23 @@ export function claimPendingInvite(
 
 export function buildInviteLink(code: string): string {
   return `${PAYMENT_CONFIG.appBaseUrl}/?${LINK_PARAM}=${code}`;
+}
+
+export const DOWNLOAD_PATH = '/unduh';
+
+/** What an affiliate's QR code holds: the download page, which passes the code on to the app */
+export function buildDownloadLink(code: string): string {
+  return `${PAYMENT_CONFIG.appBaseUrl}${DOWNLOAD_PATH}?${LINK_PARAM}=${code}`;
+}
+
+/** Opens the installed app with the code. Uses the one address the apps already listen to. */
+export function buildAppInviteLink(code: string): string {
+  return `com.klikdo.scanner://auth-callback?${LINK_PARAM}=${code}`;
+}
+
+/** Copied on download and read once by the newly installed APK (MainActivity in build-apk.yml) */
+export function buildInviteClipboardText(code: string): string {
+  return `KlikDo-ajak-${code}`;
 }
 
 export function buildInviteWhatsAppUrl(code: string): string {

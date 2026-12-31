@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { ChevronRight, Gift } from 'lucide-react';
 import convertImage from '../assets/pro-convert.webp';
 import { BrandLogo } from './BrandLogo';
@@ -6,13 +6,15 @@ import { GoogleLogoSvg } from './UpgradeProModal';
 import type { LegalDocKind } from './LegalHelpModal';
 import { LEGAL_PATHS } from './LegalText';
 import { FREE_MONTHLY_LIMIT } from '../utils/licenseManager';
-import { REFERRAL_DAYS } from '../utils/referral';
+import { REFERRAL_DAYS, normalizeInviteCode } from '../utils/referral';
 
 interface WelcomeViewProps {
   authBusy: boolean;
   /** Opened through a friend's invite link */
   isInvited: boolean;
   onSignInGoogle: () => void;
+  /** Keeps a friend's code until the user signs in */
+  onInviteCode: (code: string) => boolean;
   onContinueAsGuest: () => void;
   onOpenLegal: (kind: LegalDocKind) => void;
   onOpenProPromo: () => void;
@@ -23,10 +25,14 @@ export function WelcomeView({
   authBusy,
   isInvited,
   onSignInGoogle,
+  onInviteCode,
   onContinueAsGuest,
   onOpenLegal,
   onOpenProPromo,
 }: WelcomeViewProps) {
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [code, setCode] = useState('');
+
   // Real links, because Google checks that the home page links to the privacy policy
   const openLegal = (event: MouseEvent, kind: LegalDocKind) => {
     event.preventDefault();
@@ -78,6 +84,35 @@ export function WelcomeView({
           <GoogleLogoSvg />
           <span>{authBusy ? 'Menghubungkan...' : 'Masuk dengan Google (Gmail)'}</span>
         </button>
+        {!isInvited &&
+          (codeOpen ? (
+            <form
+              className="kd-invite-claim"
+              onSubmit={(e) => {
+                e.preventDefault();
+                onInviteCode(code);
+              }}
+            >
+              <label htmlFor="kd-welcome-code">Kode ajakan dari teman</label>
+              <div className="kd-invite-claim-row">
+                <input
+                  id="kd-welcome-code"
+                  value={code}
+                  onChange={(e) => setCode(normalizeInviteCode(e.target.value))}
+                  placeholder="Contoh: ABC234"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                />
+                <button type="submit" className="kd-btn kd-btn-primary" disabled={code.length !== 6}>
+                  Pakai Kode
+                </button>
+              </div>
+            </form>
+          ) : (
+            <button type="button" className="kd-welcome-guest" onClick={() => setCodeOpen(true)}>
+              Punya kode ajakan?
+            </button>
+          ))}
         <button type="button" className="kd-welcome-guest" onClick={onContinueAsGuest}>
           Lanjut tanpa akun
         </button>

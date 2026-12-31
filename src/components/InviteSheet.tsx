@@ -16,6 +16,7 @@ import {
   type ReferralSummary,
 } from '../utils/referral';
 import { AffiliateEarnings } from './AffiliateEarnings';
+import { InviteQr } from './InviteQr';
 import { GoogleLogoSvg } from './UpgradeProModal';
 
 interface InviteSheetProps {
@@ -209,6 +210,8 @@ export function InviteSheet({
               </button>
             </div>
 
+            <InviteQr code={summary.code} onNotify={onNotify} />
+
             <AffiliateEarnings
               key={summary.code}
               summary={summary}
@@ -222,7 +225,7 @@ export function InviteSheet({
 
         {!invitedBy && (
           <ol className="kd-invite-steps">
-            <li>Teman membuka link Anda dan masuk dengan Google.</li>
+            <li>Teman memindai QR atau membuka link Anda, lalu masuk dengan Google.</li>
             <li>Pro teman langsung aktif {REFERRAL_DAYS} hari, gratis.</li>
             <li>
               Anda dapat {COMMISSION_PERCENT}% {COMMISSION_FREQUENCY}. Contoh: paket{' '}
