@@ -10,6 +10,7 @@ import {
   Crown,
   FileCheck2,
   Gift,
+  Landmark,
   Loader2,
   LogOut,
   Printer,
@@ -40,6 +41,7 @@ import {
 } from '../utils/licenseManager';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
 import { AdminAffiliatePanel } from './AdminAffiliatePanel';
+import { AdminTransferPanel } from './AdminTransferPanel';
 import { BrandLogo } from './BrandLogo';
 import { GoogleLogoSvg } from './UpgradeProModal';
 
@@ -52,7 +54,7 @@ interface AdminPortalViewProps {
   onNotify: (msg: string) => void;
 }
 
-type AdminTab = 'overview' | 'users' | 'transactions' | 'affiliate' | 'system';
+type AdminTab = 'overview' | 'transfer' | 'users' | 'transactions' | 'affiliate' | 'system';
 type UserFilter = 'all' | 'pro' | 'free' | 'admin';
 type TxFilter = 'all' | 'paid' | 'pending' | 'other';
 
@@ -216,7 +218,7 @@ export function AdminPortalView({
           <BrandLogo size={56} />
           <h2>Portal Admin KlikDo</h2>
           <p>
-            Masuk menggunakan <strong>Akun Google Admin</strong> Anda untuk mengelola pengguna, memantau statistik, dan memeriksa transaksi Midtrans QRIS.
+            Masuk menggunakan <strong>Akun Google Admin</strong> Anda untuk mengelola pengguna, memantau statistik, dan mengonfirmasi pembayaran.
           </p>
           <button type="button" className="kd-google-btn" onClick={onSignInGoogle}>
             <GoogleLogoSvg />
@@ -319,6 +321,11 @@ export function AdminPortalView({
         {(
           [
             ['overview', 'Ringkasan', BarChart3],
+            [
+              'transfer',
+              data?.stats.transfersToReview ? `Transfer (${data.stats.transfersToReview})` : 'Transfer',
+              Landmark,
+            ],
             ['users', `Pengguna (${data?.stats.totalUsers ?? 0})`, Users],
             ['transactions', `Transaksi (${data?.transactions.length ?? 0})`, CreditCard],
             ['affiliate', 'Affiliate', Gift],
@@ -384,7 +391,7 @@ export function AdminPortalView({
                       <Wallet size={18} />
                     </div>
                     <strong>{formatRupiah(data.stats.totalRevenue)}</strong>
-                    <small>{data.stats.paidTransactionsCount} transaksi QRIS lunas</small>
+                    <small>{data.stats.paidTransactionsCount} transaksi lunas</small>
                   </div>
 
                   <div className="kd-admin-kpi-card accent-amber">
@@ -415,6 +422,15 @@ export function AdminPortalView({
                   </div>
                 </div>
 
+                {data.stats.transfersToReview > 0 && (
+                  <button type="button" className="kd-tf-alert" onClick={() => setTab('transfer')}>
+                    <Landmark size={18} />
+                    <span>
+                      <strong>{data.stats.transfersToReview} bukti transfer</strong> menunggu konfirmasi Anda
+                    </span>
+                  </button>
+                )}
+
                 {/* 7-Day Visual Charts */}
                 <div className="kd-admin-charts-grid">
                   <div className="kd-admin-panel">
@@ -438,7 +454,7 @@ export function AdminPortalView({
                   </div>
 
                   <div className="kd-admin-panel">
-                    <h3>Pendapatan QRIS Harian (7 Hari Terakhir)</h3>
+                    <h3>Pendapatan Harian (7 Hari Terakhir)</h3>
                     <div className="kd-admin-bars">
                       {data.dailyStats.map((day) => (
                         <div key={day.date} className="kd-admin-bar-col">
@@ -463,7 +479,7 @@ export function AdminPortalView({
                 {/* Latest Transactions Preview */}
                 <div className="kd-admin-panel">
                   <div className="kd-admin-panel-head">
-                    <h3>Transaksi QRIS Terbaru</h3>
+                    <h3>Transaksi Terbaru</h3>
                     <button
                       type="button"
                       className="kd-admin-link-btn"
@@ -473,7 +489,7 @@ export function AdminPortalView({
                     </button>
                   </div>
                   {data.transactions.length === 0 ? (
-                    <p className="kd-admin-empty">Belum ada transaksi Midtrans QRIS.</p>
+                    <p className="kd-admin-empty">Belum ada transaksi.</p>
                   ) : (
                     <div className="kd-admin-tx-list">
                       {data.transactions.slice(0, 6).map((t) => (
@@ -703,7 +719,7 @@ export function AdminPortalView({
                           <div>
                             <strong>{t.userEmail}</strong>
                             <span>
-                              {t.orderId} • QRIS •{' '}
+                              {t.orderId} • {t.paymentType === 'transfer' ? 'Transfer' : 'QRIS'} •{' '}
                               {formatOrderLabel(t.plan)} •{' '}
                               {formatShortDateTime(t.paidAt || t.createdAt)}
                             </span>
@@ -724,6 +740,10 @@ export function AdminPortalView({
                   )}
                 </div>
               </div>
+            )}
+
+            {tab === 'transfer' && (
+              <AdminTransferPanel onNotify={onNotify} onDecided={() => void loadOverview()} />
             )}
 
             {tab === 'affiliate' && <AdminAffiliatePanel onNotify={onNotify} />}

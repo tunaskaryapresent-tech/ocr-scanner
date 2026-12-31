@@ -7,6 +7,7 @@ import {
   verifyAuthenticatedProfile,
   type ServerPlanType,
 } from '../_lib/server.js';
+import { deleteTransferProofs } from '../_lib/transfer.js';
 
 export async function OPTIONS(): Promise<Response> {
   return optionsResponse();
@@ -76,6 +77,7 @@ export async function POST(req: Request): Promise<Response> {
       if (userId === auth.profile.id) {
         return jsonResponse({ error: 'Tidak dapat menghapus akun admin Anda sendiri.' }, 400);
       }
+      await deleteTransferProofs(auth.supabase, userId);
       const { error } = await auth.supabase.auth.admin.deleteUser(userId);
       if (error) throw new Error(error.message);
       return jsonResponse({ ok: true, message: 'Akun pengguna berhasil dihapus.' });

@@ -77,6 +77,13 @@ export interface TransactionRow {
   expires_at: string | null;
   paid_at: string | null;
   raw_payload?: unknown;
+  /** Only for payment_type "transfer", see api/transfer.ts */
+  base_amount?: number | null;
+  transfer_account?: { bank: string; number: string; name: string } | null;
+  sender_name?: string | null;
+  proof_path?: string | null;
+  proof_uploaded_at?: string | null;
+  admin_note?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -393,6 +400,8 @@ export interface MidtransPaymentDetails {
   paymentType?: string | null;
   transactionId?: string | null;
   rawPayload?: unknown;
+  /** Whether real money came in, so that the inviter earns commission. Default: Midtrans is live. */
+  isRealPayment?: boolean;
 }
 
 /**
@@ -415,7 +424,7 @@ export async function settlePaidTransaction(
       p_midtrans_transaction_id: details.transactionId || null,
       p_raw_payload: details.rawPayload ?? null,
       // Sandbox payments bring in no money, so they earn no commission either
-      p_commission_percent: isMidtransProduction() ? REFERRAL_RULES.commissionPercent : 0,
+      p_commission_percent: (details.isRealPayment ?? isMidtransProduction()) ? REFERRAL_RULES.commissionPercent : 0,
       p_commission_first_only: REFERRAL_RULES.commissionFirstPaymentOnly,
     })
     .single<ProfileRow>();
@@ -500,6 +509,8 @@ export async function recoverPendingPayments(
     .select('*')
     .eq('user_id', userId)
     .eq('status', 'pending')
+    // Midtrans knows nothing about transfers; an admin settles those
+    .neq('payment_type', 'transfer')
     .gte('created_at', since)
     .order('created_at', { ascending: false })
     .limit(5)

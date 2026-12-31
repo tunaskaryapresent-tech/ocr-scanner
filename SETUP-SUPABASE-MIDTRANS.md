@@ -21,7 +21,16 @@ Seluruh kode backend (`api/`), skema database (`supabase/schema.sql`), checkout 
      - `http://localhost:5173/**`
      - `com.klikdo.scanner://auth-callback` (untuk Login Google di APK Android!)
 
-## 3. Hubungkan Midtrans QRIS Otomatis
+## 3. Pembayaran Transfer Manual (tanpa Midtrans)
+Pembeli transfer ke rekening Anda, mengunggah bukti, lalu Anda mengaktifkan Pro dari Portal Admin.
+
+1. Jika database dibuat sebelum 31 Desember 2026, jalankan ulang seluruh `supabase/schema.sql` di **SQL Editor**. Data yang ada tidak terhapus.
+2. Buka **Portal Admin → Transfer → Rekening Tujuan & Biaya**. Isi nomor SeaBank, BRI, dan ShopeePay beserta nama pemiliknya, lalu biaya tambahan jika ada.
+3. Centang **Terima pembayaran transfer** dan simpan.
+
+Nomor rekening disimpan di database, jangan ditulis di kode karena repo ini publik. Selama transfer diterima, aplikasi tidak menawarkan QRIS Midtrans. Matikan centangnya untuk kembali ke Midtrans.
+
+## 3b. Hubungkan Midtrans QRIS Otomatis (opsional)
 1. Daftar/login di [dashboard.midtrans.com](https://dashboard.midtrans.com) (bisa mulai dari mode **Sandbox** untuk tes gratis, lalu pindah ke **Production** setelah verifikasi akun).
 2. Pastikan metode pembayaran **QRIS / GoPay** aktif di menu **Settings → Payment Methods**.
 3. Buka **Settings → Access Keys**, salin **Server Key** (`MIDTRANS_SERVER_KEY`).

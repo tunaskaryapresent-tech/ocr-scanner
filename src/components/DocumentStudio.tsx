@@ -64,7 +64,7 @@ interface DocumentStudioProps {
 }
 
 export const ERASER_PRO_REASON =
-  'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Bayar via QRIS otomatis mulai Rp 9.900/bln!';
+  'Hapus Tulisan Tangan & Coretan (Exam Eraser) adalah fitur KlikDo Pro. Mulai Rp 9.900/bln!';
 
 interface BrushChipProps {
   isActive: boolean;

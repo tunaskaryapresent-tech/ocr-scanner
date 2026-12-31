@@ -9,7 +9,7 @@ import {
 } from '../utils/referral';
 import { MAX_HISTORY_ITEMS } from '../utils/storage';
 
-const LEGAL_LAST_UPDATED = '25 Desember 2026';
+const LEGAL_LAST_UPDATED = '31 Desember 2026';
 
 export type LegalKind = 'privacy' | 'terms' | 'guide';
 
@@ -82,13 +82,15 @@ export function LegalText({ kind }: { kind: LegalKind }) {
             bukan nama atau email mereka.
           </p>
           <p>
-            <strong>5. Data Pembayaran:</strong> Saat Anda membuat QRIS, nama, email, dan detail
-            pesanan dikirim ke Midtrans. KlikDo menyimpan nomor pesanan, email, paket, nominal,
-            status, waktu, dan data transaksi yang dikirim balik oleh Midtrans.
+            <strong>5. Data Pembayaran:</strong> KlikDo menyimpan nomor pesanan, email, paket,
+            nominal, status, dan waktu. Untuk pembayaran transfer, KlikDo juga menyimpan nama
+            pengirim dan foto bukti transfer yang Anda unggah. Foto ini hanya dapat dibuka admin
+            KlikDo untuk memeriksa pembayaran. Untuk pembayaran QRIS, nama, email, dan detail
+            pesanan dikirim ke Midtrans, dan data transaksi yang dikirim baliknya ikut disimpan.
           </p>
           <p>
             <strong>6. Layanan Pihak Ketiga:</strong> KlikDo memakai Vercel (hosting), Supabase
-            dan Google (akun dan backup Drive), Midtrans (pembayaran), Google Fonts, serta jsDelivr (unduhan
+            dan Google (akun, bukti transfer, dan backup Drive), Midtrans (pembayaran), Google Fonts, serta jsDelivr (unduhan
             komponen OCR). Kirim ke Perangkat juga memakai server penghubung (STUN) Cloudflare dan
             Google. Layanan ini dapat menerima data teknis seperti alamat IP. Di APK
             Android, Google ML Kit memproses gambar di perangkat, tetapi mengirim data
@@ -107,7 +109,7 @@ export function LegalText({ kind }: { kind: LegalKind }) {
           <p>
             <strong>8. Hapus Akun:</strong> Untuk meminta penghapusan akun, hubungi kami lewat
             Hubungi Bantuan KlikDo di menu Pengaturan. Penghapusan akun juga menghapus profil,
-            sisa masa aktif Pro, dan riwayat transaksi dari database KlikDo.
+            sisa masa aktif Pro, riwayat transaksi, dan foto bukti transfer dari database KlikDo.
             Backup di Google Drive tetap milik Anda dan dapat Anda hapus di Drive.
           </p>
           <p>Terakhir diperbarui: {LEGAL_LAST_UPDATED}</p>
@@ -139,8 +141,10 @@ export function LegalText({ kind }: { kind: LegalKind }) {
           </p>
           <p>
             <strong>3. Pembayaran & Aktivasi:</strong> Pro memerlukan login Google dan dibayar
-            dengan QRIS melalui Midtrans. Setelah pembayaran terkonfirmasi, Pro aktif otomatis di
-            akun tersebut, baik di web maupun APK Android. Jika Pro belum aktif setelah Anda
+            dengan cara yang tampil di halaman Upgrade. Untuk transfer bank atau e-wallet, unggah
+            bukti transfer, lalu Pro aktif setelah admin memastikan uangnya masuk. Untuk QRIS
+            melalui Midtrans, Pro aktif otomatis. Biaya tambahan, jika ada, ditampilkan sebelum
+            Anda memesan. Pro berlaku di akun tersebut, baik di web maupun APK Android. Jika Pro belum aktif setelah Anda
             membayar, hubungi Bantuan KlikDo.
           </p>
           <p>
