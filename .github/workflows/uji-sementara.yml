@@ -19,12 +19,19 @@ jobs:
           echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_5
           (emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot >emu.log 2>&1 &)
           timeout 90 adb wait-for-device || { cat emu.log; exit 1; }; timeout 200 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'; sleep 15
-          python3 - <<'PY'
+          pip install -q pillow
+          python3 -u - <<'PY'
           import subprocess as sp,re,time,sys,os
           os.makedirs('hasil',exist_ok=True)
           def adb(*a,t=60):
               r=sp.run(['adb',*a],capture_output=True,timeout=t);return r.stdout.decode('utf8','replace')+r.stderr.decode('utf8','replace')
-          def shot(n):open(f'hasil/{n}.png','wb').write(sp.run(['adb','exec-out','screencap','-p'],capture_output=True).stdout)
+          def shot(n):
+              import io,base64
+              from PIL import Image
+              d=sp.run(['adb','exec-out','screencap','-p'],capture_output=True).stdout
+              i=Image.open(io.BytesIO(d)).convert('RGB').resize((324,702));b=io.BytesIO();i.save(b,'JPEG',quality=60)
+              print('IMG',n,base64.b64encode(b.getvalue()).decode())
+          def top():return adb('shell','dumpsys activity activities | grep -m1 topResumed').strip()[-90:]
           def nodes():
               adb('shell','uiautomator','dump','/sdcard/u.xml');x=adb('shell','cat','/sdcard/u.xml')
               return [((t or d),[int(v) for v in b]) for t,d,*b in re.findall(r'<node[^>]* text="([^"]*)"[^>]* content-desc="([^"]*)"[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)]
@@ -37,9 +44,14 @@ jobs:
                   time.sleep(3)
               print('TIDAK ADA:',pat,texts()[:40]);return False
           P='com.klikdo.scanner'
-          for name,apk in (('lama','lama.apk'),('baru','baru.apk')):
+          for name,apk in (('baru','baru.apk'),('lama','lama.apk')):
               print('=====',name);adb('uninstall',P);print(adb('install','-g',apk,t=240).strip()[-40:])
-              adb('logcat','-c');adb('shell','am','start','-n',P+'/.MainActivity');time.sleep(20);shot(name+'-1');print(texts()[:30])
+              adb('logcat','-c');adb('shell','am','start','-n',P+'/.MainActivity');
+              for i in range(6): time.sleep(5);print(i,top(),adb('shell','pidof',P).strip())
+              shot(name+'-1');print(texts()[:30])
+              L=adb('logcat','-d');print('\n'.join(l[:230] for l in L.splitlines() if re.search(r'klikdo.*(died|kill|crash|Force)|Fatal signal|SIGTRAP|AndroidRuntime|ActivityTaskManager.*klikdo|moveTaskToBack|Abort message|Capacitor',l))[-6000:])
+              if name=='baru' and P not in top():
+                  print('ULANG',adb('shell','am','start','-n',P+'/.MainActivity'));time.sleep(12);print(top());shot('baru-1b')
               if name=='baru':
                   print(adb('shell','dumpsys package '+P+' | grep " flags="'))
                   tap('[Tt]anpa|[Tt]amu|[Nn]anti|Lewati',2);time.sleep(3)
@@ -56,6 +68,3 @@ jobs:
               log=adb('logcat','-d');open(f'hasil/{name}.log','w').write(log)
               print('\n'.join(l[:220] for l in log.splitlines() if re.search(r'FATAL EXC|Content Security|Refused to|Capacitor/Console.*E|chromium.*CONSOLE',l))[:3000] or 'log bersih')
           PY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with: { name: hasil-uji, path: hasil }
