@@ -4297,6 +4297,74 @@ body:has(.kd-ocr-sheet) .kd-toast {
   gap: 0.5rem;
 }
 
+/* Page with the watermark, before saving */
+.kd-wm-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0;
+  background: var(--surface);
+}
+
+.kd-wm-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 150px;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-subtle);
+}
+
+.kd-wm-stage p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.kd-wm-stage canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 36dvh;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.16);
+}
+
+.kd-wm-preview.is-large .kd-wm-stage canvas {
+  width: 100%;
+  max-height: none;
+}
+
+.kd-wm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.kd-wm-pages {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+/* The page stays in view while the settings below it are changed. Not on short
+   screens or with the keyboard open, where it would cover the fields. */
+@media (min-height: 640px) {
+  .kd-wm-preview:not(.is-large) {
+    position: sticky;
+    top: -1px;
+    z-index: 2;
+  }
+}
+
 .kd-preset-chip.active {
   border-color: var(--kd-blue);
   background: var(--kd-blue-soft);
