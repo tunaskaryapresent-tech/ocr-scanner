@@ -18,7 +18,7 @@ import {
   type PreprocessOptions,
   type ScannedPage,
 } from '../types/ocr';
-import { eraserStateOf, pageShapeKey, renderEditorPage } from '../utils/documentScanner';
+import { eraserStateOf, pageShapeKey, renderEditorPage, renderSharpEditorPage, sharpEditorScale } from '../utils/documentScanner';
 import { drawAnnotationsOnCanvas, measureTextAnnotation } from '../utils/pdfBuilder';
 
 export type EditorTool = 'select' | 'text' | 'whiteout' | 'redact' | 'highlight' | 'draw';
@@ -64,6 +64,9 @@ interface PdfAnnotationCanvasProps {
   onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
 }
 
+/** Whoever taps through the filters should not wait for a sharp page of each one */
+const SHARPEN_AFTER_MS = 200;
+
 const COLOR_SWATCHES = ['#0f172a', '#1967ff', '#dc2626', '#16a34a'];
 
 export function PdfAnnotationCanvas({
@@ -78,8 +81,10 @@ export function PdfAnnotationCanvas({
 }: PdfAnnotationCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  /** The page without annotations, and which page and outline that is */
-  const [base, setBase] = useState<{ canvas: HTMLCanvasElement; outline: string } | null>(null);
+  /** The page without annotations, how much larger it is shown, and which page and outline that is */
+  const [base, setBase] = useState<{ canvas: HTMLCanvasElement; enlarge: number; outline: string } | null>(
+    null,
+  );
   const [isDrawing, setIsDrawing] = useState(true);
 
   const eraserState = eraserStateOf(page.image, page.options);
@@ -112,17 +117,27 @@ export function PdfAnnotationCanvas({
 
   useEffect(() => {
     let cancelled = false;
+    let sharpenTimer = 0;
+    const show = (canvas: HTMLCanvasElement, enlarge = 1) => {
+      if (!cancelled) setBase({ canvas, enlarge, outline });
+    };
     setIsDrawing(true);
     renderEditorPage(page.image, shownOptions)
-      .then((canvas) => {
-        if (!cancelled) setBase({ canvas, outline });
-      })
+      // In the size of the sharp page, so that nothing moves when that one takes its place
+      .then((canvas) => show(canvas, sharpEditorScale(page.image)))
       .catch((err) => console.error('[klikdo-editor] Page could not be drawn:', err))
       .finally(() => {
-        if (!cancelled) setIsDrawing(false);
+        if (cancelled) return;
+        setIsDrawing(false);
+        sharpenTimer = window.setTimeout(() => {
+          renderSharpEditorPage(page.image, shownOptions)
+            .then((canvas) => show(canvas))
+            .catch((err) => console.error('[klikdo-editor] Sharp page could not be drawn:', err));
+        }, SHARPEN_AFTER_MS);
       });
     return () => {
       cancelled = true;
+      window.clearTimeout(sharpenTimer);
     };
   }, [page.image, shownOptions, eraserState, outline]);
 
@@ -131,13 +146,13 @@ export function PdfAnnotationCanvas({
     const canvas = canvasRef.current;
     if (!canvas || !base || !isCurrent) return;
 
-    canvas.width = base.canvas.width;
-    canvas.height = base.canvas.height;
+    canvas.width = Math.round(base.canvas.width * base.enlarge);
+    canvas.height = Math.round(base.canvas.height * base.enlarge);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(base.canvas, 0, 0);
+    ctx.drawImage(base.canvas, 0, 0, canvas.width, canvas.height);
 
     // Draw saved annotations (hidden while comparing original raw photo)
     if (!showOriginal) {
@@ -156,8 +171,9 @@ export function PdfAnnotationCanvas({
           draftRect.height * canvas.height,
         );
         ctx.strokeStyle = '#0284c7';
-        ctx.setLineDash([6, 4]);
-        ctx.lineWidth = 2;
+        const unit = Math.max(1, canvas.width / 760);
+        ctx.setLineDash([6 * unit, 4 * unit]);
+        ctx.lineWidth = 2 * unit;
         ctx.strokeRect(
           draftRect.x * canvas.width,
           draftRect.y * canvas.height,
