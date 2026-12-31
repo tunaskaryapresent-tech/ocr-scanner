@@ -161,6 +161,7 @@ jobs:
           import android.print.PrintDocumentInfo;
           import android.print.PrintManager;
           import android.provider.MediaStore;
+          import android.provider.Settings;
           import android.util.Base64;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
@@ -185,6 +186,8 @@ jobs:
           import java.io.OutputStream;
           import java.net.HttpURLConnection;
           import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.security.MessageDigest;
           import java.util.ArrayList;
           import java.util.List;
           import java.util.concurrent.TimeUnit;
@@ -624,6 +627,29 @@ jobs:
                               showError("Gagal mencetak: " + e.getMessage());
                           }
                       });
+                  }
+
+                  /** Stays the same when KlikDo is installed again. Hashed, so the ID itself never leaves the phone. */
+                  @JavascriptInterface
+                  public String getDeviceKey() {
+                      try {
+                          String id = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+                          // An old Android fault gave many phones this one
+                          if (id == null || id.isEmpty() || "9774d56d682e549c".equals(id)) return "";
+                          byte[] hash = MessageDigest.getInstance("SHA-256")
+                                  .digest(("klikdo:" + id).getBytes(StandardCharsets.UTF_8));
+                          StringBuilder hex = new StringBuilder();
+                          for (byte b : hash) hex.append(String.format("%02x", b));
+                          return hex.toString();
+                      } catch (Exception e) {
+                          return "";
+                      }
+                  }
+
+                  /** Android numbers apps by user: 100000 for each. "Dual apps" run as another user than the first. */
+                  @JavascriptInterface
+                  public boolean isClonedApp() {
+                      return android.os.Process.myUid() / 100000 != 0;
                   }
 
                   @JavascriptInterface

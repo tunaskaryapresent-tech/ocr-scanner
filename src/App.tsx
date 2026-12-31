@@ -95,6 +95,7 @@ import {
   getMonthlyUsage,
   getOrCreateDeviceId,
   incrementMonthlyUsage,
+  isClonedApp,
   loadCachedLicense,
   saveCachedLicense,
   type LicenseStatus,
@@ -134,6 +135,7 @@ import { useDeviceLink } from './utils/useDeviceLink';
 import { expandPdfFiles, isPdf } from './utils/pdfTools';
 import { useDriveBackup } from './utils/useDriveBackup';
 import { useScannerFolder } from './utils/useScannerFolder';
+import { syncFreeQuota } from './utils/freeQuota';
 import { planProReminders } from './utils/proReminder';
 import { useTransferAlerts } from './utils/useTransferAlerts';
 import { isWindowsApp, sendToWindows, WINDOWS_APP_URL } from './utils/windowsApp';
@@ -732,16 +734,38 @@ export default function App() {
     setUpgradeModal({ isOpen: true, reason, tier });
   }, []);
 
+  // Again after signing in, because the account has a count too
+  const signedInUserId = authUser?.id;
+  useEffect(() => {
+    const sync = () => {
+      if (!document.hidden && navigator.onLine) void syncFreeQuota().then(setUsage);
+    };
+    sync();
+    window.addEventListener('online', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.removeEventListener('online', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [signedInUserId]);
+
+  useEffect(() => {
+    if (isClonedApp()) notify('Ini salinan KlikDo. Kuota gratis hanya berlaku di KlikDo utama.');
+  }, [notify]);
+
   const handleDocumentExported = useCallback(() => {
+    void trackCloudExport(`${deviceInfo.modelHint} (${deviceInfo.runtime})`);
+    // Documents made with Pro do not use up the free quota
+    if (license.isPro) return;
     const next = incrementMonthlyUsage();
     setUsage(next);
-    void trackCloudExport(`${deviceInfo.modelHint} (${deviceInfo.runtime})`);
-    if (!license.isPro && next.count === next.limit - 2) {
+    void syncFreeQuota().then(setUsage);
+    if (next.count === next.limit - 2) {
       void sendDeviceNotification(
         'Kuota Gratis Hampir Habis',
         `Sisa 2 dokumen gratis bulan ini (${next.count}/${next.limit}).`,
       );
-    } else if (!license.isPro && next.count === next.limit) {
+    } else if (next.count === next.limit) {
       void sendDeviceNotification(
         'Kuota Gratis Bulan Ini Habis',
         'Upgrade KlikDo Pro Rp 9.900/bln untuk HD tanpa watermark.',

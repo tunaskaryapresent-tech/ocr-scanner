@@ -40,6 +40,7 @@ import {
 import { isSupabaseConfigured } from '../utils/supabaseClient';
 import { TRANSFER_ALERT_EVENT } from '../utils/useTransferAlerts';
 import { AdminAffiliatePanel } from './AdminAffiliatePanel';
+import { AdminDevicesPanel } from './AdminDevicesPanel';
 import { AdminErrorsPanel } from './AdminErrorsPanel';
 import { AdminTransferPanel } from './AdminTransferPanel';
 import { BrandLogo } from './BrandLogo';
@@ -751,6 +752,7 @@ export function AdminPortalView({
 
             {tab === 'system' && (
               <div className="kd-admin-section">
+                <AdminDevicesPanel />
                 <AdminErrorsPanel onNotify={onNotify} />
                 <div className="kd-admin-panel">
                   <h3>Status Integrasi Server</h3>

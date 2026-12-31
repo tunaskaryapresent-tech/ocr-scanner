@@ -64,7 +64,11 @@ export function getOrCreateDeviceId(): string {
 
   let code = '';
   const bytes = new Uint8Array(6);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+  // On Android the same phone gets the same ID after KlikDo was removed and installed again
+  const phone = window.KlikDoAndroid?.getDeviceKey?.() || '';
+  if (/^[0-9a-f]{64}$/.test(phone)) {
+    for (let i = 0; i < 6; i++) bytes[i] = parseInt(phone.slice(i * 2, i * 2 + 2), 16);
+  } else if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     crypto.getRandomValues(bytes);
   } else {
     for (let i = 0; i < 6; i++) bytes[i] = Math.floor(Math.random() * 256);
@@ -82,6 +86,9 @@ export function getOrCreateDeviceId(): string {
   return id;
 }
 
+/** A copy made by the phone's "dual apps" gets no free quota of its own */
+export const isClonedApp = () => window.KlikDoAndroid?.isClonedApp?.() === true;
+
 export function getMonthlyUsage(): MonthlyUsage {
   const month = currentMonthKey();
   let count = 0;
@@ -96,6 +103,7 @@ export function getMonthlyUsage(): MonthlyUsage {
   } catch {
     count = 0;
   }
+  if (isClonedApp()) count = Math.max(count, FREE_MONTHLY_LIMIT);
 
   const remaining = Math.max(0, FREE_MONTHLY_LIMIT - count);
   return {
@@ -108,8 +116,13 @@ export function getMonthlyUsage(): MonthlyUsage {
 }
 
 export function incrementMonthlyUsage(): MonthlyUsage {
+  return raiseMonthlyUsage(getMonthlyUsage().count + 1);
+}
+
+/** Sets this month's count, but never lower than it is */
+export function raiseMonthlyUsage(count: number): MonthlyUsage {
   const current = getMonthlyUsage();
-  const nextCount = current.count + 1;
+  const nextCount = Math.max(current.count, Math.floor(count));
   try {
     localStorage.setItem(
       STORAGE_USAGE_KEY,

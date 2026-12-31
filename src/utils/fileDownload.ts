@@ -22,6 +22,10 @@ declare global {
       consumeAuthCallback?: () => string;
       /** Friend's code copied by the download page, returned once. A 'klikdo-invite' event says it is there. */
       consumeInviteCode?: () => string;
+      /** SHA-256 of the Android ID, the same after a new installation. Empty when the phone has none. */
+      getDeviceKey?: () => string;
+      /** Whether this is the copy from "dual apps" or a second user */
+      isClonedApp?: () => boolean;
       /** Replaces the planned notifications. JSON list of { at, title, body }, at in milliseconds. */
       scheduleReminders?: (json: string) => void;
       openExternalUrl?: (url: string) => void;
