@@ -1,0 +1,60 @@
+name: Uji APK sementara
+on: { pull_request: { branches: [main] } }
+permissions: { contents: read, actions: read }
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Uji
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          gh run download 52884812614 -R $GITHUB_REPOSITORY -n KlikDo-APK-uji && mv KlikDo.apk baru.apk
+          curl -sSL -o lama.apk https://github.com/$GITHUB_REPOSITORY/releases/download/latest-apk/KlikDo.apk
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+          yes | sdkmanager "system-images;android-34;google_apis;x86_64" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_5
+          (emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot >emu.log 2>&1 &)
+          adb wait-for-device; timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'; sleep 15
+          python3 - <<'PY'
+          import subprocess as sp,re,time,sys,os
+          os.makedirs('hasil',exist_ok=True)
+          def adb(*a,t=60):
+              r=sp.run(['adb',*a],capture_output=True,timeout=t);return r.stdout.decode('utf8','replace')+r.stderr.decode('utf8','replace')
+          def shot(n):open(f'hasil/{n}.png','wb').write(sp.run(['adb','exec-out','screencap','-p'],capture_output=True).stdout)
+          def nodes():
+              adb('shell','uiautomator','dump','/sdcard/u.xml');x=adb('shell','cat','/sdcard/u.xml')
+              return [((t or d),[int(v) for v in b]) for t,d,*b in re.findall(r'<node[^>]* text="([^"]*)"[^>]* content-desc="([^"]*)"[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)]
+          def texts():return [t for t,_ in nodes() if t]
+          def tap(pat,tries=6):
+              for i in range(tries):
+                  m=[b for t,b in nodes() if re.search(pat,t) and b[3]>b[1]]
+                  if m:
+                      b=m[-1];adb('shell','input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2));time.sleep(2);return True
+                  time.sleep(3)
+              print('TIDAK ADA:',pat,texts()[:40]);return False
+          P='com.klikdo.scanner'
+          for name,apk in (('lama','lama.apk'),('baru','baru.apk')):
+              print('=====',name);adb('uninstall',P);print(adb('install','-g',apk,t=240).strip()[-40:])
+              adb('logcat','-c');adb('shell','am','start','-n',P+'/.MainActivity');time.sleep(20);shot(name+'-1');print(texts()[:30])
+              if name=='baru':
+                  print(adb('shell','dumpsys package '+P+' | grep " flags="'))
+                  tap('[Tt]anpa|[Tt]amu|[Nn]anti|Lewati',2);time.sleep(3)
+                  for _ in range(3): tap('Nanti|Tutup|Lewati',1)
+                  shot('baru-2');tap('Buat QR');shot('baru-3')
+                  ed=[b for t,b in nodes() if 'tokosaya' in t]
+                  tap('tokosaya');adb('shell','input','text','klikdo.example');adb('shell','input','keyevent','4');time.sleep(2);shot('baru-4')
+                  tap('Simpan Gambar');time.sleep(3);shot('baru-5')
+                  print('UNDUHAN:',adb('shell','ls -la /sdcard/Download/KlikDo'))
+                  tap('^Bagikan$');time.sleep(4);shot('baru-6');print('BAGIKAN:',adb('shell','dumpsys activity activities | grep -m1 topResumed'))
+                  adb('shell','input','keyevent','4')
+                  adb('shell','am start -a android.intent.action.VIEW -d "com.klikdo.scanner://auth-callback#access_token=a.b.c&refresh_token=x"');time.sleep(4);shot('baru-7')
+                  print('PROSES:',adb('shell','pidof',P))
+              log=adb('logcat','-d');open(f'hasil/{name}.log','w').write(log)
+              print('\n'.join(l[:220] for l in log.splitlines() if re.search(r'FATAL EXC|Content Security|Refused to|Capacitor/Console.*E|chromium.*CONSOLE',l))[:3000] or 'log bersih')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: { name: hasil-uji, path: hasil }
