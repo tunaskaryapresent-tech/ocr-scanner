@@ -83,14 +83,13 @@ export function LegalText({ kind }: { kind: LegalKind }) {
           </p>
           <p>
             <strong>5. Data Pembayaran:</strong> KlikDo menyimpan nomor pesanan, email, paket,
-            nominal, status, dan waktu. Untuk pembayaran transfer, KlikDo juga menyimpan nama
+            nominal, status, dan waktu. KlikDo juga menyimpan nama
             pengirim dan foto bukti transfer yang Anda unggah. Foto ini hanya dapat dibuka admin
-            KlikDo untuk memeriksa pembayaran. Untuk pembayaran QRIS, nama, email, dan detail
-            pesanan dikirim ke Midtrans, dan data transaksi yang dikirim baliknya ikut disimpan.
+            KlikDo untuk memeriksa pembayaran.
           </p>
           <p>
             <strong>6. Layanan Pihak Ketiga:</strong> KlikDo memakai Vercel (hosting), Supabase
-            dan Google (akun, bukti transfer, dan backup Drive), Midtrans (pembayaran), Google Fonts, serta jsDelivr (unduhan
+            dan Google (akun, bukti transfer, dan backup Drive), Google Fonts, serta jsDelivr (unduhan
             komponen OCR). Kirim ke Perangkat juga memakai server penghubung (STUN) Cloudflare dan
             Google. Layanan ini dapat menerima data teknis seperti alamat IP. Di APK
             Android, Google ML Kit memproses gambar di perangkat, tetapi mengirim data
@@ -141,9 +140,8 @@ export function LegalText({ kind }: { kind: LegalKind }) {
           </p>
           <p>
             <strong>3. Pembayaran & Aktivasi:</strong> Pro memerlukan login Google dan dibayar
-            dengan cara yang tampil di halaman Upgrade. Untuk transfer bank atau e-wallet, unggah
-            bukti transfer, lalu Pro aktif setelah admin memastikan uangnya masuk. Untuk QRIS
-            melalui Midtrans, Pro aktif otomatis. Biaya tambahan, jika ada, ditampilkan sebelum
+            lewat transfer ke rekening atau e-wallet yang tampil di halaman Upgrade. Unggah bukti
+            transfer di aplikasi, lalu Pro aktif setelah admin memastikan uangnya masuk. Biaya tambahan, jika ada, ditampilkan sebelum
             Anda memesan. Pro berlaku di akun tersebut, baik di web maupun APK Android. Jika Pro belum aktif setelah Anda
             membayar, hubungi Bantuan KlikDo.
           </p>

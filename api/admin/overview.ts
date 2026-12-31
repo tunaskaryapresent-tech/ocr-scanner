@@ -1,6 +1,5 @@
 import {
   computeEffectivePlan,
-  isMidtransProduction,
   jakartaDay,
   jsonResponse,
   optionsResponse,
@@ -8,6 +7,7 @@ import {
   type ProfileRow,
   type TransactionRow,
 } from '../_lib/server.js';
+import { isTransferOpen, loadTransferSettings } from '../_lib/transfer.js';
 
 export async function OPTIONS(): Promise<Response> {
   return optionsResponse();
@@ -35,7 +35,7 @@ export async function GET(req: Request): Promise<Response> {
         auth.supabase
           .from('transactions')
           .select(
-            'id, order_id, user_id, user_email, plan, amount, status, payment_type, midtrans_transaction_id, paid_at, expires_at, created_at',
+            'id, order_id, user_id, user_email, plan, amount, status, payment_type, paid_at, expires_at, created_at',
           )
           .order('created_at', { ascending: false })
           .limit(1000),
@@ -134,7 +134,12 @@ export async function GET(req: Request): Promise<Response> {
       .not('proof_path', 'is', null);
     if (reviewErr) console.error('[api/admin/overview] transfer count error:', reviewErr);
 
-    const origin = new URL(req.url).origin;
+    const transferOpen = await loadTransferSettings(auth.supabase)
+      .then(isTransferOpen)
+      .catch((err) => {
+        console.error('[api/admin/overview] transfer settings error:', err);
+        return false;
+      });
 
     return jsonResponse({
       stats: {
@@ -184,9 +189,7 @@ export async function GET(req: Request): Promise<Response> {
         createdAt: t.created_at,
       })),
       system: {
-        midtransMode: isMidtransProduction() ? 'production' : 'sandbox',
-        midtransConfigured: Boolean((process.env.MIDTRANS_SERVER_KEY || '').trim()),
-        webhookUrl: `${origin}/api/midtrans/webhook`,
+        transferOpen,
         serverTime: now,
       },
     });

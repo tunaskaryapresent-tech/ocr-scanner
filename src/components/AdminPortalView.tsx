@@ -2,10 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   CreditCard,
   Crown,
   FileCheck2,
@@ -86,7 +84,6 @@ export function AdminPortalView({
   const [searchQuery, setSearchQuery] = useState('');
   const [userFilter, setUserFilter] = useState<UserFilter>('all');
   const [txFilter, setTxFilter] = useState<TxFilter>('all');
-  const [copiedWebhook, setCopiedWebhook] = useState(false);
 
   const loadOverview = useCallback(async () => {
     if (!authUser?.isAdmin) return;
@@ -161,17 +158,6 @@ export function AdminPortalView({
     }
   };
 
-  const handleCopyWebhook = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedWebhook(true);
-      onNotify('URL Webhook Midtrans disalin');
-      window.setTimeout(() => setCopiedWebhook(false), 1800);
-    } catch {
-      onNotify(url);
-    }
-  };
-
   // Guard 1: Supabase not configured yet
   if (!isSupabaseConfigured) {
     return (
@@ -180,13 +166,12 @@ export function AdminPortalView({
           <BrandLogo size={56} />
           <h2>Portal Admin KlikDo</h2>
           <p>
-            Hubungkan Supabase & Midtrans di Environment Variables Vercel agar Portal Admin, Login Google, dan Pembayaran QRIS Otomatis aktif sepenuhnya.
+            Hubungkan Supabase di Environment Variables Vercel agar Portal Admin, Login Google, dan pembayaran aktif.
           </p>
           <div className="kd-admin-env-list">
             <code>VITE_SUPABASE_URL</code>
             <code>VITE_SUPABASE_ANON_KEY</code>
             <code>SUPABASE_SERVICE_ROLE_KEY</code>
-            <code>MIDTRANS_SERVER_KEY</code>
             <code>ADMIN_EMAILS</code>
           </div>
           <button type="button" className="kd-save-primary-btn" onClick={onBackToApp}>
@@ -289,10 +274,10 @@ export function AdminPortalView({
                   {' '}•{' '}
                   <em
                     className={`kd-admin-mode-pill ${
-                      data.system.midtransMode === 'production' ? 'live' : 'sandbox'
+                      data.system.transferOpen ? 'live' : 'sandbox'
                     }`}
                   >
-                    Midtrans {data.system.midtransMode === 'production' ? 'LIVE' : 'Sandbox'}
+                    Pembayaran {data.system.transferOpen ? 'dibuka' : 'belum dibuka'}
                   </em>
                 </>
               )}
@@ -329,7 +314,7 @@ export function AdminPortalView({
             ['users', `Pengguna (${data?.stats.totalUsers ?? 0})`, Users],
             ['transactions', `Transaksi (${data?.transactions.length ?? 0})`, CreditCard],
             ['affiliate', 'Affiliate', Gift],
-            ['system', 'Midtrans & Sistem', Settings2],
+            ['system', 'Sistem', Settings2],
           ] as [AdminTab, string, typeof BarChart3][]
         ).map(([id, label, Icon]) => (
           <button
@@ -422,6 +407,14 @@ export function AdminPortalView({
                   </div>
                 </div>
 
+                {!data.system.transferOpen && (
+                  <button type="button" className="kd-tf-alert" onClick={() => setTab('transfer')}>
+                    <Landmark size={18} />
+                    <span>
+                      <strong>Pembayaran belum dibuka.</strong> Ketuk untuk mengisi rekening tujuan
+                    </span>
+                  </button>
+                )}
                 {data.stats.transfersToReview > 0 && (
                   <button type="button" className="kd-tf-alert" onClick={() => setTab('transfer')}>
                     <Landmark size={18} />
@@ -719,7 +712,7 @@ export function AdminPortalView({
                           <div>
                             <strong>{t.userEmail}</strong>
                             <span>
-                              {t.orderId} • {t.paymentType === 'transfer' ? 'Transfer' : 'QRIS'} •{' '}
+                              {t.orderId} •{' '}
                               {formatOrderLabel(t.plan)} •{' '}
                               {formatShortDateTime(t.paidAt || t.createdAt)}
                             </span>
@@ -761,19 +754,17 @@ export function AdminPortalView({
                       </div>
                     </div>
                     <div className="kd-admin-sys-item">
-                      {data.system.midtransConfigured ? (
+                      {data.system.transferOpen ? (
                         <CheckCircle2 size={18} className="ok" />
                       ) : (
                         <ShieldAlert size={18} className="warn" />
                       )}
                       <div>
-                        <strong>
-                          Midtrans QRIS ({data.system.midtransMode === 'production' ? 'Production Live' : 'Mode Sandbox'})
-                        </strong>
+                        <strong>Pembayaran Transfer</strong>
                         <span>
-                          {data.system.midtransConfigured
-                            ? 'MIDTRANS_SERVER_KEY terpasang siap menerima QRIS'
-                            : 'MIDTRANS_SERVER_KEY belum diisi di Vercel Environment Variables'}
+                          {data.system.transferOpen
+                            ? 'Terbuka untuk pembeli, dikonfirmasi di tab Transfer'
+                            : 'Belum dibuka. Isi rekening tujuan di tab Transfer'}
                         </span>
                       </div>
                     </div>
@@ -792,23 +783,6 @@ export function AdminPortalView({
                   </div>
                 </div>
 
-                <div className="kd-admin-panel">
-                  <h3>URL Webhook Midtrans (Payment Notification URL)</h3>
-                  <p className="kd-admin-sys-desc">
-                    Tempel URL berikut di <strong>Midtrans Dashboard → Settings → Configuration → Payment Notification URL</strong> agar pembayaran QRIS langsung mengaktifkan Pro secara otomatis:
-                  </p>
-                  <div className="kd-admin-webhook-box">
-                    <code>{data.system.webhookUrl}</code>
-                    <button
-                      type="button"
-                      className="cs-btn cs-btn-secondary cs-btn-sm"
-                      onClick={() => void handleCopyWebhook(data.system.webhookUrl)}
-                    >
-                      {copiedWebhook ? <Check size={14} /> : <Copy size={14} />}
-                      <span>{copiedWebhook ? 'Disalin' : 'Salin'}</span>
-                    </button>
-                  </div>
-                </div>
               </div>
             )}
           </>

@@ -22,25 +22,6 @@ export interface AccountMeResponse {
   driveBackupReady?: boolean;
 }
 
-export interface QrisOrderData {
-  orderId: string;
-  plan: OrderPlanType;
-  amount: number;
-  days: number;
-  qrUrl: string | null;
-  qrString: string | null;
-  expiresAt: string;
-  isSandbox: boolean;
-}
-
-export interface QrisStatusResponse {
-  orderId: string;
-  status: 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled';
-  plan: OrderPlanType;
-  amount: number;
-  license: LicenseStatus;
-}
-
 export interface AdminUserItem {
   id: string;
   email: string;
@@ -91,9 +72,8 @@ export interface AdminOverviewData {
   users: AdminUserItem[];
   transactions: AdminTransactionItem[];
   system: {
-    midtransMode: 'production' | 'sandbox';
-    midtransConfigured: boolean;
-    webhookUrl: string;
+    /** Whether buyers can order: accounts are filled in and transfers are switched on */
+    transferOpen: boolean;
     serverTime: number;
   };
 }
@@ -144,32 +124,7 @@ export async function trackCloudExport(deviceInfo?: string): Promise<void> {
 
 /** Whether Pro can really be bought now. Needs no login, so guests get an answer too. */
 export async function fetchPaymentReady(): Promise<boolean> {
-  const [midtrans, transfer] = await Promise.all([fetchMidtransReady(), fetchTransferInfo()]);
-  return midtrans || transfer.ready;
-}
-
-async function fetchMidtransReady(): Promise<boolean> {
-  try {
-    const res = await fetch(`${getApiBaseUrl()}/api/midtrans/create-qris`);
-    const data = (await res.json()) as { ready?: boolean };
-    return res.ok && data.ready === true;
-  } catch {
-    return false;
-  }
-}
-
-export async function createMidtransQrisOrder(plan: OrderPlanType): Promise<QrisOrderData> {
-  return apiRequest<QrisOrderData>('/api/midtrans/create-qris', {
-    method: 'POST',
-    body: JSON.stringify({ plan }),
-  });
-}
-
-export async function checkMidtransOrderStatus(orderId: string): Promise<QrisStatusResponse> {
-  return apiRequest<QrisStatusResponse>(
-    `/api/midtrans/status?order_id=${encodeURIComponent(orderId)}`,
-    { method: 'GET' },
-  );
+  return (await fetchTransferInfo()).ready;
 }
 
 export async function fetchAdminOverview(): Promise<AdminOverviewData> {

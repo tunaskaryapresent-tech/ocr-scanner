@@ -4,7 +4,6 @@ import {
   jakartaDay,
   jsonResponse,
   optionsResponse,
-  recoverPendingPayments,
   verifyAuthenticatedProfile,
 } from './_lib/server.js';
 
@@ -19,10 +18,6 @@ export async function GET(req: Request): Promise<Response> {
     const auth = await verifyAuthenticatedProfile(req, deviceHint);
     if (auth instanceof Response) return auth;
 
-    const recovered = await recoverPendingPayments(auth.supabase, auth.profile.id).catch((err) => {
-      console.error('[api/me] Payment recovery error:', err);
-      return null;
-    });
     return jsonResponse({
       user: {
         id: auth.profile.id,
@@ -32,7 +27,7 @@ export async function GET(req: Request): Promise<Response> {
         role: auth.isAdmin ? 'admin' : auth.profile.role,
         isAdmin: auth.isAdmin,
       },
-      license: buildLicense(recovered || auth.profile, auth.isAdmin),
+      license: buildLicense(auth.profile, auth.isAdmin),
       usage: {
         monthlyExports: auth.profile.monthly_exports || 0,
         exportMonth: auth.profile.export_month,
