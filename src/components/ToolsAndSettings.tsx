@@ -354,6 +354,8 @@ interface SettingsViewProps {
   onSignInGoogle: () => void;
   onSignOut: () => void;
   onOpenAdminPortal: () => void;
+  /** Proofs of transfer an admin still has to check */
+  transfersWaiting: number;
   onOpenInvite: () => void;
   onOpenDeviceLink: () => void;
   onOpenLegalDoc: (kind: LegalDocKind) => void;
@@ -387,6 +389,7 @@ export function SettingsView({
   onSignInGoogle,
   onSignOut,
   onOpenAdminPortal,
+  transfersWaiting,
   onOpenInvite,
   onOpenDeviceLink,
   onOpenLegalDoc,
@@ -525,7 +528,11 @@ export function SettingsView({
             onClick={onOpenAdminPortal}
           >
             <LayoutDashboard size={16} />
-            <span>Buka Portal Admin KlikDo</span>
+            <span>
+              {transfersWaiting > 0
+                ? `Portal Admin: ${transfersWaiting} pembayaran menunggu`
+                : 'Buka Portal Admin KlikDo'}
+            </span>
             <ChevronRight size={16} />
           </button>
         )}

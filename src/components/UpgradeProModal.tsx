@@ -435,7 +435,7 @@ export function UpgradeProModal({
                   ) : (
                     <p className="kd-qris-setup-note" role="status">
                       {authUser.isAdmin
-                        ? 'Pembayaran belum dibuka. Isi rekening tujuan di Portal Admin → Transfer, lalu centang "Terima pembayaran transfer".'
+                        ? 'Pembayaran belum dibuka. Isi rekening tujuan di Portal Admin → Transfer.'
                         : 'Pembayaran belum tersedia saat ini. Silakan coba lagi nanti.'}
                     </p>
                   )}

@@ -13,7 +13,6 @@ export interface TransferAccount {
 }
 
 export interface TransferSettings {
-  enabled: boolean;
   accounts: TransferAccount[];
   /** What the buyer sees beside the extra amount, e.g. "Pajak" */
   feeLabel: string;
@@ -21,7 +20,6 @@ export interface TransferSettings {
 }
 
 const DEFAULT_SETTINGS: TransferSettings = {
-  enabled: false,
   accounts: [],
   feeLabel: 'Biaya layanan',
   feePercent: 0,
@@ -47,8 +45,9 @@ export async function saveTransferSettings(
   if (error) throw new Error(error.message);
 }
 
+/** Always open once there is an account to transfer to */
 export function isTransferOpen(settings: TransferSettings): boolean {
-  return settings.enabled && settings.accounts.length > 0;
+  return settings.accounts.length > 0;
 }
 
 export function transferFee(price: number, settings: TransferSettings): number {
@@ -80,15 +79,13 @@ export function parseTransferSettings(input: unknown): TransferSettings | string
     return 'Ada rekening yang sama dua kali.';
   }
 
-  const enabled = raw.enabled === true;
-  if (enabled && accounts.length === 0) return 'Isi minimal satu rekening sebelum menerima transfer.';
+  if (accounts.length === 0) return 'Isi minimal satu rekening tujuan.';
 
   const feePercent = Number(raw.feePercent ?? 0);
   if (!Number.isFinite(feePercent) || feePercent < 0 || feePercent > MAX_FEE_PERCENT) {
     return `Persentase harus antara 0 dan ${MAX_FEE_PERCENT}.`;
   }
   return {
-    enabled,
     accounts,
     feeLabel: cleanText(raw.feeLabel, 30) || DEFAULT_SETTINGS.feeLabel,
     feePercent: Math.round(feePercent * 100) / 100,

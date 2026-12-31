@@ -38,6 +38,7 @@ import {
   type OrderPlanType,
 } from '../utils/licenseManager';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
+import { TRANSFER_ALERT_EVENT } from '../utils/useTransferAlerts';
 import { AdminAffiliatePanel } from './AdminAffiliatePanel';
 import { AdminTransferPanel } from './AdminTransferPanel';
 import { BrandLogo } from './BrandLogo';
@@ -137,6 +138,12 @@ export function AdminPortalView({
       return true;
     });
   }, [data, searchQuery, txFilter]);
+
+  useEffect(() => {
+    const onAlert = () => void loadOverview();
+    window.addEventListener(TRANSFER_ALERT_EVENT, onAlert);
+    return () => window.removeEventListener(TRANSFER_ALERT_EVENT, onAlert);
+  }, [loadOverview]);
 
   const handleUserAction = async (
     user: AdminUserItem,

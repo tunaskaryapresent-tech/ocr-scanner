@@ -11,6 +11,7 @@ import {
   type ProfileRow,
   type TransactionRow,
 } from './_lib/server.js';
+import { emailAdmins, isAdminEmailReady } from './_lib/adminEmail.js';
 import {
   MAX_PROOF_BYTES,
   PROOF_BUCKET,
@@ -29,6 +30,7 @@ import {
  */
 
 const PROOF_LINK_SECONDS = 60 * 60;
+const ADMIN_URL = 'https://ocr-scanner-rho.vercel.app/admin';
 const UNIQUE_VIOLATION = '23505';
 /** Orders the buyer may leave: not transferred yet, or rejected. One waiting for the admin stays. */
 const LEFT_BEHIND = 'status.eq.failed,and(status.eq.pending,proof_path.is.null)';
@@ -85,6 +87,7 @@ export async function OPTIONS(): Promise<Response> {
 /**
  * Without a view: whether transfers are open, for guests too, so without account numbers.
  * ?view=order: the buyer's own latest order. ?view=admin: settings and orders.
+ * ?view=alerts: how many proofs wait, asked every minute by an admin's open app.
  */
 export async function GET(req: Request): Promise<Response> {
   const view = new URL(req.url).searchParams.get('view');
@@ -111,9 +114,9 @@ export async function GET(req: Request): Promise<Response> {
       });
     }
 
-    if (view === 'admin') {
+    if (view === 'admin' || view === 'alerts') {
       if (!auth.isAdmin) return jsonResponse({ error: 'Akses ditolak. Khusus Admin KlikDo.' }, 403);
-      return await adminView(auth);
+      return view === 'admin' ? await adminView(auth) : await alertsView(auth);
     }
     return jsonResponse({ error: 'Halaman tidak dikenali.' }, 400);
   } catch (err) {
@@ -125,6 +128,20 @@ export async function GET(req: Request): Promise<Response> {
       500,
     );
   }
+}
+
+async function alertsView({ supabase }: Auth): Promise<Response> {
+  const { data, error } = await supabase
+    .from('transactions')
+    .select('proof_uploaded_at')
+    .eq('payment_type', 'transfer')
+    .eq('status', 'pending')
+    .not('proof_path', 'is', null)
+    .order('proof_uploaded_at', { ascending: false })
+    .limit(200)
+    .returns<Pick<TransactionRow, 'proof_uploaded_at'>[]>();
+  if (error) throw new Error(error.message);
+  return jsonResponse({ count: data.length, latest: data[0]?.proof_uploaded_at || null });
 }
 
 async function adminView({ supabase }: Auth): Promise<Response> {
@@ -161,6 +178,7 @@ async function adminView({ supabase }: Auth): Promise<Response> {
 
   return jsonResponse({
     settings,
+    emailReady: isAdminEmailReady(),
     orders: rows.map((t) => ({
       ...describeOrder(t),
       userEmail: t.user_email,
@@ -199,9 +217,11 @@ export async function POST(req: Request): Promise<Response> {
       case 'approve':
       case 'reject':
       case 'save_settings':
+      case 'test_email':
         if (!auth.isAdmin) return jsonResponse({ error: 'Akses ditolak. Khusus Admin KlikDo.' }, 403);
         if (body.action === 'approve') return await approveOrder(auth, body);
         if (body.action === 'reject') return await rejectOrder(auth, body);
+        if (body.action === 'test_email') return await testEmail(auth);
         return await saveSettings(auth, body);
       default:
         return jsonResponse({ error: 'Aksi transfer tidak dikenali.' }, 400);
@@ -313,7 +333,48 @@ async function uploadProof({ supabase, profile }: Auth, body: TransferBody): Pro
     return jsonResponse({ error: 'Status pesanan baru saja berubah. Tutup lalu buka lagi halaman ini.' }, 409);
   }
   if (tx.proof_path) await bucket.remove([tx.proof_path]);
+  // Not again for a better photo of a payment the admin already knows about
+  if (isAdminEmailReady() && !(tx.status === 'pending' && tx.proof_path)) {
+    await emailPayment(supabase, updated).catch((err) => {
+      console.error('[api/transfer] Admin email error:', err);
+    });
+  }
   return jsonResponse({ order: describeOrder(updated) });
+}
+
+async function emailPayment(supabase: SupabaseClient, tx: TransactionRow): Promise<void> {
+  const amount = `Rp ${tx.amount.toLocaleString('id-ID')}`;
+  await emailAdmins(
+    supabase,
+    `Pembayaran masuk ${amount} dari ${tx.sender_name}`,
+    [
+      'Ada bukti transfer baru yang menunggu konfirmasi Anda.',
+      '',
+      `Nominal: ${amount}`,
+      `Pengirim: ${tx.sender_name}`,
+      `Masuk ke: ${tx.transfer_account?.bank || '-'}`,
+      `Akun: ${tx.user_email}`,
+      `Paket: ${PLAN_CATALOG[tx.plan].label}`,
+      `Pesanan: ${tx.order_id}`,
+      '',
+      'Cek mutasi di aplikasi bank, lalu aktifkan Pro di Portal Admin, tab Transfer:',
+      ADMIN_URL,
+    ].join('\n'),
+  );
+}
+
+async function testEmail({ supabase }: Auth): Promise<Response> {
+  try {
+    const sent = await emailAdmins(
+      supabase,
+      'Uji notifikasi KlikDo',
+      `Email notifikasi pembayaran sudah aktif.\n\n${ADMIN_URL}`,
+    );
+    return jsonResponse({ ok: true, message: `Email uji terkirim ke ${sent.join(', ')}.` });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return jsonResponse({ error: `Email belum terkirim: ${reason}` }, 502);
+  }
 }
 
 async function approveOrder({ supabase, profile }: Auth, body: TransferBody): Promise<Response> {

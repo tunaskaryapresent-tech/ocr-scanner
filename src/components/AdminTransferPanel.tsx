@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ExternalLink, Loader2, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { Bell, ExternalLink, Loader2, Mail, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { isNotificationsEnabled, requestDeviceNotificationPermission } from '../utils/deviceNotifier';
 import { formatOrderLabel, formatRupiah } from '../utils/licenseManager';
 import {
   approveTransfer,
   fetchAdminTransfers,
   rejectTransfer,
   saveTransferSettings,
+  sendTestEmail,
   transferFee,
   type AdminTransferOrder,
   type TransferSettings,
 } from '../utils/transferPayment';
+import { TRANSFER_ALERT_EVENT, TRANSFER_DECIDED_EVENT } from '../utils/useTransferAlerts';
 
 interface AdminTransferPanelProps {
   onNotify: (msg: string) => void;
@@ -41,6 +44,8 @@ export function AdminTransferPanel({ onNotify, onDecided }: AdminTransferPanelPr
   const [form, setForm] = useState<TransferSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [emailReady, setEmailReady] = useState(false);
+  const [deviceAlerts, setDeviceAlerts] = useState(isNotificationsEnabled);
 
   // The form is filled once, so that refreshing the orders never wipes what is being typed
   const load = useCallback(async () => {
@@ -48,6 +53,7 @@ export function AdminTransferPanel({ onNotify, onDecided }: AdminTransferPanelPr
     try {
       const data = await fetchAdminTransfers();
       setOrders(data.orders);
+      setEmailReady(data.emailReady);
       setForm((prev) => prev || withUsualBanks(data.settings));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data transfer.');
@@ -56,6 +62,9 @@ export function AdminTransferPanel({ onNotify, onDecided }: AdminTransferPanelPr
 
   useEffect(() => {
     void load();
+    const onAlert = () => void load();
+    window.addEventListener(TRANSFER_ALERT_EVENT, onAlert);
+    return () => window.removeEventListener(TRANSFER_ALERT_EVENT, onAlert);
   }, [load]);
 
   const decide = async (action: () => Promise<{ message: string }>) => {
@@ -67,7 +76,25 @@ export function AdminTransferPanel({ onNotify, onDecided }: AdminTransferPanelPr
     }
     await load();
     onDecided();
+    window.dispatchEvent(new Event(TRANSFER_DECIDED_EVENT));
     setBusy(false);
+  };
+
+  const handleDeviceAlerts = async () => {
+    const ok = await requestDeviceNotificationPermission();
+    setDeviceAlerts(ok);
+    onNotify(ok ? 'Notifikasi aktif di perangkat ini' : 'Izinkan notifikasi KlikDo di pengaturan browser atau HP.');
+  };
+
+  const handleTestEmail = async () => {
+    setBusy(true);
+    try {
+      onNotify((await sendTestEmail()).message);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Email belum terkirim.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSave = async () => {
@@ -198,9 +225,49 @@ export function AdminTransferPanel({ onNotify, onDecided }: AdminTransferPanelPr
       </div>
 
       <div className="kd-admin-panel">
+        <h3>Notifikasi Pembayaran</h3>
+        <div className="kd-admin-sys-grid">
+          <div className="kd-admin-sys-item">
+            <Bell size={18} className={deviceAlerts ? 'ok' : 'warn'} />
+            <div>
+              <strong>Di aplikasi {deviceAlerts ? '(aktif)' : '(belum aktif)'}</strong>
+              <span>Muncul paling lambat semenit setelah bukti dikirim, selama KlikDo terbuka.</span>
+              {!deviceAlerts && (
+                <button type="button" className="kd-admin-act-btn" onClick={() => void handleDeviceAlerts()}>
+                  Aktifkan di perangkat ini
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="kd-admin-sys-item">
+            <Mail size={18} className={emailReady ? 'ok' : 'warn'} />
+            <div>
+              <strong>Email {emailReady ? '(aktif)' : '(belum aktif)'}</strong>
+              <span>
+                {emailReady
+                  ? 'Dikirim ke email admin setiap ada bukti transfer baru, juga saat KlikDo tertutup.'
+                  : 'Buat kunci gratis di resend.com dengan email admin, lalu isi RESEND_API_KEY di Vercel dan Redeploy.'}
+              </span>
+              {emailReady && (
+                <button
+                  type="button"
+                  className="kd-admin-act-btn"
+                  disabled={busy}
+                  onClick={() => void handleTestEmail()}
+                >
+                  Kirim email uji
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="kd-admin-panel">
         <h3>Rekening Tujuan & Biaya</h3>
         <p className="kd-admin-sys-desc">
-          Baris tanpa nomor tidak ditampilkan ke pembeli. Perubahan berlaku untuk pesanan baru.
+          Pembayaran selalu terbuka selama ada rekening di sini. Baris tanpa nomor tidak ditampilkan ke
+          pembeli. Perubahan berlaku untuk pesanan baru.
         </p>
         <form
           className="kd-tf-form"
@@ -283,14 +350,6 @@ export function AdminTransferPanel({ onNotify, onDecided }: AdminTransferPanelPr
             Pakai nama Pajak atau PPN hanya jika usaha Anda memang berhak memungutnya (PKP).
           </p>
 
-          <label className="kd-tf-switch">
-            <input
-              type="checkbox"
-              checked={form.enabled}
-              onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-            />
-            <span>Terima pembayaran transfer (jika mati, pembeli tidak bisa memesan)</span>
-          </label>
           <button type="submit" className="kd-save-primary-btn" disabled={busy}>
             Simpan Pengaturan
           </button>
