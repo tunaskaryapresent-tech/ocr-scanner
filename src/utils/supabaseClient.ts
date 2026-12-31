@@ -112,19 +112,12 @@ export async function handleNativeAuthCallback(callbackUrl: string): Promise<boo
   if (!supabase || !callbackUrl) return false;
   try {
     const parsed = new URL(callbackUrl);
+    // Only a code: it works solely with the secret this device kept when it started the login. Ready-made
+    // tokens are refused, or any web page could sign the user in to someone else's account.
     const code = parsed.searchParams.get('code');
     if (code) {
       const { error } = await supabase.auth.exchangeCodeForSession(code);
       return !error;
-    }
-    if (parsed.hash && parsed.hash.includes('access_token=')) {
-      const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
-      const access_token = hashParams.get('access_token');
-      const refresh_token = hashParams.get('refresh_token');
-      if (access_token && refresh_token) {
-        const { error } = await supabase.auth.setSession({ access_token, refresh_token });
-        return !error;
-      }
     }
   } catch {
     return false;
