@@ -47,7 +47,7 @@ jobs:
           for name,apk in (('baru','baru.apk'),):
               print('=====',name);adb('uninstall',P);print(adb('install','-g',apk,t=240).strip()[-40:])
               adb('logcat','-c');adb('shell','am','start','-n',P+'/.MainActivity');
-              for i in range(3): time.sleep(5);print(i,top(),adb('shell','pidof',P).strip())
+              for i in range(2): time.sleep(5);print(i,top(),adb('shell','pidof',P).strip())
               shot(name+'-1');print(texts()[:30])
               L=adb('logcat','-d');print('\n'.join(l[:230] for l in L.splitlines() if re.search(r'klikdo.*(died|kill|crash|Force)|Fatal signal|SIGTRAP|AndroidRuntime|ActivityTaskManager.*klikdo|moveTaskToBack|Abort message|Capacitor',l))[-6000:])
               if name=='baru' and P not in top():
@@ -58,10 +58,10 @@ jobs:
                   for _ in range(3): tap('Nanti|^Tutup|Lewati',1)
                   shot('baru-2');tap('Buat QR');shot('baru-3')
                   ed=[b for t,b in nodes() if 'tokosaya' in t]
-                  tap('^Alamat tautan|tokosaya');adb('shell','input','text','klikdo.example');time.sleep(2);shot('baru-4')
-                  tap('Simpan Gambar');time.sleep(3);shot('baru-5')
+                  adb('shell','input','tap','540','1171');time.sleep(3);adb('shell','input','text','klikdo.example');adb('shell','input','keyevent','111');time.sleep(2);shot('baru-4')
+                  adb('shell','input','tap','540','2004');time.sleep(3);time.sleep(3);shot('baru-5')
                   print('UNDUHAN:',adb('shell','ls -la /sdcard/Download/KlikDo'))
-                  tap('^Bagikan$');time.sleep(4);shot('baru-6');print('BAGIKAN:',adb('shell','dumpsys activity activities | grep -m1 topResumed'))
+                  adb('shell','input','tap','540','2164');time.sleep(3);time.sleep(4);shot('baru-6');print('BAGIKAN:',adb('shell','dumpsys activity activities | grep -m1 topResumed'))
                   adb('shell','input','keyevent','4')
                   adb('shell','am start -a android.intent.action.VIEW -d "com.klikdo.scanner://auth-callback#access_token=a.b.c&refresh_token=x"');time.sleep(4);shot('baru-7')
                   print('PROSES:',adb('shell','pidof',P))
