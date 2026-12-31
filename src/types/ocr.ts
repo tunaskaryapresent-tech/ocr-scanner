@@ -319,10 +319,10 @@ export const LANGUAGE_OPTIONS: { value: OcrLanguage; label: string }[] = [
 
 /** 6 professional scanner filter modes */
 export const FILTER_OPTIONS: { value: FilterMode; label: string; desc: string }[] = [
-  { value: 'ai_clean', label: 'Document Clear', desc: 'Untuk surat, formulir & fotokopi: kertas paling putih, teks paling tegas, bayangan hilang' },
-  { value: 'magic', label: 'Magic Color', desc: 'Kertas putih bersih dengan warna stempel, tanda tangan & foto yang hidup' },
-  { value: 'color', label: 'Auto Enhance', desc: 'Cahaya merata tanpa bayangan, kertas dan warna tetap alami' },
-  { value: 'grayscale', label: 'Grayscale', desc: 'Abu-abu bersih, pensil dan foto tetap terbaca' },
-  { value: 'bw', label: 'Black & White', desc: 'Teks hitam pekat di kertas putih, hemat tinta saat dicetak' },
-  { value: 'none', label: 'Original', desc: 'Foto asli hasil crop tanpa enhancement' },
+  { value: 'ai_clean', label: 'Dokumen Bersih', desc: 'Untuk surat, formulir & fotokopi: kertas paling putih, teks paling tegas, bayangan hilang' },
+  { value: 'magic', label: 'Warna Cerah', desc: 'Kertas putih bersih dengan warna stempel, tanda tangan & foto yang hidup' },
+  { value: 'color', label: 'Alami', desc: 'Cahaya merata tanpa bayangan, kertas dan warna tetap alami' },
+  { value: 'grayscale', label: 'Abu-abu', desc: 'Abu-abu bersih, pensil dan foto tetap terbaca' },
+  { value: 'bw', label: 'Hitam Putih', desc: 'Teks hitam pekat di kertas putih, hemat tinta saat dicetak' },
+  { value: 'none', label: 'Asli', desc: 'Foto asli hasil crop tanpa perbaikan' },
 ];

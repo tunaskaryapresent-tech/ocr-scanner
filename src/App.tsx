@@ -5,10 +5,10 @@ import {
   Folder,
   Home,
   LayoutDashboard,
+  LayoutGrid,
   Loader2,
   Settings,
   ShieldCheck,
-  Sparkles,
   Zap,
 } from 'lucide-react';
 import { AdminPortalView } from './components/AdminPortalView';
@@ -35,7 +35,8 @@ import { preloadProPromo, ProPromoView } from './components/ProPromoView';
 import { ShareSheet } from './components/ShareSheet';
 import { SmartPdfToolsModal, type SmartPdfToolType } from './components/SmartPdfToolsModal';
 import { FOUND_QUAD_MS, ScanProgressOverlay, type ScanJob } from './components/ScanProgressOverlay';
-import { SettingsView, ToolsView } from './components/ToolsAndSettings';
+import { SettingsView } from './components/SettingsView';
+import { ToolsView } from './components/ToolsView';
 import { UpgradeProModal } from './components/UpgradeProModal';
 import { WelcomeView } from './components/WelcomeView';
 import {
@@ -1914,7 +1915,7 @@ export default function App() {
   const navItems: { id: MainTab; label: string; icon: typeof Home }[] = [
     { id: 'home', label: 'Beranda', icon: Home },
     { id: 'files', label: 'File', icon: Folder },
-    { id: 'tools', label: 'Pintar', icon: Sparkles },
+    { id: 'tools', label: 'Alat', icon: LayoutGrid },
     { id: 'settings', label: 'Pengaturan', icon: Settings },
   ];
 
@@ -2196,7 +2197,6 @@ export default function App() {
               <HomeView
                 docTitle={docTitle}
                 pages={pages}
-                historyCount={libraryCount}
                 recentDocuments={
                   pages.length > 0 ? documents.filter((d) => d.id !== documentId) : documents
                 }
@@ -2221,8 +2221,9 @@ export default function App() {
                 onOpenFilesTab={() => setActiveTab('files')}
                 onOpenDocument={(id) => void handleOpenDocument(id)}
                 onOpenUpgradeModal={() => openUpgradeModal()}
-                onOpenSettingsTab={() => setActiveTab('settings')}
-                onOpenInvite={() => setIsInviteOpen(true)}
+                onOpenToolsTab={() => setActiveTab('tools')}
+                onOpenIdCard={handleOpenIdCard}
+                onOpenPassPhoto={() => void handleOpenPassPhoto()}
                 onOpenInfoBanner={(id) => {
                   if (id === 'windows') window.open(WINDOWS_APP_URL, '_blank', 'noopener');
                   else setIsInviteOpen(true);
@@ -2257,21 +2258,20 @@ export default function App() {
               <ToolsView
                 license={license}
                 usage={usage}
-                onOpenUpgradeModal={(reason) => openUpgradeModal(reason ?? null)}
+                onOpenUpgradeModal={() => openUpgradeModal()}
                 onOpenPdfConverter={handleOpenPdfConverter}
                 onOpenQrScanner={() => void handleOpenQrTool('scan')}
                 onOpenQrMaker={() => void handleOpenQrTool('make')}
                 onOpenSmartTool={handleOpenSmartTool}
                 onOpenIdCard={handleOpenIdCard}
                 onOpenPassPhoto={() => void handleOpenPassPhoto()}
-                onOpenBatchCamera={() => openCamera(true)}
               />
             )}
 
             {activeTab === 'settings' && settingsView}
           </main>
 
-          {/* Mobile 4-Tab Bottom Navigation (Exact match to KlikDo mockup: Beranda | File | Pintar | Pengaturan) */}
+          {/* Mobile 4-Tab Bottom Navigation (Beranda | File | Alat | Pengaturan) */}
           <nav className="kd-bottom-nav" aria-label="Menu bawah">
             {navItems.map((item) => {
               const Icon = item.icon;
