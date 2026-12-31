@@ -134,6 +134,7 @@ import { useDeviceLink } from './utils/useDeviceLink';
 import { expandPdfFiles, isPdf } from './utils/pdfTools';
 import { useDriveBackup } from './utils/useDriveBackup';
 import { useScannerFolder } from './utils/useScannerFolder';
+import { planProReminders } from './utils/proReminder';
 import { useTransferAlerts } from './utils/useTransferAlerts';
 import { isWindowsApp, sendToWindows, WINDOWS_APP_URL } from './utils/windowsApp';
 import { forgetThisComputer } from './utils/windowsDevices';
@@ -409,6 +410,8 @@ export default function App() {
       void sendDeviceNotification(systemTitle, message);
     }
   }, []);
+
+  useEffect(() => planProReminders(license), [license]);
 
   const transfersWaiting = useTransferAlerts(authUser?.isAdmin === true, notify);
 

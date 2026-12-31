@@ -3,7 +3,8 @@ import { getSupabaseAdmin, jsonResponse } from '../_lib/server.js';
 /**
  * Called by the schedules in vercel.json. Supabase pauses free projects after about a week
  * with little database activity, so this reads one id from each table and throws it away.
- * It needs no login: it changes nothing and never returns data.
+ * It also clears error reports that did not come back for 30 days.
+ * It needs no login: nobody notices an extra call, and it never returns data.
  */
 export async function GET(): Promise<Response> {
   try {
@@ -12,6 +13,9 @@ export async function GET(): Promise<Response> {
       const { error } = await supabase.from(table).select('id').limit(1);
       if (error) throw new Error(`${table}: ${error.message}`);
     }
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { error: cleanErr } = await supabase.from('app_errors').delete().lt('last_seen_at', monthAgo);
+    if (cleanErr) console.error('[api/cron/keep-alive] Old error reports:', cleanErr);
     return jsonResponse({ ok: true });
   } catch (err) {
     console.error('[api/cron/keep-alive] Database read failed:', err);

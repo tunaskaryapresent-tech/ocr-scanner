@@ -9,7 +9,7 @@ import {
 } from '../utils/referral';
 import { MAX_HISTORY_ITEMS } from '../utils/storage';
 
-const LEGAL_LAST_UPDATED = '31 Desember 2026';
+const LEGAL_LAST_UPDATED = '1 Januari 2027';
 
 export type LegalKind = 'privacy' | 'terms' | 'guide';
 
@@ -111,6 +111,12 @@ export function LegalText({ kind }: { kind: LegalKind }) {
             Hubungi Bantuan KlikDo di menu Pengaturan. Penghapusan akun juga menghapus profil,
             sisa masa aktif Pro, riwayat transaksi, dan foto bukti transfer dari database KlikDo.
             Backup di Google Drive tetap milik Anda dan dapat Anda hapus di Drive.
+          </p>
+          <p>
+            <strong>9. Laporan Error:</strong> Jika aplikasi mengalami kesalahan, pesan kesalahan
+            teknis, jenis perangkat, dan halaman yang dibuka dikirim ke server KlikDo untuk
+            perbaikan. Laporan ini tidak memuat isi dokumen dan tidak ditautkan ke akun Anda, serta
+            terhapus setelah 30 hari jika kesalahannya tidak terulang.
           </p>
           <p>Terakhir diperbarui: {LEGAL_LAST_UPDATED}</p>
         </>
