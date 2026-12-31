@@ -24,6 +24,7 @@ import type { InfoBannerId } from '../utils/banners';
 import { COMMISSION_PERCENT } from '../utils/referral';
 import { BrandLogo } from './BrandLogo';
 import { InfoBanner } from './InfoBanner';
+import { ProReminderBanner } from './ProReminderBanner';
 import { UpdateBanner } from './UpdateBanner';
 
 const RECENT_COUNT = 3;
@@ -227,6 +228,8 @@ export function HomeView({
       )}
 
       <UpdateBanner />
+
+      <ProReminderBanner license={license} onRenew={onOpenUpgradeModal} />
 
       <InfoBanner canInstallWindowsApp={canInstallWindowsApp} onOpen={onOpenInfoBanner} />
 

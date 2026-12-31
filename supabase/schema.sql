@@ -568,3 +568,53 @@ on conflict (id) do update set
   public = false,
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
+
+-- =====================================================================
+-- Laporan error aplikasi, dikirim tanpa identitas pengguna lewat api/errors.ts
+-- =====================================================================
+create table if not exists public.app_errors (
+  id bigint generated always as identity primary key,
+  fingerprint text unique not null,
+  message text not null,
+  stack text not null default '',
+  platform text not null default '',
+  path text not null default '',
+  count integer not null default 1,
+  first_seen_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+
+create index if not exists idx_app_errors_last_seen on public.app_errors (last_seen_at desc);
+
+-- RLS aktif tanpa policy: hanya backend yang membaca dan mengubahnya
+alter table public.app_errors enable row level security;
+revoke all on table public.app_errors from anon, authenticated;
+grant select, insert, update, delete on table public.app_errors to service_role;
+
+-- Error yang sama hanya menambah hitungan. Tabel berhenti di 200 baris, supaya tidak bisa dibanjiri.
+create or replace function public.report_app_error(
+  p_fingerprint text,
+  p_message text,
+  p_stack text,
+  p_platform text,
+  p_path text
+)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  update public.app_errors set count = count + 1, last_seen_at = now(), stack = p_stack, path = p_path
+    where fingerprint = p_fingerprint;
+  if found or (select count(*) from public.app_errors) >= 200 then
+    return;
+  end if;
+  insert into public.app_errors (fingerprint, message, stack, platform, path)
+    values (p_fingerprint, p_message, p_stack, p_platform, p_path)
+    on conflict (fingerprint) do update set count = app_errors.count + 1, last_seen_at = now();
+end;
+$$;
+
+revoke all on function public.report_app_error(text, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.report_app_error(text, text, text, text, text) to service_role;

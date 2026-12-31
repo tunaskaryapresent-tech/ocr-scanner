@@ -22,6 +22,8 @@ declare global {
       consumeAuthCallback?: () => string;
       /** Friend's code copied by the download page, returned once. A 'klikdo-invite' event says it is there. */
       consumeInviteCode?: () => string;
+      /** Replaces the planned notifications. JSON list of { at, title, body }, at in milliseconds. */
+      scheduleReminders?: (json: string) => void;
       openExternalUrl?: (url: string) => void;
       /** Answers with a 'klikdo-update' event, only when a newer APK is published */
       checkForUpdate?: () => void;

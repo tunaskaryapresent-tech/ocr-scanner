@@ -23,6 +23,7 @@ import { formatPlanLabel, type LicenseStatus, type MonthlyUsage } from '../../ut
 import { BrandLogo } from '../BrandLogo';
 import { FolderChips } from '../FolderChips';
 import { InfoBanner } from '../InfoBanner';
+import { ProReminderBanner } from '../ProReminderBanner';
 import { DesktopFrame, useFilePicker } from './DesktopFrame';
 import type { Menu } from './DesktopMenu';
 import { TASK_GROUPS, startTasks, type DesktopTask, type DesktopTaskActions } from './desktopTasks';
@@ -238,6 +239,7 @@ export function DesktopMain(props: DesktopMainProps) {
               />
 
               <div className="kw-news">
+                <ProReminderBanner license={license} onRenew={props.onOpenUpgradeModal} />
                 {/* Its Windows news is for people who do not have this app yet */}
                 <InfoBanner canInstallWindowsApp={false} onOpen={props.onOpenInvite} />
               </div>

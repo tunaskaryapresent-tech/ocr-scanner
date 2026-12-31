@@ -2,9 +2,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { DownloadPage } from './components/DownloadPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LegalPage, legalKindFromPath } from './components/LegalPage';
+import { installErrorReporter } from './utils/errorReporter';
 import { DOWNLOAD_PATH } from './utils/referral';
 import './index.css';
+
+installErrorReporter();
 
 if (
   typeof window !== 'undefined' &&
@@ -33,6 +37,8 @@ const isDownloadPage = window.location.pathname.toLowerCase().replace(/\/+$/, ''
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {legalKind ? <LegalPage kind={legalKind} /> : isDownloadPage ? <DownloadPage /> : <App />}
+    <ErrorBoundary>
+      {legalKind ? <LegalPage kind={legalKind} /> : isDownloadPage ? <DownloadPage /> : <App />}
+    </ErrorBoundary>
   </StrictMode>,
 );
