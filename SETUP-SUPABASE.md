@@ -1,6 +1,6 @@
-# Panduan Aktivasi KlikDo: Login Google + Midtrans QRIS + Portal Admin
+# Panduan Aktivasi KlikDo: Login Google + Pembayaran Transfer + Portal Admin
 
-Seluruh kode backend (`api/`), skema database (`supabase/schema.sql`), checkout QRIS otomatis, dan Portal Admin (`/admin`) sudah terpasang. Ikuti 4 langkah singkat ini (sekitar 5 menit) agar semuanya aktif 100% live:
+Seluruh kode backend (`api/`), skema database (`supabase/schema.sql`), checkout transfer, dan Portal Admin (`/admin`) sudah terpasang. Ikuti 4 langkah singkat ini (sekitar 5 menit) agar semuanya aktif 100% live:
 
 ## 1. Buat Project Supabase (Gratis) & Jalankan SQL
 1. Buka [supabase.com](https://supabase.com) → **New Project** (pilih region **Singapore**).
@@ -21,23 +21,14 @@ Seluruh kode backend (`api/`), skema database (`supabase/schema.sql`), checkout 
      - `http://localhost:5173/**`
      - `com.klikdo.scanner://auth-callback` (untuk Login Google di APK Android!)
 
-## 3. Pembayaran Transfer Manual (tanpa Midtrans)
+## 3. Pembayaran Transfer
 Pembeli transfer ke rekening Anda, mengunggah bukti, lalu Anda mengaktifkan Pro dari Portal Admin.
 
 1. Jika database dibuat sebelum 31 Desember 2026, jalankan ulang seluruh `supabase/schema.sql` di **SQL Editor**. Data yang ada tidak terhapus.
 2. Buka **Portal Admin → Transfer → Rekening Tujuan & Biaya**. Isi nomor SeaBank, BRI, dan ShopeePay beserta nama pemiliknya, lalu biaya tambahan jika ada.
 3. Centang **Terima pembayaran transfer** dan simpan.
 
-Nomor rekening disimpan di database, jangan ditulis di kode karena repo ini publik. Selama transfer diterima, aplikasi tidak menawarkan QRIS Midtrans. Matikan centangnya untuk kembali ke Midtrans.
-
-## 3b. Hubungkan Midtrans QRIS Otomatis (opsional)
-1. Daftar/login di [dashboard.midtrans.com](https://dashboard.midtrans.com) (bisa mulai dari mode **Sandbox** untuk tes gratis, lalu pindah ke **Production** setelah verifikasi akun).
-2. Pastikan metode pembayaran **QRIS / GoPay** aktif di menu **Settings → Payment Methods**.
-3. Buka **Settings → Access Keys**, salin **Server Key** (`MIDTRANS_SERVER_KEY`).
-4. Buka **Settings → Configuration → Payment Notification URL**, isi dengan:
-   ```text
-   https://ocr-scanner-rho.vercel.app/api/midtrans/webhook
-   ```
+Nomor rekening disimpan di database, jangan ditulis di kode karena repo ini publik.
 
 ## 4. Masukkan Environment Variables di Vercel (+ GitHub Secrets untuk APK)
 Buka **Vercel Dashboard → Project `ocr-scanner` → Settings → Environment Variables**, tambahkan:
@@ -48,14 +39,12 @@ Buka **Vercel Dashboard → Project `ocr-scanner` → Settings → Environment V
 | `VITE_SUPABASE_ANON_KEY` | `eyJhbGciOi...` | Public |
 | `SUPABASE_URL` | `https://xxxx.supabase.co` | Secret |
 | `SUPABASE_SERVICE_ROLE_KEY` | `eyJhbGciOi...` (service_role) | Secret |
-| `MIDTRANS_SERVER_KEY` | `SB-Mid-server-...` / `Mid-server-...` | Secret |
-| `MIDTRANS_IS_PRODUCTION` | `false` (Sandbox) atau `true` (Live) | Public |
 | `ADMIN_EMAILS` | `emailanda@gmail.com` | Public |
 
 Lalu klik **Redeploy** di Vercel!
 
 **Bonus untuk APK Android (GitHub Actions)**:
-Tambahkan `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` di **GitHub Repo → Settings → Secrets and variables → Actions**, lalu jalankan ulang workflow **Build KlikDo Android APK** agar fitur Login Google + Midtrans QRIS juga aktif di dalam APK.
+Tambahkan `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` di **GitHub Repo → Settings → Secrets and variables → Actions**, lalu jalankan ulang workflow **Build KlikDo Android APK** agar Login Google dan pembayaran juga aktif di dalam APK.
 
 Build APK juga membutuhkan kunci rilis. Ikuti [SETUP-KUNCI-APK.md](SETUP-KUNCI-APK.md).
 

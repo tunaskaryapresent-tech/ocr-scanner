@@ -25,7 +25,7 @@ import {
 /*
  * Paying by bank transfer: the buyer orders, transfers and uploads a photo of the receipt, and an
  * admin checks the bank account and activates Pro. Buyers and admins share this one file because
- * Vercel's free plan allows 12 functions and this is the twelfth.
+ * Vercel's free plan allows 12 functions.
  */
 
 const PROOF_LINK_SECONDS = 60 * 60;
@@ -323,11 +323,7 @@ async function approveOrder({ supabase, profile }: Auth, body: TransferBody): Pr
   if (tx.status === 'cancelled') {
     return jsonResponse({ error: 'Pesanan ini sudah dibatalkan pembeli.' }, 409);
   }
-  await settlePaidTransaction(supabase, tx, {
-    paymentType: 'transfer',
-    rawPayload: { approvedBy: profile.email },
-    isRealPayment: true,
-  });
+  await settlePaidTransaction(supabase, tx, { approvedBy: profile.email });
   return jsonResponse({
     ok: true,
     message: `${PLAN_CATALOG[tx.plan].label} aktif untuk ${tx.user_email}.`,

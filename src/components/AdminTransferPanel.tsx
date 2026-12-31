@@ -13,7 +13,7 @@ import {
 
 interface AdminTransferPanelProps {
   onNotify: (msg: string) => void;
-  /** Pro was activated or a proof was rejected, so the other tabs are out of date */
+  /** An order was decided or the settings were saved, so the other tabs are out of date */
   onDecided: () => void;
 }
 
@@ -77,6 +77,7 @@ export function AdminTransferPanel({ onNotify, onDecided }: AdminTransferPanelPr
       const res = await saveTransferSettings(form);
       setForm(withUsualBanks(res.settings));
       onNotify(res.message);
+      onDecided();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
     } finally {
@@ -288,7 +289,7 @@ export function AdminTransferPanel({ onNotify, onDecided }: AdminTransferPanelPr
               checked={form.enabled}
               onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
             />
-            <span>Terima pembayaran transfer (jika mati, aplikasi kembali memakai QRIS Midtrans)</span>
+            <span>Terima pembayaran transfer (jika mati, pembeli tidak bisa memesan)</span>
           </label>
           <button type="submit" className="kd-save-primary-btn" disabled={busy}>
             Simpan Pengaturan

@@ -28,7 +28,8 @@ create index if not exists idx_profiles_email on public.profiles (lower(email));
 create index if not exists idx_profiles_plan_exp on public.profiles (plan, pro_expires_at);
 create index if not exists idx_profiles_created on public.profiles (created_at desc);
 
--- 2. Tabel Transaksi Pembayaran (transfer manual dan Midtrans QRIS)
+-- 2. Tabel Transaksi Pembayaran
+-- Kolom qr_*, midtrans_*, dan expires_at berasal dari QRIS Midtrans yang sudah tidak dipakai
 create table if not exists public.transactions (
   id uuid primary key default gen_random_uuid(),
   order_id text unique not null,

@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { REFERRAL_RULES } from './referral.js';
 
@@ -150,56 +149,6 @@ export function getAdminEmailSet(): Set<string> {
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean),
   );
-}
-
-export function isMidtransProduction(): boolean {
-  return String(process.env.MIDTRANS_IS_PRODUCTION || 'false').toLowerCase() === 'true';
-}
-
-export function getMidtransBaseUrl(): string {
-  return isMidtransProduction()
-    ? 'https://api.midtrans.com'
-    : 'https://api.sandbox.midtrans.com';
-}
-
-export function isMidtransConfigured(): boolean {
-  return Boolean((process.env.MIDTRANS_SERVER_KEY || '').trim());
-}
-
-export function getMidtransServerKey(): string {
-  const key = (process.env.MIDTRANS_SERVER_KEY || '').trim();
-  if (!key) {
-    throw new Error('MIDTRANS_SERVER_KEY belum diatur di Environment Variables Vercel.');
-  }
-  return key;
-}
-
-export function getMidtransAuthHeader(): string {
-  const key = getMidtransServerKey();
-  const token = Buffer.from(`${key}:`).toString('base64');
-  return `Basic ${token}`;
-}
-
-export function verifyMidtransSignature(
-  orderId: string,
-  statusCode: string,
-  grossAmount: string,
-  signatureKey: string,
-): boolean {
-  const serverKey = (process.env.MIDTRANS_SERVER_KEY || '').trim();
-  if (!serverKey || !orderId || !statusCode || !grossAmount || !signatureKey) {
-    return false;
-  }
-  const expected = createHash('sha512')
-    .update(`${orderId}${statusCode}${grossAmount}${serverKey}`)
-    .digest('hex');
-  try {
-    const a = Buffer.from(expected, 'utf8');
-    const b = Buffer.from(signatureKey.trim().toLowerCase(), 'utf8');
-    return a.length === b.length && timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
 }
 
 export function computeEffectivePlan(profile: ProfileRow): {
@@ -382,28 +331,6 @@ export async function activateUserProPlan(
   return updated;
 }
 
-export function mapMidtransStatus(
-  txStatus: string | undefined,
-  fraudStatus?: string | undefined,
-): 'pending' | 'paid' | 'expired' | 'failed' | 'cancelled' {
-  const s = (txStatus || '').toLowerCase();
-  const f = (fraudStatus || '').toLowerCase();
-  if (s === 'settlement') return 'paid';
-  if (s === 'capture' && (!f || f === 'accept')) return 'paid';
-  if (s === 'expire') return 'expired';
-  if (s === 'cancel') return 'cancelled';
-  if (s === 'deny' || s === 'failure') return 'failed';
-  return 'pending';
-}
-
-export interface MidtransPaymentDetails {
-  paymentType?: string | null;
-  transactionId?: string | null;
-  rawPayload?: unknown;
-  /** Whether real money came in, so that the inviter earns commission. Default: Midtrans is live. */
-  isRealPayment?: boolean;
-}
-
 /**
  * Marks an order as paid and grants its Pro period in ONE database transaction
  * (see settle_paid_transaction in supabase/schema.sql). Either both happen or neither,
@@ -414,17 +341,15 @@ export interface MidtransPaymentDetails {
 export async function settlePaidTransaction(
   supabase: SupabaseClient,
   tx: Pick<TransactionRow, 'order_id' | 'plan'>,
-  details: MidtransPaymentDetails = {},
+  rawPayload: Record<string, unknown>,
 ): Promise<ProfileRow> {
   const { data, error } = await supabase
     .rpc('settle_paid_transaction', {
       p_order_id: tx.order_id,
       p_days: PLAN_CATALOG[tx.plan].days,
-      p_payment_type: details.paymentType || null,
-      p_midtrans_transaction_id: details.transactionId || null,
-      p_raw_payload: details.rawPayload ?? null,
-      // Sandbox payments bring in no money, so they earn no commission either
-      p_commission_percent: (details.isRealPayment ?? isMidtransProduction()) ? REFERRAL_RULES.commissionPercent : 0,
+      p_payment_type: 'transfer',
+      p_raw_payload: rawPayload,
+      p_commission_percent: REFERRAL_RULES.commissionPercent,
       p_commission_first_only: REFERRAL_RULES.commissionFirstPaymentOnly,
     })
     .single<ProfileRow>();
@@ -435,103 +360,6 @@ export async function settlePaidTransaction(
     );
   }
   return data;
-}
-
-interface MidtransStatusResponse {
-  transaction_status?: string;
-  fraud_status?: string;
-  transaction_id?: string;
-  payment_type?: string;
-}
-
-/**
- * Asks Midtrans for the current state of a pending order and applies it.
- * `profile` is set only when the order turned out to be paid.
- */
-export async function reconcilePendingTransaction(
-  supabase: SupabaseClient,
-  tx: TransactionRow,
-): Promise<{ status: TransactionRow['status']; profile: ProfileRow | null }> {
-  const res = await fetch(
-    `${getMidtransBaseUrl()}/v2/${encodeURIComponent(tx.order_id)}/status`,
-    {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        Authorization: getMidtransAuthHeader(),
-      },
-      signal: AbortSignal.timeout(5000),
-    },
-  );
-  if (!res.ok) return { status: tx.status, profile: null };
-
-  const mt = (await res.json()) as MidtransStatusResponse;
-  const mapped = mapMidtransStatus(mt.transaction_status, mt.fraud_status);
-
-  if (mapped === 'paid') {
-    const profile = await settlePaidTransaction(supabase, tx, {
-      paymentType: mt.payment_type,
-      transactionId: mt.transaction_id,
-      rawPayload: mt,
-    });
-    return { status: 'paid', profile };
-  }
-
-  if (mapped !== 'pending') {
-    const { error } = await supabase
-      .from('transactions')
-      .update({
-        status: mapped,
-        midtrans_transaction_id: mt.transaction_id || tx.midtrans_transaction_id,
-        raw_payload: mt,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', tx.id)
-      .eq('status', 'pending');
-    if (error) throw new Error(error.message);
-  }
-  return { status: mapped, profile: null };
-}
-
-/**
- * Safety net for payers whose webhook never got through and who closed the QRIS screen:
- * re-checks their recent pending orders. Never throws, so it cannot block loading the account.
- */
-export async function recoverPendingPayments(
-  supabase: SupabaseClient,
-  userId: string,
-): Promise<ProfileRow | null> {
-  if (!(process.env.MIDTRANS_SERVER_KEY || '').trim()) return null;
-
-  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const { data: pending, error } = await supabase
-    .from('transactions')
-    .select('*')
-    .eq('user_id', userId)
-    .eq('status', 'pending')
-    // Midtrans knows nothing about transfers; an admin settles those
-    .neq('payment_type', 'transfer')
-    .gte('created_at', since)
-    .order('created_at', { ascending: false })
-    .limit(5)
-    .returns<TransactionRow[]>();
-  if (error) {
-    console.error('[klikdo-billing] Failed to load pending orders:', error);
-    return null;
-  }
-
-  const results = await Promise.allSettled(
-    (pending || []).map((tx) => reconcilePendingTransaction(supabase, tx)),
-  );
-  let recovered = false;
-  for (const r of results) {
-    if (r.status === 'rejected') {
-      console.error('[klikdo-billing] Failed to recover pending order:', r.reason);
-    } else if (r.value.profile) {
-      recovered = true;
-    }
-  }
-  return recovered ? fetchProfile(supabase, userId) : null;
 }
 
 export async function fetchProfile(

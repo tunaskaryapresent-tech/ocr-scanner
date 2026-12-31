@@ -2605,8 +2605,7 @@ button:active:not(:disabled) {
 
 /* Side by side when both labels fit, otherwise one below the other */
 .cs-office-mini-row,
-.cs-conv-actions,
-.kd-qris-sub-actions {
+.cs-conv-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.55rem;
@@ -2618,8 +2617,7 @@ button:active:not(:disabled) {
 }
 
 .cs-office-mini-row > *,
-.cs-conv-actions > *,
-.kd-qris-sub-actions > * {
+.cs-conv-actions > * {
   flex:1 1 auto;
   padding-inline:0.65rem;
 }
@@ -5596,7 +5594,7 @@ body:has(.kd-ocr-sheet) .kd-toast {
   box-shadow: 0 6px 14px -6px rgba(25, 103, 255, 0.55);
 }
 
-/* === GOOGLE AUTH, MIDTRANS QRIS & ADMIN PORTAL === */
+/* === GOOGLE AUTH, CHECKOUT & ADMIN PORTAL === */
 @keyframes kdSpin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
@@ -5720,7 +5718,7 @@ body:has(.kd-ocr-sheet) .kd-toast {
   color: #93c5fd;
 }
 
-/* Midtrans QRIS Checkout Box */
+/* Checkout Box */
 .kd-qris-account-strip {
   display: flex;
   align-items: center;
@@ -5774,48 +5772,6 @@ body:has(.kd-ocr-sheet) .kd-toast {
   border: 1.5px solid rgba(25, 103, 255, 0.22);
 }
 
-.kd-qris-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.kd-qris-head-left {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.kd-qris-badge {
-  font-size: 0.7rem;
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-  background: var(--kd-blue);
-  color: #ffffff;
-}
-
-.kd-qris-sandbox {
-  font-size: 0.7rem;
-  font-weight: 800;
-  padding: 0.18rem 0.48rem;
-  border-radius: 999px;
-  background: rgba(245, 158, 11, 0.16);
-  color: #b45309;
-}
-
-.kd-qris-timer {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: #dc2626;
-}
-
 .kd-qris-amount-row {
   display: flex;
   align-items: flex-end;
@@ -5843,44 +5799,6 @@ body:has(.kd-ocr-sheet) .kd-toast {
   overflow-wrap: anywhere;
 }
 
-.kd-qris-img-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.85rem;
-  border-radius: 16px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-}
-
-.kd-qris-img {
-  width: 224px;
-  height: 224px;
-  max-width: 100%;
-  object-fit: contain;
-  display: block;
-}
-
-.kd-qris-fallback {
-  width: 210px;
-  height: 210px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  color: #64748b;
-  font-size: 0.78rem;
-}
-
-.kd-qris-hint {
-  margin: 0;
-  font-size: 0.76rem;
-  line-height: 1.45;
-  text-align: center;
-  color: var(--text-muted);
-}
-
 .kd-qris-live-pill {
   display: flex;
   align-items: center;
@@ -5894,20 +5812,7 @@ body:has(.kd-ocr-sheet) .kd-toast {
   font-weight: 700;
 }
 
-.kd-qris-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.kd-qris-sub-actions a,
-.kd-qris-sub-actions button {
-  justify-content: center;
-  text-decoration: none;
-}
-
-.kd-qris-success-box,
-.kd-qris-expired {
+.kd-qris-success-box {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -5933,24 +5838,11 @@ body:has(.kd-ocr-sheet) .kd-toast {
   color: var(--text);
 }
 
-.kd-qris-success-box p,
-.kd-qris-expired p {
+.kd-qris-success-box p {
   margin: 0;
   font-size: 0.82rem;
   color: var(--text-muted);
   line-height: 1.45;
-}
-
-.kd-qris-order-meta {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.65rem 0.85rem;
-  border-radius: 12px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  font-size: 0.78rem;
 }
 
 /* Bank transfer: order, proof, and the admin's review */
@@ -6846,24 +6738,6 @@ a.kd-admin-act-btn {
   font-size: 0.8rem;
   line-height: 1.5;
   color: var(--text-muted);
-}
-
-.kd-admin-webhook-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.65rem;
-  padding: 0.65rem 0.8rem;
-  border-radius: 12px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  flex-wrap: wrap;
-}
-
-.kd-admin-webhook-box code {
-  font-size: 0.78rem;
-  color: var(--kd-blue);
-  word-break: break-all;
 }
 
 .kd-admin-empty {
