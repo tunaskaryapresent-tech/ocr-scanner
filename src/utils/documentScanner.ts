@@ -145,8 +145,9 @@ export async function renderDocumentCanvas(
   return canvas;
 }
 
-/** Size at which the editor shows a page */
+/** Size of the first drawing of a page in the editor: soon there, but too coarse for the screen of a phone */
 const EDITOR_SIZE = 1080;
+const SHARP_SIZE = 2400;
 let editorPage: { options: PreprocessOptions; eraser: string; canvas: Promise<HTMLCanvasElement> } | null = null;
 
 /**
@@ -166,6 +167,20 @@ export function renderEditorPage(
     });
   }
   return editorPage.canvas;
+}
+
+/** The page in the size in which it is saved, so that the editor shows what the file will look like */
+export function renderSharpEditorPage(
+  img: HTMLImageElement,
+  options: PreprocessOptions,
+): Promise<HTMLCanvasElement> {
+  return renderDocumentCanvas(img, options, SHARP_SIZE);
+}
+
+/** How much larger the sharp page is than the first drawing; 1 for photos that are small themselves */
+export function sharpEditorScale(img: HTMLImageElement): number {
+  const side = Math.max(1, img.naturalWidth, img.naturalHeight);
+  return Math.min(SHARP_SIZE, side) / Math.min(EDITOR_SIZE, side);
 }
 
 /** Small picture of the finished page for the page strip and the document list */
