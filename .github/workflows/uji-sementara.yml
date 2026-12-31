@@ -4,7 +4,7 @@ permissions: { contents: read, actions: read }
 jobs:
   uji:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - name: Uji
         env: { GH_TOKEN: "${{ github.token }}" }
@@ -15,9 +15,10 @@ jobs:
           curl -sSL -o lama.apk https://github.com/$GITHUB_REPOSITORY/releases/download/latest-apk/KlikDo.apk
           export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
           yes | sdkmanager "system-images;android-34;google_apis;x86_64" emulator platform-tools >/dev/null
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_5
           (emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot >emu.log 2>&1 &)
-          adb wait-for-device; timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'; sleep 15
+          timeout 90 adb wait-for-device || { cat emu.log; exit 1; }; timeout 200 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'; sleep 15
           python3 - <<'PY'
           import subprocess as sp,re,time,sys,os
           os.makedirs('hasil',exist_ok=True)
