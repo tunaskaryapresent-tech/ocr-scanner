@@ -618,3 +618,67 @@ $$;
 
 revoke all on function public.report_app_error(text, text, text, text, text) from public, anon, authenticated;
 grant execute on function public.report_app_error(text, text, text, text, text) to service_role;
+
+-- =====================================================================
+-- Kuota gratis per perangkat dan per akun, supaya pasang ulang tidak memberi jatah baru
+-- =====================================================================
+create table if not exists public.free_usage (
+  -- "a:<hash>" perangkat Android, "w:KD-XXXXXX" browser atau Windows, "u:<uuid>" akun Google
+  owner text not null,
+  month text not null,
+  count integer not null default 0,
+  platform text not null default '',
+  -- Sidik alamat IP terakhir. IP aslinya tidak disimpan.
+  network text not null default '',
+  first_seen_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  primary key (owner, month)
+);
+
+create index if not exists idx_free_usage_network on public.free_usage (month, network);
+
+-- RLS aktif tanpa policy: hanya backend yang membaca dan mengubahnya
+alter table public.free_usage enable row level security;
+revoke all on table public.free_usage from anon, authenticated;
+grant select, insert, update, delete on table public.free_usage to service_role;
+
+-- Menyimpan hitungan terbesar dari HP dan server untuk setiap pemilik, lalu mengembalikannya.
+-- Aman dipanggil berulang: laporan yang sama tidak menambah hitungan.
+create or replace function public.sync_free_usage(
+  p_owners text[],
+  p_month text,
+  p_count integer,
+  p_platform text,
+  p_network text
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_total integer;
+begin
+  select greatest(p_count, coalesce(max(count), 0)) into v_total
+    from public.free_usage where month = p_month and owner = any(p_owners);
+
+  -- Satu jaringan tidak bisa membanjiri tabel dengan perangkat palsu
+  if (select count(*) from public.free_usage where month = p_month and network = p_network) >= 1000 then
+    update public.free_usage set count = greatest(count, v_total), last_seen_at = now()
+      where month = p_month and owner = any(p_owners);
+    return v_total;
+  end if;
+
+  insert into public.free_usage (owner, month, count, platform, network)
+    select o, p_month, v_total, p_platform, p_network from (select distinct unnest(p_owners) as o order by 1) x
+    on conflict (owner, month) do update set
+      count = greatest(free_usage.count, excluded.count),
+      platform = excluded.platform,
+      network = excluded.network,
+      last_seen_at = now();
+  return v_total;
+end;
+$$;
+
+revoke all on function public.sync_free_usage(text[], text, integer, text, text) from public, anon, authenticated;
+grant execute on function public.sync_free_usage(text[], text, integer, text, text) to service_role;

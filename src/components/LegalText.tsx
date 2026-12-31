@@ -118,6 +118,12 @@ export function LegalText({ kind }: { kind: LegalKind }) {
             perbaikan. Laporan ini tidak memuat isi dokumen dan tidak ditautkan ke akun Anda, serta
             terhapus setelah 30 hari jika kesalahannya tidak terulang.
           </p>
+          <p>
+            <strong>10. Kuota Gratis:</strong> Agar kuota gratis tidak didapat ulang dengan memasang
+            KlikDo lagi, server menyimpan jumlah ekspor bulanan bersama sidik acak (hash) ID perangkat
+            dan alamat IP, serta model perangkat. ID perangkat dan alamat IP aslinya tidak disimpan di
+            catatan ini. Data ini terhapus setelah sekitar tiga bulan.
+          </p>
           <p>Terakhir diperbarui: {LEGAL_LAST_UPDATED}</p>
         </>
       )}
@@ -127,7 +133,8 @@ export function LegalText({ kind }: { kind: LegalKind }) {
           <p>
             <strong>1. KlikDo Gratis:</strong> Dapat dipakai tanpa login, termasuk alat Gabung
             PDF dan Foto ke PDF. Setiap perangkat mendapat {FREE_MONTHLY_LIMIT} ekspor dokumen
-            per bulan dengan kualitas HD tanpa watermark. Setelah kuota habis, hasil scan tetap
+            per bulan dengan kualitas HD tanpa watermark. Memasang ulang atau menggandakan aplikasi
+            tidak menambah kuota. Setelah kuota habis, hasil scan tetap
             bisa disimpan sebagai PDF/JPG, tetapi diberi watermark KlikDo dan kualitasnya
             diturunkan. Kuota dihitung ulang setiap awal bulan.
           </p>
