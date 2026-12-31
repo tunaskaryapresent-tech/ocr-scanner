@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Camera,
   FileText,
   Image as ImageIcon,
   Plus,
@@ -306,23 +307,31 @@ export function FilesView({
             <h3>{isLibraryEmpty ? 'Belum ada dokumen tersimpan' : 'Tidak ada dokumen yang cocok'}</h3>
             <p>
               {isLibraryEmpty
-                ? 'Ketuk tombol + biru di pojok kanan bawah untuk mulai memindai dokumen Anda.'
+                ? 'Foto kertasnya, KlikDo merapikan dan menyimpannya di sini.'
                 : 'Coba kata kunci lain atau buka tab Semua.'}
             </p>
+            {isLibraryEmpty && (
+              <button type="button" className="kd-btn kd-btn-primary" onClick={onOpenCamera}>
+                <Camera size={18} />
+                <span>Scan sekarang</span>
+              </button>
+            )}
           </div>
         )}
       </div>
 
       {/* Signature Blue Circular + FAB matching KlikDo "Dokumen Saya" mockup */}
-      <button
-        type="button"
-        className="kd-plus-fab"
-        onClick={onOpenCamera}
-        aria-label="Scan dokumen baru"
-        title="Scan Baru"
-      >
-        <Plus size={26} />
-      </button>
+      {!isLibraryEmpty && (
+        <button
+          type="button"
+          className="kd-plus-fab"
+          onClick={onOpenCamera}
+          aria-label="Scan dokumen baru"
+          title="Scan Baru"
+        >
+          <Plus size={26} />
+        </button>
+      )}
     </div>
   );
 }

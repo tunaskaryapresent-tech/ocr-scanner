@@ -4,7 +4,7 @@ Aplikasi **scanner dokumen & OCR** ringan berbasis browser dengan antarmuka **Kl
 
 ## Fitur Utama
 
-- **Logo Aperture/Viewfinder Modern** (tanpa ikon dokumen) + **Splash Screen**, **Beranda**, **Dokumen Saya**, **KlikDo Pintar**, dan **Pengaturan** dengan navigasi 4 tab di HP & sidebar di Desktop.
+- **Logo Aperture/Viewfinder Modern** (tanpa ikon dokumen) + **Splash Screen**, **Beranda**, **Dokumen Saya**, **Alat**, dan **Pengaturan** dengan navigasi 4 tab di HP & sidebar di Desktop.
 - **Kamera Deteksi Objek *Real-Time***:
   - Mode **Dokumen**, **Kartu ID** (e-KTP/SIM), dan **Banyak Hal** (foto banyak halaman beruntun lalu ketuk *Selesai*).
   - Bingkai otomatis mengunci tepi kertas & e-KTP secara langsung di kamera sebelum jepret.

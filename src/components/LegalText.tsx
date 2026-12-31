@@ -202,7 +202,7 @@ export function LegalText({ kind }: { kind: LegalKind }) {
           </p>
           <p>
             <strong>3. Ekstrak Teks (OCR) & Word/PDF Rapi:</strong> Gunakan filter{' '}
-            <strong>Document Clear</strong> atau <strong>Magic Color</strong> sebelum menekan{' '}
+            <strong>Dokumen Bersih</strong> atau <strong>Warna Cerah</strong> sebelum menekan{' '}
             <strong>OCR</strong> agar teks, kop surat, garis, dan tabel terbaca maksimal.
           </p>
         </>

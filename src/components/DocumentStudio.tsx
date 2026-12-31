@@ -414,7 +414,7 @@ export function DocumentStudio({
                 }}
               >
                 <RotateCw size={17} />
-                <span>Rotate 90°</span>
+                <span>Putar 90°</span>
               </button>
               <button
                 type="button"
@@ -583,7 +583,7 @@ export function DocumentStudio({
             }}
           >
             <RotateCw size={20} />
-            <span>Rotate</span>
+            <span>Putar</span>
           </button>
 
           <button
