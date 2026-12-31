@@ -5,11 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    paths: [.github/workflows/build-apk.yml]
+    paths: [.github/workflows/build-apk.yml, scripts/apk-security.mjs]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # Build main berjalan satu per satu agar versi lama tidak menimpa rilis yang lebih baru.
 concurrency:
@@ -24,28 +24,19 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Check release signing secrets
-        if: env.IS_RELEASE == 'true'
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
-            echo "::error::Secret ANDROID_KEYSTORE_BASE64 atau ANDROID_KEYSTORE_PASSWORD belum diisi. Ikuti SETUP-KUNCI-APK.md, lalu jalankan ulang. APK di halaman rilis tidak berubah."
-            exit 1
-          fi
-
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
 
       - name: Setup JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: 21
@@ -58,11 +49,14 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_API_BASE_URL: https://ocr-scanner-rho.vercel.app
-        run: npm run build
+        run: |
+          npm run build
+          node scripts/apk-security.mjs web
 
       - name: Initialize Capacitor Android project & KlikDo App Icons
         run: |
-          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/assets@3
+          # Versi dikunci, termasuk pustaka turunannya lewat --before, supaya rilis susulan pihak lain tidak masuk diam-diam
+          npm install --no-save --before=2026-12-01 @capacitor/core@6.2.4 @capacitor/cli@6.2.4 @capacitor/android@6.2.4 @capacitor/assets@3.0.5
           npx cap add android
           npx capacitor-assets generate --android --iconBackgroundColor '#1967FF' --iconBackgroundColorDark '#0E44D9' --splashBackgroundColor '#F8FAFF' --splashBackgroundColorDark '#0B1120'
           npx cap sync android
@@ -95,6 +89,8 @@ jobs:
             }
             fs.writeFileSync(p, xml);
           ' "$MANIFEST"
+
+          node scripts/apk-security.mjs native
 
           VARS_GRADLE="android/variables.gradle"
           node -e '
@@ -375,7 +371,8 @@ jobs:
               class KlikDoFileBridge {
                   @JavascriptInterface
                   public void openExternalUrl(String url) {
-                      if (url == null || url.trim().isEmpty()) return;
+                      // Only web pages: other schemes could start other apps
+                      if (url == null || !url.startsWith("https://")) return;
                       runOnUiThread(() -> {
                           try {
                               Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
@@ -421,6 +418,14 @@ jobs:
                       return url;
                   }
 
+                  /** Keeps a name from the page inside the folder it is meant for */
+                  private String safeName(String fileName) {
+                      String name = String.valueOf(fileName)
+                              .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "-")
+                              .replaceAll("^[.\\s]+", "");
+                      return name.isEmpty() ? "KlikDo" : name;
+                  }
+
                   /** Stores the file where other apps may read it, and prepares sending it. */
                   private Intent buildSendIntent(String base64, String fileName, String mimeType) throws Exception {
                       File dir = new File(getCacheDir(), "shared");
@@ -432,7 +437,7 @@ jobs:
                               if (System.currentTimeMillis() - f.lastModified() > 86400000L) f.delete();
                           }
                       }
-                      File file = new File(dir, fileName);
+                      File file = new File(dir, safeName(fileName));
                       try (FileOutputStream out = new FileOutputStream(file)) {
                           out.write(Base64.decode(base64, Base64.DEFAULT));
                       }
@@ -579,7 +584,7 @@ jobs:
                           Uri savedUri = null;
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                               ContentValues values = new ContentValues();
-                              values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                              values.put(MediaStore.Downloads.DISPLAY_NAME, safeName(fileName));
                               values.put(MediaStore.Downloads.MIME_TYPE, resolvedMime);
                               values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/KlikDo");
                               values.put(MediaStore.Downloads.IS_PENDING, 1);
@@ -596,7 +601,7 @@ jobs:
                           } else {
                               File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "KlikDo");
                               if (!dir.exists()) dir.mkdirs();
-                              File file = new File(dir, fileName);
+                              File file = new File(dir, safeName(fileName));
                               try (FileOutputStream fos = new FileOutputStream(file)) {
                                   fos.write(data);
                               }
@@ -657,6 +662,42 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
+      - name: Hand over the unsigned APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: apk-belum-ditandatangani
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  # Terpisah dari build: kunci rilis dan hak menerbitkan tidak pernah satu mesin dengan pustaka npm dan Gradle
+  sign-and-publish:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check release signing secrets
+        if: env.IS_RELEASE == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 atau ANDROID_KEYSTORE_PASSWORD belum diisi. Ikuti SETUP-KUNCI-APK.md, lalu jalankan ulang. APK di halaman rilis tidak berubah."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Get the unsigned APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: apk-belum-ditandatangani
+
       - name: Sign KlikDo Android APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ env.IS_RELEASE == 'true' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
@@ -672,23 +713,24 @@ jobs:
           fi
 
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
-          "$BUILD_TOOLS/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk KlikDo.apk
+          "$BUILD_TOOLS/zipalign" -f -p 4 app-release-unsigned.apk KlikDo.apk
           "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-pass env:KS_PASS KlikDo.apk
           # Sidik jari sertifikat bersifat publik dan harus sama di setiap rilis.
           "$BUILD_TOOLS/apksigner" verify --print-certs KlikDo.apk
+          BUILD_TOOLS="$BUILD_TOOLS" node scripts/apk-security.mjs check KlikDo.apk
           ls -lh KlikDo.apk
           # Dibaca aplikasi Android untuk tahu apakah ada versi baru
           echo "{\"versionCode\": $GITHUB_RUN_NUMBER, \"versionName\": \"1.0.$GITHUB_RUN_NUMBER\"}" > version.json
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ env.IS_RELEASE == 'true' && 'KlikDo-APK' || 'KlikDo-APK-uji' }}
           path: KlikDo.apk
 
       - name: Publish APK to GitHub Release (latest-apk)
         if: env.IS_RELEASE == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: latest-apk
           name: KlikDo Android APK
