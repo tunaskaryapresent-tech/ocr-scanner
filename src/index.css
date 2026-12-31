@@ -7703,6 +7703,55 @@ a.kd-admin-act-btn {
   min-height: 46px;
 }
 
+.kd-invite-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.kd-invite-qr img {
+  width: min(100%, 260px);
+  height: auto;
+  border-radius: 18px;
+}
+
+.kd-invite-qr .kd-invite-actions {
+  width: 100%;
+}
+
+/* The page behind an affiliate's QR code */
+.kd-download {
+  max-width: 28rem;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 2rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.kd-download h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+
+.kd-download > p {
+  margin: 0;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.kd-download .kd-btn {
+  min-height: 50px;
+  text-decoration: none;
+}
+
+.kd-download .kd-invite-steps {
+  color: var(--text);
+}
+
 .kd-welcome-gift {
   display: flex;
   align-items: center;

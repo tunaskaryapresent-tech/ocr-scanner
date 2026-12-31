@@ -1,7 +1,9 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { DownloadPage } from './components/DownloadPage';
 import { LegalPage, legalKindFromPath } from './components/LegalPage';
+import { DOWNLOAD_PATH } from './utils/referral';
 import './index.css';
 
 if (
@@ -27,9 +29,10 @@ window.addEventListener('vite:preloadError', () => {
 });
 
 const legalKind = legalKindFromPath(window.location.pathname);
+const isDownloadPage = window.location.pathname.toLowerCase().replace(/\/+$/, '') === DOWNLOAD_PATH;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {legalKind ? <LegalPage kind={legalKind} /> : <App />}
+    {legalKind ? <LegalPage kind={legalKind} /> : isDownloadPage ? <DownloadPage /> : <App />}
   </StrictMode>,
 );

@@ -20,6 +20,8 @@ declare global {
       printBase64Pdf?: (base64: string, title: string) => void;
       /** Login link the app was started with, returned once */
       consumeAuthCallback?: () => string;
+      /** Friend's code copied by the download page, returned once. A 'klikdo-invite' event says it is there. */
+      consumeInviteCode?: () => string;
       openExternalUrl?: (url: string) => void;
       /** Answers with a 'klikdo-update' event, only when a newer APK is published */
       checkForUpdate?: () => void;

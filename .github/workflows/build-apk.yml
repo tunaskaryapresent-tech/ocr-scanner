@@ -130,8 +130,12 @@ jobs:
           import android.app.NotificationManager;
           import android.app.PendingIntent;
           import android.content.ClipData;
+          import android.content.ClipDescription;
+          import android.content.ClipboardManager;
           import android.content.ContentValues;
           import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageInfo;
           import android.content.pm.PackageManager;
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
@@ -175,6 +179,8 @@ jobs:
           import java.util.ArrayList;
           import java.util.List;
           import java.util.concurrent.TimeUnit;
+          import java.util.regex.Matcher;
+          import java.util.regex.Pattern;
 
           public class MainActivity extends BridgeActivity {
               private static final int PERM_REQ_CODE = 1001;
@@ -183,6 +189,10 @@ jobs:
                       "https://github.com/tunaskaryapresent-tech/ocr-scanner/releases/download/latest-apk/version.json";
               private TextRecognizer mlKitRecognizer;
               private String pendingAuthUrl = "";
+              // Copied by the download page (src/components/DownloadPage.tsx)
+              private static final Pattern INVITE_TEXT = Pattern.compile("KlikDo-ajak-([A-Z2-9]{6})");
+              private static final long INVITE_MAX_AGE_MS = TimeUnit.HOURS.toMillis(3);
+              private volatile String pendingInvite = "";
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
@@ -356,6 +366,39 @@ jobs:
                   }
               }
 
+              /** Android only shows the clipboard to the app in front, so this waits for the permission questions. */
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) getWindow().getDecorView().postDelayed(this::readCopiedInvite, 300);
+              }
+
+              /** Looks once, right after a first install, for a friend's code that was copied just before. */
+              private void readCopiedInvite() {
+                  SharedPreferences prefs = getSharedPreferences("klikdo", MODE_PRIVATE);
+                  if (!hasWindowFocus() || prefs.getBoolean("invite_checked", false)) return;
+                  prefs.edit().putBoolean("invite_checked", true).apply();
+                  try {
+                      PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                      if (info.firstInstallTime != info.lastUpdateTime) return;
+                      ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+                      // The description says how old the text is, without reading it
+                      ClipDescription about = clipboard.getPrimaryClipDescription();
+                      if (about == null || !about.hasMimeType("text/*")) return;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                              && System.currentTimeMillis() - about.getTimestamp() > INVITE_MAX_AGE_MS) return;
+                      ClipData clip = clipboard.getPrimaryClip();
+                      if (clip == null || clip.getItemCount() == 0) return;
+                      CharSequence text = clip.getItemAt(0).getText();
+                      Matcher invite = INVITE_TEXT.matcher(text == null ? "" : text.toString().trim());
+                      if (!invite.matches()) return;
+                      pendingInvite = invite.group(1);
+                      emit("window.dispatchEvent(new Event('klikdo-invite'))");
+                  } catch (Exception e) {
+                      // The code can still be typed in
+                  }
+              }
+
               private void emit(String js) {
                   runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
               }
@@ -409,6 +452,13 @@ jobs:
                               // Offline, or the release is being replaced: the next check will tell
                           }
                       }).start();
+                  }
+
+                  @JavascriptInterface
+                  public synchronized String consumeInviteCode() {
+                      String code = pendingInvite;
+                      pendingInvite = "";
+                      return code;
                   }
 
                   @JavascriptInterface
