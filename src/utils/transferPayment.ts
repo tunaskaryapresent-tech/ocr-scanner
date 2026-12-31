@@ -26,7 +26,6 @@ export interface TransferOrder {
 }
 
 export interface TransferSettings {
-  enabled: boolean;
   accounts: { bank: string; number: string; name: string }[];
   feeLabel: string;
   feePercent: number;
@@ -122,9 +121,20 @@ async function photoToJpegBase64(photo: File): Promise<string> {
 
 export async function fetchAdminTransfers(): Promise<{
   settings: TransferSettings;
+  /** Whether the server has the key for the payment emails */
+  emailReady: boolean;
   orders: AdminTransferOrder[];
 }> {
   return apiRequest('/api/transfer?view=admin', { method: 'GET' });
+}
+
+/** Proofs that wait for an admin, and when the newest one came in */
+export async function fetchTransferAlerts(): Promise<{ count: number; latest: string | null }> {
+  return apiRequest('/api/transfer?view=alerts', { method: 'GET' });
+}
+
+export async function sendTestEmail(): Promise<{ message: string }> {
+  return post({ action: 'test_email' });
 }
 
 export async function approveTransfer(orderId: string): Promise<{ message: string }> {

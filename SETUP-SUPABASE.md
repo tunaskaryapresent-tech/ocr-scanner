@@ -26,7 +26,9 @@ Pembeli transfer ke rekening Anda, mengunggah bukti, lalu Anda mengaktifkan Pro 
 
 1. Jika database dibuat sebelum 31 Desember 2026, jalankan ulang seluruh `supabase/schema.sql` di **SQL Editor**. Data yang ada tidak terhapus.
 2. Buka **Portal Admin → Transfer → Rekening Tujuan & Biaya**. Isi nomor SeaBank, BRI, dan ShopeePay beserta nama pemiliknya, lalu biaya tambahan jika ada.
-3. Centang **Terima pembayaran transfer** dan simpan.
+3. Simpan. Pembayaran langsung terbuka selama ada rekening yang terisi.
+
+**Email saat ada pembayaran:** daftar gratis di [resend.com](https://resend.com) memakai email admin, buat **API Key** (izin *Sending access*), isi sebagai `RESEND_API_KEY` di Vercel, lalu **Redeploy**. Setelah itu tekan **Kirim email uji** di Portal Admin → Transfer. Tanpa domain sendiri, Resend hanya mengirim ke email pemilik akun Resend. Dengan domain terverifikasi, isi juga `EMAIL_FROM`, misalnya `KlikDo <notifikasi@domainanda.com>`.
 
 Nomor rekening disimpan di database, jangan ditulis di kode karena repo ini publik.
 
@@ -39,6 +41,7 @@ Buka **Vercel Dashboard → Project `ocr-scanner` → Settings → Environment V
 | `VITE_SUPABASE_ANON_KEY` | `eyJhbGciOi...` | Public |
 | `SUPABASE_URL` | `https://xxxx.supabase.co` | Secret |
 | `SUPABASE_SERVICE_ROLE_KEY` | `eyJhbGciOi...` (service_role) | Secret |
+| `RESEND_API_KEY` | `re_...` (opsional, email pembayaran) | Secret |
 | `ADMIN_EMAILS` | `emailanda@gmail.com` | Public |
 
 Lalu klik **Redeploy** di Vercel!

@@ -89,7 +89,8 @@ export function LegalText({ kind }: { kind: LegalKind }) {
           </p>
           <p>
             <strong>6. Layanan Pihak Ketiga:</strong> KlikDo memakai Vercel (hosting), Supabase
-            dan Google (akun, bukti transfer, dan backup Drive), Google Fonts, serta jsDelivr (unduhan
+            dan Google (akun, bukti transfer, dan backup Drive), Resend (email pemberitahuan
+            pembayaran ke admin), Google Fonts, serta jsDelivr (unduhan
             komponen OCR). Kirim ke Perangkat juga memakai server penghubung (STUN) Cloudflare dan
             Google. Layanan ini dapat menerima data teknis seperti alamat IP. Di APK
             Android, Google ML Kit memproses gambar di perangkat, tetapi mengirim data

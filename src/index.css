@@ -5882,8 +5882,7 @@ body:has(.kd-ocr-sheet) .kd-toast {
   background: var(--kd-blue-soft);
 }
 
-.kd-tf-banks input,
-.kd-tf-switch input {
+.kd-tf-banks input {
   accent-color: var(--kd-blue);
   flex-shrink: 0;
 }
@@ -6105,12 +6104,8 @@ body:has(.kd-ocr-sheet) .kd-toast {
   align-self: flex-start;
 }
 
-.kd-tf-switch {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  font-size: 0.82rem;
-  font-weight: 700;
+.kd-admin-sys-item .kd-admin-act-btn {
+  margin-top: 0.45rem;
 }
 
 a.kd-admin-act-btn {

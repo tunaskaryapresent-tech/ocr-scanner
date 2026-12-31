@@ -65,6 +65,8 @@ interface DesktopMainProps extends DesktopTaskActions {
   onOpenUpgradeModal: () => void;
   /** Only for admins */
   onOpenAdmin?: () => void;
+  /** Proofs of transfer an admin still has to check */
+  transfersWaiting: number;
   onNotify: (message: string) => void;
 }
 
@@ -200,7 +202,7 @@ export function DesktopMain(props: DesktopMainProps) {
                 onClick={props.onOpenAdmin}
               >
                 <LayoutDashboard size={18} />
-                <span>Portal Admin</span>
+                <span>Portal Admin{props.transfersWaiting > 0 && ` (${props.transfersWaiting})`}</span>
               </button>
             )}
           </nav>
