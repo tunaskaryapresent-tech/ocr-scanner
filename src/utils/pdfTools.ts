@@ -1,3 +1,4 @@
+import type { PDFDocument } from 'pdf-lib';
 import type { PDFPageProxy } from 'pdfjs-dist';
 import { FULL_QUAD } from '../types/ocr';
 import { flattenTransparentImage, loadImageFromSource, renderDocumentCanvas } from './documentScanner';
@@ -505,16 +506,19 @@ export async function convertImagesToPdf(
 export type WatermarkColor = 'blue' | 'red' | 'gray';
 export type WatermarkPosition = 'diagonal' | 'center' | 'footer';
 
-/**
- * Adds a customizable protective watermark across every page of a PDF file.
- */
-export async function addWatermarkToPdf(
-  file: File,
+export interface WatermarkStyle {
+  opacity?: number;
+  color?: WatermarkColor;
+  position?: WatermarkPosition;
+}
+
+/** Draws the watermark on every page of an open PDF. The preview and the saved file both use this. */
+async function stampWatermark(
+  pdfDoc: PDFDocument,
   watermarkText: string,
-  options: { opacity?: number; color?: WatermarkColor; position?: WatermarkPosition; outputName?: string } = {},
+  options: WatermarkStyle,
 ): Promise<void> {
   const { StandardFonts, degrees, rgb } = await import('pdf-lib');
-  const pdfDoc = await loadEditablePdf(file);
   const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const safeText = sanitizeWinAnsi(watermarkText.trim() || 'DOKUMEN VERIFIKASI');
   const opacity = options.opacity ?? 0.24;
@@ -581,9 +585,74 @@ export async function addWatermarkToPdf(
       for (const y of [0.22, 0.5, 0.78]) drawCentered(width / 2, height * y, size, 32, opacity);
     }
   }
+}
+
+/**
+ * Adds a customizable protective watermark across every page of a PDF file.
+ */
+export async function addWatermarkToPdf(
+  file: File,
+  watermarkText: string,
+  options: WatermarkStyle & { outputName?: string } = {},
+): Promise<void> {
+  const pdfDoc = await loadEditablePdf(file);
+  await stampWatermark(pdfDoc, watermarkText, options);
 
   const outBytes = await pdfDoc.save({ useObjectStreams: true });
   const customBase = (options.outputName || '').trim().replace(/\.pdf$/i, '');
   const safeName = `${customBase || `${file.name.replace(/\.pdf$/i, '')}_watermark`}.pdf`;
   triggerDownload(new Blob([outBytes.buffer as ArrayBuffer], { type: 'application/pdf' }), safeName);
+}
+
+export interface WatermarkPreviewSource {
+  pageCount: number;
+  /** Draws one page (0-based) with the watermark. Empty text gives the page as it is. */
+  render: (
+    pageIndex: number,
+    watermarkText: string,
+    options: WatermarkStyle,
+    longSidePx: number,
+  ) => Promise<HTMLCanvasElement>;
+}
+
+/** Opens a PDF once, so its pages can be shown with the watermark before saving. */
+export async function openWatermarkPreview(file: File): Promise<WatermarkPreviewSource> {
+  const { PDFDocument } = await import('pdf-lib');
+  const src = await loadEditablePdf(file);
+  let single: { index: number; bytes: Uint8Array } | null = null;
+
+  return {
+    pageCount: src.getPageCount(),
+    async render(pageIndex, watermarkText, options, longSidePx) {
+      // Only the page on screen is processed, so long files stay quick
+      if (single?.index !== pageIndex) {
+        const onePage = await PDFDocument.create();
+        const [copied] = await onePage.copyPages(src, [pageIndex]);
+        onePage.addPage(copied);
+        single = { index: pageIndex, bytes: await onePage.save() };
+      }
+      let bytes = single.bytes;
+      if (watermarkText.trim()) {
+        const doc = await PDFDocument.load(bytes);
+        await stampWatermark(doc, watermarkText, options);
+        bytes = await doc.save();
+      }
+
+      const pdf = await openPdfForReading(new File([bytes as BlobPart], file.name));
+      try {
+        const page = await pdf.getPage(1);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({
+          scale: longSidePx / Math.max(base.width, base.height),
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
+        await page.render({ canvas, viewport }).promise;
+        return canvas;
+      } finally {
+        void pdf.loadingTask.destroy();
+      }
+    },
+  };
 }

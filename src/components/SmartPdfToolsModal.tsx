@@ -35,6 +35,7 @@ import {
   type WatermarkColor,
   type WatermarkPosition,
 } from '../utils/pdfTools';
+import { WatermarkPreview } from './WatermarkPreview';
 
 export type SmartPdfToolType =
   | 'merge'
@@ -1003,7 +1004,15 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
               'Pasang teks pelindung di setiap halaman dokumen',
             )}
 
-            {renderOutputNameInput('.pdf')}
+            {targetPdf && (
+              <WatermarkPreview
+                file={targetPdf}
+                text={watermarkText}
+                opacity={watermarkOpacity}
+                color={watermarkColor}
+                position={watermarkPosition}
+              />
+            )}
 
             <label className="cs-field">
               <span>Teks Watermark</span>
@@ -1079,6 +1088,8 @@ export function SmartPdfToolsModal({ tool, onClose, onNotify }: SmartPdfToolsMod
                 onChange={(e) => setWatermarkOpacity(Number(e.target.value))}
               />
             </label>
+
+            {renderOutputNameInput('.pdf')}
 
             <button
               type="button"
