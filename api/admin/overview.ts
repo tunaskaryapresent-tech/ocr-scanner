@@ -125,6 +125,15 @@ export async function GET(req: Request): Promise<Response> {
       }
     }
 
+    // Counted apart, so the portal still opens when the transfer columns are not in the database yet
+    const { count: transfersToReview, error: reviewErr } = await auth.supabase
+      .from('transactions')
+      .select('id', { count: 'exact', head: true })
+      .eq('payment_type', 'transfer')
+      .eq('status', 'pending')
+      .not('proof_path', 'is', null);
+    if (reviewErr) console.error('[api/admin/overview] transfer count error:', reviewErr);
+
     const origin = new URL(req.url).origin;
 
     return jsonResponse({
@@ -142,6 +151,7 @@ export async function GET(req: Request): Promise<Response> {
         revenueThisMonth,
         paidTransactionsCount,
         pendingTransactionsCount,
+        transfersToReview: transfersToReview || 0,
       },
       dailyStats,
       users: userList.map((u) => {

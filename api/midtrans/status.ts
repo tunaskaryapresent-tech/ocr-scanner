@@ -39,7 +39,7 @@ export async function GET(req: Request): Promise<Response> {
 
     // Active reconciliation with Midtrans when still pending so activation is instant.
     // If it fails, the order stays pending and the next poll or webhook tries again.
-    if (tx.status === 'pending') {
+    if (tx.status === 'pending' && tx.payment_type !== 'transfer') {
       try {
         const result = await reconcilePendingTransaction(auth.supabase, tx);
         finalStatus = result.status;

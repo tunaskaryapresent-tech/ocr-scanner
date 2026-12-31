@@ -6,6 +6,7 @@ import {
   Download,
   FileSpreadsheet,
   Infinity as InfinityIcon,
+  Landmark,
   Loader2,
   Monitor,
   Printer,
@@ -37,6 +38,15 @@ import {
   type ProPlanType,
 } from '../utils/licenseManager';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
+import {
+  createTransferOrder,
+  fetchMyTransferOrder,
+  fetchTransferInfo,
+  transferFee,
+  type TransferInfo,
+  type TransferOrder,
+} from '../utils/transferPayment';
+import { TransferOrderPanel } from './TransferOrderPanel';
 
 interface UpgradeProModalProps {
   isOpen: boolean;
@@ -76,6 +86,9 @@ export function GoogleLogoSvg() {
   );
 }
 
+/** How often to ask whether the admin has decided */
+const TRANSFER_POLL_MS = 15000;
+
 function formatCountdown(expiresAtIso: string, nowMs: number): string {
   const diff = Math.max(0, Date.parse(expiresAtIso) - nowMs);
   const mins = Math.floor(diff / 60000);
@@ -104,6 +117,59 @@ export function UpgradeProModal({
   const [orderStatus, setOrderStatus] = useState<'idle' | 'pending' | 'paid' | 'expired' | 'failed'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // Null while loading. Midtrans QRIS is offered when the admin does not accept transfers.
+  const [transferInfo, setTransferInfo] = useState<TransferInfo | null>(null);
+  const [transferOrder, setTransferOrder] = useState<TransferOrder | null>(null);
+  const [bankIndex, setBankIndex] = useState(0);
+
+  const userId = authUser?.id;
+  useEffect(() => {
+    if (!isOpen) return;
+    let isActive = true;
+    setTransferInfo(null);
+    setTransferOrder(null);
+    setBankIndex(0);
+    void (async () => {
+      const [info, mine] = await Promise.all([
+        fetchTransferInfo(),
+        // An order from before: still to be paid, waiting for the admin, or rejected
+        userId ? fetchMyTransferOrder().catch(() => null) : null,
+      ]);
+      if (!isActive) return;
+      if (mine?.order && (mine.order.status === 'pending' || mine.order.status === 'failed')) {
+        setTransferOrder(mine.order);
+      }
+      setTransferInfo(info);
+    })();
+    return () => {
+      isActive = false;
+    };
+  }, [isOpen, userId]);
+
+  const waitsForAdmin = transferOrder?.status === 'pending' && transferOrder.proofUploadedAt !== null;
+  const waitingOrderId = waitsForAdmin ? transferOrder.orderId : null;
+  useEffect(() => {
+    if (!isOpen || !waitingOrderId) return;
+    let isActive = true;
+    const timer = window.setInterval(() => {
+      void fetchMyTransferOrder()
+        .then(({ order, license: next }) => {
+          if (!isActive || !order || order.orderId !== waitingOrderId || order.status === 'pending') return;
+          setTransferOrder(order);
+          if (order.status === 'paid') {
+            onLicenseActivated(next);
+            onNotify(`KlikDo ${formatOrderLabel(order.plan)} sudah aktif.`, 'KlikDo Pro Aktif');
+          }
+        })
+        .catch(() => {
+          // Asks again at the next turn
+        });
+    }, TRANSFER_POLL_MS);
+    return () => {
+      isActive = false;
+      window.clearInterval(timer);
+    };
+  }, [isOpen, waitingOrderId, onLicenseActivated, onNotify]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -177,13 +243,31 @@ export function UpgradeProModal({
   const selectedPrice = selectedPlan === 'yearly' ? yearlyPrice : monthlyPrice;
   const planName = isWindowsTier ? 'KlikDo Pro Windows' : 'KlikDo Pro';
 
+  const orderPlan = isWindowsTier ? (`windows_${selectedPlan}` as const) : selectedPlan;
+  const usesTransfer = transferInfo?.ready === true;
+  const fee = usesTransfer ? transferFee(selectedPrice, transferInfo.feePercent) : 0;
+  const totalPrice = selectedPrice + fee;
+
+  const handleCreateTransfer = async () => {
+    if (!transferInfo) return;
+    setErrorMsg(null);
+    setCreatingQr(true);
+    try {
+      setTransferOrder(
+        await createTransferOrder(orderPlan, bankIndex, transferInfo.banks[bankIndex] || ''),
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat pesanan. Coba lagi sebentar.');
+    } finally {
+      setCreatingQr(false);
+    }
+  };
+
   const handleCreateQris = async () => {
     setErrorMsg(null);
     setCreatingQr(true);
     try {
-      const order = await createMidtransQrisOrder(
-        isWindowsTier ? `windows_${selectedPlan}` : selectedPlan,
-      );
+      const order = await createMidtransQrisOrder(orderPlan);
       setActiveOrder(order);
       setOrderStatus('pending');
       setNowMs(Date.now());
@@ -203,7 +287,7 @@ export function UpgradeProModal({
       className="cs-sheet-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Upgrade KlikDo Pro via QRIS Midtrans"
+      aria-label="Upgrade KlikDo Pro"
     >
       <div className="cs-sheet kd-pro-modal">
         <div className="cs-sheet-handle" aria-hidden="true" />
@@ -228,7 +312,7 @@ export function UpgradeProModal({
           </button>
         </div>
 
-        {reason && !activeOrder && (
+        {reason && !activeOrder && !transferOrder && (
           <div className="kd-pro-reason-banner">
             <Sparkles size={15} />
             <span>{reason}</span>
@@ -236,8 +320,17 @@ export function UpgradeProModal({
         )}
 
         <div className="kd-pro-modal-body">
-          {/* Paid Success Screen */}
-          {orderStatus === 'paid' && activeOrder ? (
+          {transferOrder ? (
+            <TransferOrderPanel
+              key={transferOrder.orderId}
+              order={transferOrder}
+              feeLabel={transferInfo?.feeLabel || ''}
+              onOrderChange={setTransferOrder}
+              onDone={onClose}
+              onNotify={onNotify}
+            />
+          ) : /* Paid Success Screen */
+          orderStatus === 'paid' && activeOrder ? (
             <div className="kd-qris-success-box">
               <div className="kd-qris-success-icon">
                 <CheckCircle2 size={44} />
@@ -494,12 +587,12 @@ export function UpgradeProModal({
               ) : !authUser ? (
                 <div className="kd-pay-card">
                   <div className="kd-pay-header">
-                    <QrCode size={16} />
+                    <ShieldCheck size={16} />
                     <strong>Masuk untuk Lanjut</strong>
                     <span className="kd-pay-nominal">{formatRupiah(selectedPrice)}</span>
                   </div>
                   <p className="kd-qris-setup-note">
-                    Masuk dengan akun Google agar paket {planName} langsung aktif otomatis setelah scan QRIS dan tersinkron di Web maupun APK Android.
+                    Masuk dengan akun Google agar paket {planName} aktif di akun Anda setelah pembayaran diterima dan tersinkron di Web maupun APK Android.
                   </p>
                   <button
                     type="button"
@@ -525,26 +618,78 @@ export function UpgradeProModal({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="kd-save-primary-btn"
-                    disabled={creatingQr}
-                    onClick={() => void handleCreateQris()}
-                  >
-                    {creatingQr ? (
-                      <Loader2 size={18} className="kd-spin" />
-                    ) : (
-                      <QrCode size={18} />
-                    )}
-                    <span>
-                      {creatingQr
-                        ? 'Membuat Kode QRIS...'
-                        : `Bayar QRIS Sekarang • ${formatRupiah(selectedPrice)}`}
-                    </span>
-                  </button>
-                  <p className="kd-qris-subnote">
-                    Pembayaran diproses aman oleh Midtrans QRIS. Pro langsung aktif otomatis tanpa kode aktivasi.
-                  </p>
+                  {!transferInfo ? (
+                    <div className="kd-qris-live-pill" role="status">
+                      <Loader2 size={14} className="kd-spin" />
+                      <span>Menyiapkan pembayaran...</span>
+                    </div>
+                  ) : usesTransfer ? (
+                    <>
+                      <fieldset className="kd-tf-banks">
+                        <legend>Transfer ke</legend>
+                        {transferInfo.banks.map((bank, i) => (
+                          <label key={i} className={bankIndex === i ? 'active' : ''}>
+                            <input
+                              type="radio"
+                              name="kd-tf-bank"
+                              checked={bankIndex === i}
+                              onChange={() => setBankIndex(i)}
+                            />
+                            <span>{bank}</span>
+                          </label>
+                        ))}
+                      </fieldset>
+                      <dl className="kd-tf-bill">
+                        <dt>{planName}</dt>
+                        <dd>{formatRupiah(selectedPrice)}</dd>
+                        {fee > 0 && (
+                          <>
+                            <dt>
+                              {transferInfo.feeLabel} ({transferInfo.feePercent.toLocaleString('id-ID')}%)
+                            </dt>
+                            <dd>{formatRupiah(fee)}</dd>
+                          </>
+                        )}
+                        <dt className="total">Total</dt>
+                        <dd className="total">{formatRupiah(totalPrice)}</dd>
+                      </dl>
+                      <button
+                        type="button"
+                        className="kd-save-primary-btn"
+                        disabled={creatingQr}
+                        onClick={() => void handleCreateTransfer()}
+                      >
+                        {creatingQr ? <Loader2 size={18} className="kd-spin" /> : <Landmark size={18} />}
+                        <span>{creatingQr ? 'Membuat Pesanan...' : `Bayar ${formatRupiah(totalPrice)}`}</span>
+                      </button>
+                      <p className="kd-qris-subnote">
+                        Setelah transfer, unggah buktinya. Pro aktif setelah admin memeriksa uang masuk.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="kd-save-primary-btn"
+                        disabled={creatingQr}
+                        onClick={() => void handleCreateQris()}
+                      >
+                        {creatingQr ? (
+                          <Loader2 size={18} className="kd-spin" />
+                        ) : (
+                          <QrCode size={18} />
+                        )}
+                        <span>
+                          {creatingQr
+                            ? 'Membuat Kode QRIS...'
+                            : `Bayar QRIS Sekarang • ${formatRupiah(selectedPrice)}`}
+                        </span>
+                      </button>
+                      <p className="kd-qris-subnote">
+                        Pembayaran diproses aman oleh Midtrans QRIS. Pro langsung aktif otomatis tanpa kode aktivasi.
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
             </>

@@ -28,7 +28,7 @@ create index if not exists idx_profiles_email on public.profiles (lower(email));
 create index if not exists idx_profiles_plan_exp on public.profiles (plan, pro_expires_at);
 create index if not exists idx_profiles_created on public.profiles (created_at desc);
 
--- 2. Tabel Transaksi Pembayaran Midtrans QRIS
+-- 2. Tabel Transaksi Pembayaran (transfer manual dan Midtrans QRIS)
 create table if not exists public.transactions (
   id uuid primary key default gen_random_uuid(),
   order_id text unique not null,
@@ -47,6 +47,23 @@ create table if not exists public.transactions (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Transfer manual (SeaBank, BRI, ShopeePay): pembeli mengunggah bukti, admin mengaktifkan Pro.
+-- Statusnya "pending" sampai admin memutuskan; "failed" berarti buktinya ditolak dengan admin_note.
+alter table public.transactions
+  -- Harga paket tanpa biaya tambahan, dasar komisi affiliate. Kosong berarti sama dengan amount.
+  add column if not exists base_amount integer,
+  -- Rekening tujuan saat pesanan dibuat: {"bank", "number", "name"}
+  add column if not exists transfer_account jsonb,
+  add column if not exists sender_name text,
+  -- Lokasi foto di bucket payment-proofs
+  add column if not exists proof_path text,
+  add column if not exists proof_uploaded_at timestamptz,
+  add column if not exists admin_note text;
+
+-- Satu akun hanya punya satu pesanan transfer yang menunggu
+create unique index if not exists idx_transactions_open_transfer
+  on public.transactions (user_id) where payment_type = 'transfer' and status = 'pending';
 
 create index if not exists idx_transactions_user on public.transactions (user_id, created_at desc);
 create index if not exists idx_transactions_status on public.transactions (status, created_at desc);
@@ -123,6 +140,7 @@ as $$
 declare
   v_tx public.transactions%rowtype;
   v_windows boolean;
+  v_base integer;
 begin
   if p_days is null or p_days <= 0 then
     raise exception 'p_days must be positive';
@@ -134,6 +152,8 @@ begin
   end if;
 
   if v_tx.status <> 'paid' then
+    -- Pajak atau biaya layanan tidak ikut menghasilkan komisi
+    v_base := coalesce(v_tx.base_amount, v_tx.amount);
     v_windows := v_tx.plan in ('windows_monthly', 'windows_yearly');
     -- Paket Windows menambah masa Pro dan masa scan dari mesin sekaligus, jadi sisa Pro tidak hangus
     update public.profiles set
@@ -164,11 +184,11 @@ begin
     -- Baris profil pembayar sudah terkunci di atas, jadi dua pembayaran bersamaan tetap berurutan
     insert into public.affiliate_commissions
       (order_id, inviter_id, invitee_id, plan, payment_amount, percent, amount)
-    select v_tx.order_id, r.inviter_id, r.invitee_id, v_tx.plan, v_tx.amount,
-      p_commission_percent, v_tx.amount * p_commission_percent / 100
+    select v_tx.order_id, r.inviter_id, r.invitee_id, v_tx.plan, v_base,
+      p_commission_percent, v_base * p_commission_percent / 100
     from public.referrals r
     where r.invitee_id = v_tx.user_id
-      and v_tx.amount * p_commission_percent / 100 > 0
+      and v_base * p_commission_percent / 100 > 0
       and not (p_commission_first_only and exists (
         select 1 from public.affiliate_commissions c where c.invitee_id = r.invitee_id
       ));
@@ -524,3 +544,26 @@ $$;
 
 revoke all on function public.register_windows_device(uuid, text, integer) from public, anon, authenticated;
 grant execute on function public.register_windows_device(uuid, text, integer) to service_role;
+
+-- =====================================================================
+-- Transfer manual: rekening tujuan, biaya tambahan, dan foto bukti transfer
+-- =====================================================================
+-- Diisi dari Portal Admin -> Transfer. Nomor rekening tidak pernah ditulis di kode.
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+-- RLS aktif tanpa policy: hanya backend yang membaca dan mengubahnya
+alter table public.app_settings enable row level security;
+revoke all on table public.app_settings from anon, authenticated;
+grant select, insert, update, delete on table public.app_settings to service_role;
+
+-- Bucket privat tanpa policy: foto hanya bisa dibuka admin lewat tautan sementara dari backend
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('payment-proofs', 'payment-proofs', false, 3145728, array['image/jpeg'])
+on conflict (id) do update set
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;

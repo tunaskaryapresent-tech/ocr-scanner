@@ -707,7 +707,7 @@ export default function App() {
     } else if (!license.isPro && next.count === next.limit) {
       void sendDeviceNotification(
         'Kuota Gratis Bulan Ini Habis',
-        'Upgrade KlikDo Pro Rp 9.900/bln via QRIS otomatis untuk HD tanpa watermark.',
+        'Upgrade KlikDo Pro Rp 9.900/bln untuk HD tanpa watermark.',
       );
     }
   }, [deviceInfo.modelHint, deviceInfo.runtime, license.isPro]);
@@ -806,7 +806,7 @@ export default function App() {
           pdf2jpg: 'PDF ke Gambar JPG',
         };
         openUpgradeModal(
-          `${labels[tool]} adalah fitur KlikDo Pro. Bayar via QRIS otomatis mulai Rp 9.900/bln!`,
+          `${labels[tool]} adalah fitur KlikDo Pro. Mulai Rp 9.900/bln!`,
         );
         return;
       }
@@ -2110,7 +2110,7 @@ export default function App() {
                 <span>
                   {license.isPro
                     ? 'Aktif • Tanpa batas'
-                    : `Gratis ${usage.count}/${usage.limit} dok • QRIS Rp 9.900`}
+                    : `Gratis ${usage.count}/${usage.limit} dok • Rp 9.900/bln`}
                 </span>
               </div>
             </button>

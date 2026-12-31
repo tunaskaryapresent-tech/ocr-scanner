@@ -1,5 +1,6 @@
 import type { LicenseStatus, OrderPlanType } from './licenseManager';
 import { getAccessToken, getApiBaseUrl } from './supabaseClient';
+import { fetchTransferInfo } from './transferPayment';
 
 export interface KlikDoAuthUser {
   id: string;
@@ -83,6 +84,8 @@ export interface AdminOverviewData {
     revenueThisMonth: number;
     paidTransactionsCount: number;
     pendingTransactionsCount: number;
+    /** Proofs of transfer waiting for an admin */
+    transfersToReview: number;
   };
   dailyStats: { date: string; label: string; users: number; revenue: number }[];
   users: AdminUserItem[];
@@ -141,6 +144,11 @@ export async function trackCloudExport(deviceInfo?: string): Promise<void> {
 
 /** Whether Pro can really be bought now. Needs no login, so guests get an answer too. */
 export async function fetchPaymentReady(): Promise<boolean> {
+  const [midtrans, transfer] = await Promise.all([fetchMidtransReady(), fetchTransferInfo()]);
+  return midtrans || transfer.ready;
+}
+
+async function fetchMidtransReady(): Promise<boolean> {
   try {
     const res = await fetch(`${getApiBaseUrl()}/api/midtrans/create-qris`);
     const data = (await res.json()) as { ready?: boolean };

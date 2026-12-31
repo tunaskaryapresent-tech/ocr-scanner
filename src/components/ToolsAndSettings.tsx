@@ -149,7 +149,7 @@ export function ToolsView({
           </div>
         ) : (
           <p className="kd-pro-hero-note">
-            Atau {formatRupiah(PAYMENT_CONFIG.yearlyPrice)}/tahun, bayar lewat QRIS
+            Atau {formatRupiah(PAYMENT_CONFIG.yearlyPrice)}/tahun
           </p>
         )}
       </div>

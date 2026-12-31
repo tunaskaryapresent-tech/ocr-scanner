@@ -5953,6 +5953,280 @@ body:has(.kd-ocr-sheet) .kd-toast {
   font-size: 0.78rem;
 }
 
+/* Bank transfer: order, proof, and the admin's review */
+.kd-tf-banks {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.kd-tf-banks legend {
+  padding: 0 0 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.kd-tf-banks label {
+  flex: 1 1 6rem;
+  min-height: 44px;
+  padding: 0.4rem 0.7rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  border: 2px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kd-tf-banks label.active {
+  border-color: var(--kd-blue);
+  background: var(--kd-blue-soft);
+}
+
+.kd-tf-banks input,
+.kd-tf-switch input {
+  accent-color: var(--kd-blue);
+  flex-shrink: 0;
+}
+
+.kd-tf-bill {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.3rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.kd-tf-bill dd {
+  margin: 0;
+  text-align: right;
+}
+
+.kd-tf-bill .total {
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.kd-tf-account {
+  padding: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 0.8rem;
+}
+
+.kd-tf-account small {
+  color: var(--text-muted);
+}
+
+.kd-tf-copy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.kd-tf-copy-row > strong {
+  font-size: 1.12rem;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.kd-tf-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.kd-tf-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.kd-tf-pick {
+  min-height: 92px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 2px dashed var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--kd-blue);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kd-tf-pick img {
+  max-width: 100%;
+  max-height: 180px;
+  border-radius: 8px;
+}
+
+.kd-tf-rejected {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.kd-tf-rejected svg {
+  flex-shrink: 0;
+}
+
+.kd-tf-wait {
+  padding: 0.9rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  text-align: center;
+  color: var(--kd-blue);
+}
+
+.kd-tf-wait p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.kd-tf-alert {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.7rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 14px;
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--text);
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kd-tf-review {
+  padding: 0.85rem 0;
+  display: flex;
+  gap: 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.kd-tf-review:last-child {
+  border-bottom: none;
+}
+
+.kd-tf-review > a {
+  width: 110px;
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  color: var(--kd-blue);
+}
+
+.kd-tf-review > a img {
+  width: 100%;
+  max-height: 170px;
+  display: block;
+  margin-bottom: 0.3rem;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.kd-tf-review > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.kd-tf-review-amount {
+  font-size: 1.15rem;
+}
+
+.kd-tf-review dl {
+  margin: 0.4rem 0 0.7rem;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.7rem;
+  font-size: 0.78rem;
+}
+
+.kd-tf-review dt {
+  color: var(--text-muted);
+}
+
+.kd-tf-review dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.kd-tf-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.kd-tf-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.kd-tf-form-row .kd-tf-field {
+  /* On a phone each field gets its own line, so a long account number stays readable */
+  flex: 1 1 11rem;
+}
+
+.kd-tf-form-row > button {
+  min-height: 44px;
+}
+
+.kd-tf-add {
+  align-self: flex-start;
+}
+
+.kd-tf-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+a.kd-admin-act-btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 /* === DEDICATED ADMIN PORTAL (/admin) === */
 .kd-admin-gate {
   min-height: 100dvh;
